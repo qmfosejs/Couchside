@@ -1,7 +1,7 @@
 // First-time setup, one small step per screen, for people who are not used to computers.
 import { h, icon, call } from './lib.js';
 
-export function walkthrough({ root, onBack, create, profile, done, bySelf, stremio, youtube, canLeave, phone }) {
+export function walkthrough({ root, onBack, create, profile, done, bySelf, stremio, youtube, canLeave, phone, guide, offer }) {
   let trail = [], timer = null, alive = true, chosen = null; // channels followed so far
   const off = onBack(() => { if (trail.length > 1) back(); return true; });
   const stop = () => { alive = false; clearInterval(timer); off(); };
@@ -10,7 +10,7 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, strem
   const back = () => { trail.pop(); show(trail.pop()); };
 
   function show(s) {
-    if (!alive) return; clearInterval(timer); trail.push(s); const v = screens[s]();
+    if (!alive) return; if (s === 'history' && !offer()) s = 'done'; clearInterval(timer); trail.push(s); const v = screens[s]();
     const err = h('p', { class: 'err', role: 'alert' });
     const press = (b, fn) => async e => { e?.preventDefault?.(); b.disabled = true; err.textContent = ''; try { await fn(); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } };
     const button = ({ label, act, quiet }, first) => { const b = h('button', { class: `btn ${quiet ? 'quiet' : first ? 'main' : ''}`, type: 'button', ...(first && !v.field && { 'data-first': '' }) }, label); b.onclick = press(b, act); return b; };
@@ -50,27 +50,30 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, strem
       buttons: [{ label: 'Open the download page', act: () => call('openExternal', 'https://www.stremio.com/downloads') }, { label: 'Next', act: () => show('youtube') }],
       after: () => { const look = async () => { if (await call('stremioReady') && alive) { clearInterval(timer); status.replaceChildren(good('Found it. Stremio is ready. Press Next.')); const n = [...root.querySelectorAll('.picks .btn')]; n[0]?.remove(); n[1]?.classList.add('main'); n[1]?.focus(); } }; watch(look); look().catch(() => { }); } }; },
 
-    youtube: () => ({ part: 2, title: 'How would you like YouTube?', text: 'The easy way takes a minute: just pick channels you like. Using your own account shows your subscriptions too, but it takes about 10 minutes and has more steps.', skip: 'done',
+    youtube: () => ({ part: 2, title: 'How would you like YouTube?', text: 'The easy way takes a minute: just pick channels you like. Using your own account shows your subscriptions too, but it takes about 10 minutes and has more steps.', skip: 'history',
       buttons: [{ label: 'The easy way: pick channels', act: () => show('channels') }, !phone && { label: 'Use my YouTube account', act: async () => { await youtube.load(); show(youtube.state().hasClient ? 'enable' : 'key'); } }] }),
     channels: () => {
       chosen ||= new Set(youtube.follows().map(f => f.id)); const out = h('div', { class: 'chans' }), f = field('Type a channel or something you like', { type: 'search', placeholder: 'Cooking, fishing, news' }), i = f.querySelector('input'), status = h('div');
       const count = () => { status.replaceChildren(chosen.size ? good(chosen.size === 1 ? 'You follow 1 channel. Add more, or press Next.' : `You follow ${chosen.size} channels. Add more, or press Next.`) : ''); root.querySelector('.picks .btn')?.classList.toggle('main', chosen.size > 0); };
-      return { part: 2, title: 'Pick channels you like', text: 'New videos from them show up on your home page.', skip: 'done', fields: [f], submit: 'Search', status,
+      return { part: 2, title: 'Pick channels you like', text: 'New videos from them show up on your home page.', skip: 'history', fields: [f], submit: 'Search', status,
         onSubmit: async () => { if (!i.value.trim()) throw new Error('Type something in the box first, then press Search.'); out.replaceChildren(waiting('Searching.')); let vs; try { vs = await call('youtubeSearch', i.value); } catch (e) { out.replaceChildren(); throw e; }
           const seen = new Map(); for (const v of vs) if (v.channelId && !seen.has(v.channelId)) seen.set(v.channelId, v); if (!seen.size) { out.replaceChildren(); throw new Error('Nothing found. Check the spelling, or try another word.'); }
           out.replaceChildren(...[...seen.values()].slice(0, 4).map(v => { const b = h('button', { class: 'btn', type: 'button' }), draw = () => { const on = chosen.has(v.channelId); b.textContent = on ? 'Following' : 'Follow'; b.classList.toggle('picked', on); b.setAttribute('aria-label', `${b.textContent} ${v.channel}`); };
             b.onclick = async () => { const on = await call('follow', { id: v.channelId, name: v.channel }); on ? chosen.add(v.channelId) : chosen.delete(v.channelId); draw(); count(); }; draw(); return h('div', {}, h('img', { src: v.thumb, alt: '' }), h('div', {}, h('b', {}, v.channel), h('small', {}, v.title)), b); })); },
-        buttons: [{ label: 'Next', act: () => show('done') }], after: () => { root.querySelector('.ask').after(out); count(); } };
+        buttons: [{ label: 'Next', act: () => show('history') }], after: () => { root.querySelector('.ask').after(out); count(); } };
     },
-    key: () => { const status = h('div', {}, waiting('Waiting for the file. Couchside checks your Downloads folder for it.')); return { part: 2, title: 'Get your key from Google', text: 'Google wants each person to have their own free key. Your web browser will open. If it asks, sign in with the Google account you use for YouTube.', skip: 'done', status,
+    key: () => { const status = h('div', {}, waiting('Waiting for the file. Couchside checks your Downloads folder for it.')); return { part: 2, title: 'Get your key from Google', text: 'Google wants each person to have their own free key. Your web browser will open. If it asks, sign in with the Google account you use for YouTube.', skip: 'history', status,
       list: ['Press the button below to open Google’s page.', 'Choose to make a new project. Any name is fine.', 'Leave “Desktop app” chosen, and turn off the AI agent option.', 'Press Continue, then press Download JSON.', 'Come back here. This page moves on by itself.'],
       buttons: [{ label: 'Open Google', act: () => call('googlePage', 'client') }, { label: 'Find the file myself', quiet: true, act: async () => { if (await call('youtubeClientFile')) { await youtube.load(); show('enable'); } } }],
       after: () => { const since = Date.now() - 15 * 60e3; watch(async () => { if (await call('findClientFile', since) && alive) { clearInterval(timer); status.replaceChildren(good('Got it.')); await youtube.load(); setTimeout(() => show('enable'), 900); } }); } }; },
-    enable: () => ({ part: 2, title: 'Switch on YouTube', text: 'One button to press on Google’s page.', skip: 'done', list: ['Press the button below to open the page.', 'Press the blue Enable button and wait until the page changes.', 'Come back here and press Next.'],
+    enable: () => ({ part: 2, title: 'Switch on YouTube', text: 'One button to press on Google’s page.', skip: 'history', list: ['Press the button below to open the page.', 'Press the blue Enable button and wait until the page changes.', 'Come back here and press Next.'],
       buttons: [{ label: 'Open the page', act: () => call('googlePage', 'api') }, { label: 'Next', act: () => show('approve') }] }),
-    approve: () => { const status = h('div'); return { part: 2, title: 'Let Couchside see your YouTube', text: 'This only lets Couchside look at your subscriptions and playlists. It cannot post or change anything.', skip: 'done', status, list: ['Press the button below. Your web browser opens.', 'Pick the same Google account as before.', 'Press Continue or Allow.', 'Come back here when the page says you’re connected.'],
-      buttons: [{ label: 'Connect YouTube', act: async () => { status.replaceChildren(waiting('Waiting for you to finish in your web browser.')); let ok; try { ok = await call('youtubeConnect'); } finally { status.replaceChildren(); } if (!ok) throw new Error('That did not finish. Press the button to try again.'); await youtube.load(); const p = youtube.state().problem; if (p?.code === 'api-off') return show('late'); if (p) throw new Error(p.message); show('done'); } }] }; },
-    late: () => ({ part: 2, title: 'Almost there', text: 'Google has not switched on YouTube yet. Open the page, press the blue Enable button, wait a minute, then press Check again.', skip: 'done', buttons: [{ label: 'Open the page', act: () => call('googlePage', 'api') }, { label: 'Check again', act: async () => { await call('youtubeRecheck'); await youtube.load(); if (youtube.state().problem) throw new Error('Not ready yet. Wait a minute and press Check again.'); show('done'); } }] }),
+    approve: () => { const status = h('div'); return { part: 2, title: 'Let Couchside see your YouTube', text: 'This only lets Couchside look at your subscriptions and playlists. It cannot post or change anything.', skip: 'history', status, list: ['Press the button below. Your web browser opens.', 'Pick the same Google account as before.', 'Press Continue or Allow.', 'Come back here when the page says you’re connected.'],
+      buttons: [{ label: 'Connect YouTube', act: async () => { status.replaceChildren(waiting('Waiting for you to finish in your web browser.')); let ok; try { ok = await call('youtubeConnect'); } finally { status.replaceChildren(); } if (!ok) throw new Error('That did not finish. Press the button to try again.'); await youtube.load(); const p = youtube.state().problem; if (p?.code === 'api-off') return show('late'); if (p) throw new Error(p.message); show('history'); } }] }; },
+    late: () => ({ part: 2, title: 'Almost there', text: 'Google has not switched on YouTube yet. Open the page, press the blue Enable button, wait a minute, then press Check again.', skip: 'history', buttons: [{ label: 'Open the page', act: () => call('googlePage', 'api') }, { label: 'Check again', act: async () => { await call('youtubeRecheck'); await youtube.load(); if (youtube.state().problem) throw new Error('Not ready yet. Wait a minute and press Check again.'); show('history'); } }] }),
+
+    history: () => ({ part: 2, title: 'Carry on videos from your phone?', text: 'Couchside can bring in your real YouTube history and where you stopped, so videos you started on your phone or TV wait for you here. It uses a small add-on for the free Firefox browser, and takes a few minutes.', skip: 'done',
+      buttons: [{ label: 'Yes, show me how', act: () => guide() }, { label: 'Next', act: () => show('done') }] }),
 
     done: () => ({ part: 3, title: `You’re all set, ${profile().name}`, text: 'Here is all you need to know:',
       list: ['To watch something, press its picture, then press Play.', 'To find something, press the magnifying glass at the top.', 'To go back, press the arrow in the top left corner.', 'If you stop halfway, it waits for you under Continue watching.'],

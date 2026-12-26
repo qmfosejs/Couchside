@@ -1,7 +1,5 @@
-Couchside 1.18
+Couchside 1.19
 
-- Calendar: see upcoming shows and movies day by day. Press "Remind me" on anything to be told when it comes out
-- Notifications: a new bell at the top shows your reminders as they come out, and new Couchside updates
-- Choose your posters: original or travel posters, with any theme, in Settings
-- The popcorn buckets are now centered on Home
-- Early test: bring in your YouTube history from Firefox, with a step-by-step guide in Settings
+- Bring in your real YouTube history: carry on videos you started on your phone or TV. Needs the free Firefox browser. A notification and the first-time setup walk you through it, and each person picks only their own account
+- The Firefox add-on is now signed by Mozilla, so it stays installed
+- New "Edit rows" button at the top of Home, Shows, Movies and YouTube

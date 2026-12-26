@@ -62,7 +62,8 @@ const css = u => `url("${String(u).replace(/["\\\n]/g, encodeURIComponent)}")`;
 // ---------- first-time setup ----------
 let bySelf = false;
 async function welcome(from, canLeave) {
-  const w = walkthrough({ root: app, canLeave, phone: phone && { connect: done => connectPanel(listeners, done), after: async () => { const r = await call('profiles'); if (r.profiles.length) { whoPage(); return true; } return false; } }, onBack: fn => onAction(a => a === 'back' ? fn() : !['up', 'down', 'left', 'right', 'accept'].includes(a)),
+  await lookAtFirefox();
+  const w = walkthrough({ root: app, canLeave, guide: () => openFirefoxGuide(), offer: () => !phone && !!firefoxIs?.signed && !firefoxIs.history, phone: phone && { connect: done => connectPanel(listeners, done), after: async () => { const r = await call('profiles'); if (r.profiles.length) { whoPage(); return true; } return false; } }, onBack: fn => onAction(a => a === 'back' ? fn() : !['up', 'down', 'left', 'right', 'accept'].includes(a)),
     create: async name => { const p = await call('createProfile', { name, fresh: true }); me = await call('selectProfile', p.id); applyTheme(me); yt = {}; follows = []; },
     profile: () => me, done: () => enter(me), bySelf: () => { bySelf = true; whoPage(); }, stremio: async () => (await call('addons')).connected,
     youtube: { load: loadYouTube, state: () => yt, follows: () => follows } });
@@ -341,14 +342,16 @@ function historyPage() {
 }
 // ---------- pages ----------
 const PAGE_NAMES = { home: 'Home', series: 'Shows', movie: 'Movies', youtube: 'YouTube' };
+// The same as “Arrange rows” at the bottom, where people look for it first
+const editRows = (b, id) => { rowControls(b, id); return h('button', { class: 'btn small edit-rows', onclick: () => b.edit() }, icon('rows'), 'Edit rows'); };
 function rowControls(b, id) {
-  const open = () => arrange({ page: id, name: PAGE_NAMES[id], b, me, modal, saved: p => { me = p; }, done: () => page === id && go(id), addRow: () => customRowForm(null, id), editRow: r => customRowForm(r, id), deleteRow: r => call('removeCustomRow', r.id) });
+  const open = b.edit = () => arrange({ page: id, name: PAGE_NAMES[id], b, me, modal, saved: p => { me = p; }, done: () => page === id && go(id), addRow: () => customRowForm(null, id), editRow: r => customRowForm(r, id), deleteRow: r => call('removeCustomRow', r.id) });
   return h('div', { class: 'actions row-controls' }, h('button', { class: 'btn', onclick: () => customRowForm(null, id) }, icon('plus'), 'Add your own row'), h('button', { class: 'btn', onclick: open }, 'Arrange rows'));
 }
 async function browsePage(type) {
   const id = type || 'home', token = ++browseToken, b = board(id, me), heroSlot = h('div', { class: 'hero-slot', style: { 'min-height': '74vh' } }), recommended = new Set(), loading = row('Loading', ghosts()), slots = [];
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
-  main.append(b.el, loading); const news = h('div', { id: 'news' }), picks = h('div', { class: 'recs' });
+  main.append(editRows(b, id), b.el, loading); const news = h('div', { id: 'news' }), picks = h('div', { class: 'recs' });
   if (!type) { slot('couch', 'Couch time', 0, () => couchTime(shopWindow, span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); }
   b.add('hero', 'Featured title', 2, () => heroSlot); if (!type) b.add('news', 'New seasons and sequels', 3, () => news);
   slot('continue', 'Continue watching', 4, () => continueRow(type || 'titles')); if (!type) { slot('continue-yt', 'Continue watching on YouTube', 5, () => continueRow('youtube')); b.add('uploads', 'New from channels you follow', 6, () => uploadsRow()); b.add('picks', 'Recommended', 7, () => picks); }
@@ -401,7 +404,7 @@ function playButton(d) { const r = resumePoint(d); return h('button', { class: '
 function youtubePage() {
   const results = h('div'), b = board('youtube', me), cont = b.add('continue', 'Continue watching', 0, () => continueRow('youtube')), token = ++browseToken;
   b.add('later', 'Watch Later', 1, laterRow); b.add('uploads', 'New from channels you follow', 2, () => uploadsRow()); const seen = b.add('history', 'History', 3, historyRow); b.add('picks', 'Recommended', 4, () => h('div', { class: 'recs' }, videoRow('Recommended', 'youtubePicks')));
-  b.add('trending', 'Trending', 80, () => videoRow('Trending', 'youtubeTrending')); b.add('library', 'Your playlists and liked videos', 81, libraryRows); main.cont = [cont, seen].filter(Boolean); const rest = h('div', {}, b.el, rowControls(b, 'youtube'));
+  b.add('trending', 'Trending', 80, () => videoRow('Trending', 'youtubeTrending')); b.add('library', 'Your playlists and liked videos', 81, libraryRows); main.cont = [cont, seen].filter(Boolean); const rest = h('div', {}, editRows(b, 'youtube'), b.el, rowControls(b, 'youtube'));
   call('customRows').then(l => { if (token === browseToken) l.filter(r => r.page === 'youtube').forEach((r, i) => b.add(`mine:${r.id}`, r.name, 20 + i, () => customRow(r, 'youtube'), { custom: r })); }).catch(() => { });
   main.append(h('div', { class: 'page' }, h('h1', {}, 'YouTube'), searchBar('Search YouTube', async (q, fresh) => {
     rest.style.display = q ? 'none' : ''; if (!q) return results.replaceChildren();

@@ -1,6 +1,6 @@
 {
   "name": "couchside",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "updates": "qmfosejs/couchside",
   "description": "Stremio add-ons and YouTube in one place, with profiles",
   "main": "src/main.js",

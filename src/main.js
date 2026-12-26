@@ -197,7 +197,7 @@ const buildApi = () => ({
   phones: () => remote.list(),
   phonePairing: () => remote.openPairing(),
   browsers: () => remote.list('browser'), browserPairing: () => remote.openPairing('browser'), browserForget: id => { remote.forget(id); return remote.list('browser'); },
-  firefoxState: () => ({ installed: !!firefox.where(), signed: firefox.signed(), connected: remote.list('browser').length > 0, history: !!profile().ytSeen, start: !!store.data.startFirefox }),
+  firefoxState: () => ({ installed: !!firefox.where(), signed: firefox.signed(), connected: remote.list('browser').length > 0, history: !!store.profile(shared.current)?.ytSeen, start: !!store.data.startFirefox }),
   firefoxStart: on => { store.data.startFirefox = !!on; store.save(); return !!on; },
   firefoxOpen: what => firefox.open(String(what)),
   firefoxFile: () => { const f = firefox.copyTo(app.getPath('downloads')); shell.showItemInFolder(f); return path.basename(f); },
