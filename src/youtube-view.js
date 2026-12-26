@@ -8,6 +8,10 @@ const isShort = url => /^https?:\/\/([\w-]+\.)?youtube\.com\/shorts(\/|$|\?)/i.t
 const BAR = 56, SIDE = 400;
 const HIDE_SHORTS = `ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],a[href^="/shorts"],ytd-video-renderer:has(a[href^="/shorts"]),ytd-compact-video-renderer:has(a[href^="/shorts"]),yt-lockup-view-model:has(a[href^="/shorts"]),grid-shelf-view-model:has(a[href^="/shorts"]),ytd-guide-entry-renderer:has(a[title="Shorts"]),ytd-mini-guide-entry-renderer[aria-label="Shorts"]{display:none!important}`;
 
+// Some owners, sports leagues above all, only let a video play on YouTube's own page. This shows that page as just the video.
+// Sign-in, age and cookie questions from YouTube still appear on top.
+const JUST_VIDEO = `html:has(#movie_player),html:has(#movie_player) body{overflow:hidden!important;background:#000!important}html:has(#movie_player) :is(#masthead-container,ytd-mini-guide-renderer,tp-yt-app-drawer#guide,#secondary,#below,#comments){display:none!important}ytd-app:has(#movie_player),ytd-app *:has(#movie_player){transform:none!important;contain:none!important;filter:none!important;overflow:visible!important;z-index:auto!important;clip-path:none!important}#movie_player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2100!important;border-radius:0!important}#movie_player .html5-video-container{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}#movie_player video.html5-main-video{left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important}`;
+
 class YouTubeView {
   constructor(win, emit, skipsFor) { this.win = win; this.emit = emit; this.skipsFor = skipsFor; this.focusUi = () => { }; this.side = false; this.view = null; this.immersive = false; win.on('resize', () => this.layout()); }
 
@@ -47,7 +51,7 @@ class YouTubeView {
     });
     wc.on('will-navigate', e => { if (isShort(e.url) || !/^https:\/\/([\w-]+\.)*(youtube|youtube-nocookie|google)\.com\//.test(e.url)) e.preventDefault(); });
     wc.on('did-navigate-in-page', (_e, url, main) => { if (main && isShort(url)) wc.navigationHistory.goBack(); });
-    wc.on('dom-ready', () => { wc.insertCSS(HIDE_SHORTS).catch(() => { }); this.sendSkips(); });
+    wc.on('dom-ready', () => { wc.insertCSS(HIDE_SHORTS).catch(() => { }); if (this.full && this.justVideo && /^https:\/\/www\.youtube\.com\/watch/.test(wc.getURL())) wc.insertCSS(JUST_VIDEO).then(() => wc.executeJavaScript("dispatchEvent(new Event('resize'))")).catch(() => { }); this.sendSkips(); });
     wc.on('focus', () => { if (this.view === view) { wc.send('pad', true); this.emit('yt-focus'); } });
     wc.on('enter-html-full-screen', () => { this.setImmersive(true); this.win.setFullScreen(true); });
     wc.on('leave-html-full-screen', () => { this.setImmersive(false); this.win.setFullScreen(false); });
@@ -68,9 +72,10 @@ class YouTubeView {
     }, 3000);
     return { guarded };
   }
-  fullPage() {
+  // whole: the ordinary page, for someone who asked for it
+  fullPage(whole) {
     if (!this.view) return;
-    this.full = true;
+    this.full = true; this.justVideo = !whole;
     this.view.webContents.loadURL(`https://www.youtube.com/watch?v=${encodeURIComponent(this.video.id)}`).catch(() => { });
   }
   owns(wc) { return this.view?.webContents === wc; }

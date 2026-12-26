@@ -1,4 +1,4 @@
-import { calendarPage, remindButton, loadReminders, isListed } from './calendar.js';
+import { calendarPage, remindButton, loadReminders, isListed, whenLine } from './calendar.js';
 import * as notes from './notes.js';
 import { firefoxGuide } from './firefox-guide.js';
 import { board, arrange } from './rows.js';
@@ -79,7 +79,7 @@ let firefoxIs = null; const startFirefox = { on: false, set: async v => { startF
 const openFirefoxGuide = at => firefoxGuide({ at, modal, listeners, name: me.name, start: startFirefox });
 async function lookAtFirefox() { if (phone) return; firefoxIs = await call('firefoxState').catch(() => null); startFirefox.on = !!firefoxIs?.start; notes.refresh(); }
 notes.setup({ modal: (...a) => modal(...a), details: i => details(i), updateForm: () => updateForm(), update: () => update, guide: () => openFirefoxGuide().catch(e => toast(e.message)), offer: () => !phone && !!firefoxIs?.signed && !me?.hidden?.includes('youtube'), goCalendar: () => { closeSheets(); go('calendar'); } });
-setInterval(() => { if (me) notes.refresh(); }, 60e3); setInterval(() => { if (me) call('calendar').then(notes.refresh, () => { }); }, 6 * 3600e3); // new dates, for reminders
+setInterval(() => { if (me) notes.refresh(); }, 60e3); setInterval(() => { if (me) call('calendar', true).then(notes.refresh, () => { }); }, 6 * 3600e3); // new dates, for reminders
 function updateForm() {
   const err = h('p', { class: 'err' }), note = h('p', { class: 'note' }, phone ? 'Your web browser downloads the update. Open it when it is done and press Update. Your profiles, lists and accounts stay as they are.' : 'Couchside closes, updates itself and opens again in about a minute. Your profiles, lists and accounts stay as they are.'), bar1 = h('div', { class: 'meter' }, h('i'));
   const now = h('button', { class: 'btn main', 'data-first': '', onclick: async () => {
@@ -123,7 +123,7 @@ async function enter(p) {
   me = await call('selectProfile', p.id); document.body.classList.toggle('novotes', !me.votes);
   applyTheme(me); // each profile has its own look and color
   yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));
-  await loadReminders(); shell(); go('home'); notes.refresh(); lookAtFirefox(); const who = me.id; setTimeout(() => { if (me?.id === who) call('calendar').then(notes.refresh, () => { }); }, 8000);
+  await loadReminders(); shell(); go('home'); notes.refresh(); lookAtFirefox(); const who = me.id; setTimeout(() => { if (me?.id === who) call('calendar', true).then(notes.refresh, () => { }); }, 8000);
   if (me.fresh) { const close = modal(h('h2', {}, `Hi ${me.name}`), h('p', { class: 'note' }, 'Want some help setting up your page? It goes one small step at a time.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => { close(); welcome(null, true); } }, 'Yes, show me how'), h('button', { class: 'btn', onclick: () => { close(); call('setupDone'); } }, 'No thanks'))); }
 }
 
@@ -147,7 +147,7 @@ function go(id) {
   page = id; browseToken++; main.scrollTop = 0;
   for (const b of document.querySelectorAll('[data-tab]')) b.dataset.tab === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   main.replaceChildren();
-  ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, list: listPage, calendar: () => { const t = browseToken; calendarPage({ main, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
+  ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, list: listPage, calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
   if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true });
 }
 onAction(a => {
@@ -438,18 +438,21 @@ function servicePicker(then) {
   allServices().then(list => box.append(...list.map(s => h('button', { 'aria-pressed': String(me.services.includes(s.id)), onclick: guard(async e => { const b = e.currentTarget, on = !me.services.includes(s.id); me = await call('updateProfile', me.id, { services: on ? [...me.services, s.id] : me.services.filter(x => x !== s.id) }); b.setAttribute('aria-pressed', String(on)); then?.(); }) }, s.name))));
   return box;
 }
+// A poster that fills in when the title comes out, a few at a time and only once it is on screen
+let asking = 0; const line = [], ask = () => { while (asking < 3 && line.length) { const [el, i, put] = line.shift(); if (!el.isConnected) continue; asking++; call('comesOut', i).then(n => { if (n && !n.over) put(n); }, () => { }).finally(() => { asking--; ask(); }); } };
+const soonCard = i => { const c = posterCard(i), t = h('span', { class: 'news soon' }); c.querySelector('.under b').after(t); new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { o.disconnect(); line.push([c, i, n => { t.textContent = whenLine(n); }]); ask(); } }).observe(c); return c; };
 async function servicePage() {
   const s = service, token = ++browseToken, rows = h('div', {}, row('Loading', ghosts())), chips = h('div', { class: 'seasons groups', role: 'group', 'aria-label': 'Browse' }), bar = searchBar(`Search ${s.name}`, q => show('', q));
   main.append(h('div', { class: 'page service-page', style: { '--s': s.color } }, h('h1', {}, s.name), bar, chips, rows, h('p', { class: 'note fine' }, `What is on each service comes from Streaming Catalogs, a free Stremio add-on that uses JustWatch.${s.from ? ` For ${s.name} it follows the ${s.from} lineup, so a few titles may differ in the US.` : ''}`)));
   let r; try { r = await call('serviceTitles', s.id); } catch (e) { r = { rows: [], error: e.message }; } if (token !== browseToken) return;
   if (!r.rows.length) { chips.remove(); bar.remove(); return rows.replaceChildren(h('div', { class: 'empty', style: { padding: '30px 0' } }, h('p', { class: 'note' }, r.error || `Nothing is listed for ${s.name} right now.`), h('button', { class: 'btn main', onclick: () => openService(s) }, 'Try again'))); }
-  const grid = (label, items) => h('section', { class: 'row' }, h('header', {}, h('h2', {}, label)), h('div', { class: 'grid' }, items.map(posterCard)));
+  const grid = (label, items, card = posterCard) => h('section', { class: 'row' }, h('header', {}, h('h2', {}, label)), h('div', { class: 'grid' }, items.map(card)));
   function show(label, q) {
     if (!r) return; for (const b of chips.children) b.setAttribute('aria-pressed', String(!q && b.dataset.g === label));
     if (q) { const seen = new Set(), hit = r.rows.flatMap(x => x.items).filter(i => i.name.toLowerCase().includes(q.toLowerCase()) && !seen.has(i.ref) && seen.add(i.ref)); return rows.replaceChildren(hit.length ? grid(`On ${s.name}`, hit) : h('p', { class: 'note', style: { padding: '20px 0' } }, `Nothing in the ${s.name} lists matches “${q}”.`)); }
-    const one = r.rows.find(x => x.label === label); if (one) return rows.replaceChildren(grid(one.label, one.items));
+    const one = r.rows.find(x => x.label === label); if (one) return rows.replaceChildren(grid(one.label, one.items, label === 'Coming soon' ? soonCard : posterCard));
     const used = new Set(); // together, every title appears once
-    rows.replaceChildren(...r.rows.map(x => { const items = x.items.filter(i => !used.has(i.ref)).slice(0, 20); items.forEach(i => used.add(i.ref)); return items.length >= 3 || x.label === 'Coming soon' && items.length ? row(x.label, items.map(posterCard)) : null; }).filter(Boolean));
+    rows.replaceChildren(...r.rows.map(x => { const items = x.items.filter(i => !used.has(i.ref)).slice(0, 20); items.forEach(i => used.add(i.ref)); return items.length >= 3 || x.label === 'Coming soon' && items.length ? row(x.label, items.map(x.label === 'Coming soon' ? soonCard : posterCard)) : null; }).filter(Boolean));
   }
   chips.append(...['', ...r.rows.map(x => x.label)].map(l => h('button', { 'data-g': l, onclick: () => show(l) }, l || 'All'))); show('');
   if (!document.activeElement || document.activeElement === document.body) chips.firstChild.focus({ preventScroll: true });
@@ -539,12 +542,14 @@ async function details(item) {
     const tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Seasons' }, seasons.map(s => h('button', { 'data-s': String(s), onclick: () => showSeason(s) }, s ? `Season ${s}` : 'Specials')));
     body.replaceChildren(heroBlock(d, h('div', { class: 'facts' }, [String(d.year || '').replace(/[-–]$/, ''), d.runtime, d.rating && `IMDb ${d.rating}`, d.genres?.join(', ')].filter(Boolean).map(x => h('span', {}, String(x)))), h('p', { class: 'clip', style: { '-webkit-line-clamp': '5' } }, d.description || ''),
       h('div', { class: 'actions' }, playButton(d), phone && pcLinked && pcButton(() => ({ item: { ...d, videos: undefined }, video: d.type === 'movie' ? null : d.last?.video || d.videos.find(v => v.season > 0) || null, at: d.last?.time || 0 })), listBtn, rateButtons(() => { const { videos, progress, last, ...keep } = d; return { key: d.ref, kind: 'title', item: { ...keep, year: parseInt(d.year) || null } }; }, 'btn thumb').els, (isListed(d.ref) || coming(d)) && remindButton(d, null, notes.refresh), d.trailer && h('button', { class: 'btn', onclick: () => watchYouTube({ id: d.trailer, title: `${d.name} trailer`, channel: '', thumb: d.background, trailer: true }, 0) }, 'Trailer')),
-      d.sources?.length ? h('p', { class: 'note' }, `Found in ${where(d)}`) : null), ...aboutTitle(d), reviewSummary(d), ...seasons.length ? [tabs, eps] : [], reviewsRow(d));
+      soonLine(d), d.sources?.length ? h('p', { class: 'note' }, `Found in ${where(d)}`) : null), ...aboutTitle(d), reviewSummary(d), ...seasons.length ? [tabs, eps] : [], reviewsRow(d));
     if (seasons.length) showSeason(cur);
     if (sheet.contains(document.activeElement) || document.activeElement === document.body) sheet.querySelector('[data-first]')?.focus({ preventScroll: true });
   };
   await sheet.refresh();
 }
+// On a title's own page: when the next part comes out
+function soonLine(d) { if (!isListed(d.ref) && !coming(d)) return null; const p = h('p', { class: 'next-up', 'aria-live': 'polite' }); call('comesOut', { ref: d.ref, type: d.type, name: d.name, imdb: d.imdb, ids: d.ids, sources: d.sources, poster: d.poster, background: d.background, genres: d.genres, year: parseInt(d.year) || null }).then(n => { if (n && !n.over && (n.day || n.about)) p.replaceChildren(icon('calendar'), whenLine(n)); }, () => { }); return p; }
 // Worth a reminder: a movie that is not out yet, or a show with more on the way
 function coming(d) { const later = t => t && new Date(t) > new Date(); return d.live ? false : d.type === 'movie' ? later(d.about?.released) || !d.about?.released && parseInt(d.year) >= new Date().getFullYear() : /continu|return|production/i.test(d.about?.status || '') || d.videos.some(v => later(v.released)); }
 function aboutTitle(d) {

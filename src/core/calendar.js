@@ -72,4 +72,4 @@ function due(r, now = Date.now()) {
   const e = (r.events || []).filter(e => e.day >= since && e.day >= old && isOut(e, now) && !(e.at && e.at < r.at)).sort((a, b) => a.day < b.day ? 1 : -1)[0]; return e ? { key: `drop:${r.ref}|${e.day}`, item: r.item, day: e.day, text: e.text, movie: r.item.type === 'movie' } : null;
 }
 const next = (r, now = Date.now()) => (r.events || []).filter(e => !isOut(e, now)).sort((a, b) => a.day < b.day ? -1 : 1)[0] || null;
-module.exports = { localDay, dayOf, isOut, range, episodes, premieres, shows, films, filmDay, due, next };
+module.exports = { wording, localDay, dayOf, isOut, range, episodes, premieres, shows, films, filmDay, due, next };

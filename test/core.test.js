@@ -247,3 +247,29 @@ t('reminders: only what comes out after they were set, once it is really out', (
   a.equal(C.due(r([{ day: '2027-02-10', at: now + 3600e3, text: 'tonight' }]), now), null); a.equal(C.due(r([{ day: '2027-02-10', at: now - 1, text: 'just now' }]), now).text, 'just now');
   a.equal(C.due(r([{ day: '2027-02-03', text: 'one' }, { day: '2027-02-10', text: 'two' }]), now).key, 'drop:series|tt1|2027-02-10'); a.equal(C.next(r([{ day: '2027-02-10', text: 'x' }, { day: '2027-02-17', text: 'y' }]), now).text, 'y');
 });
+
+t('release dates read out of sentences: the newest plan, only for what is ahead', () => {
+  const { readText: R } = require('../src/core/when'), now = new Date(2026, 11, 26).getTime(), f = (s, o) => { const r = R(s, o, now); return r && [r.day || r.about, r.text]; };
+  a.deepEqual(f('The first season was released on November 3, 2023. The second season is scheduled to premiere on January 19, 2027.', { aired: 1 }), ['2027-01-19', 'Season 2 starts']);
+  a.deepEqual(f('Season 2 is set to be released on 19 January 2027.', { aired: 1 }), ['2027-01-19', 'Season 2 starts']);
+  a.deepEqual(f('Originally planned for 2026, the third season was delayed to early 2028.', { aired: 2 }), ['early 2028', 'Season 3 starts']);
+  a.deepEqual(f('A third season is expected in 2028. The second season premieres in March 2027.', { aired: 1 }), ['March 2027', 'Season 2 starts']);
+  a.equal(f('The second season was released on January 19, 2024. The series was set in 2077 Tokyo.', { aired: 2 }), null); a.equal(f('In December 2023, it was renewed for a second season.', { aired: 1 }), null);
+  a.equal(f('Season 2 premiered in 2025.', { aired: 1 }), null); a.equal(f('The second season has 6 episodes. A video game is due in 2028.', { aired: 1 }), null);
+  a.deepEqual(f('The film is scheduled to be released in the United States on May 28, 2027. A sequel is planned for 2029.', { film: true }), ['2027-05-28', 'Movie release']);
+});
+t('TVmaze: next episode, nothing planned, unknown show', async () => {
+  const { tvmaze } = require('../src/core/when'), now = new Date(2026, 11, 26).getTime(), G = (s, e, code = 200) => async u => ({ ok: code === 200, status: code, json: async () => /embed/.test(u) ? { _embedded: { nextepisode: e } } : s });
+  const n = await tvmaze('tt1', G({ id: 5, status: 'Running', webChannel: { name: 'Netflix', country: null }, _links: { nextepisode: {} } }, { season: 2, number: 1, airdate: '2027-01-19', airstamp: '2027-01-19T12:00:00+00:00' }), now); a.deepEqual([n.day, n.at, n.text, n.on], ['2027-01-19', null, 'Season 2 starts', 'Netflix']);
+  a.deepEqual(await tvmaze('tt1', G({ id: 5, status: 'Ended', _links: {} }), now), { over: true }); a.equal(await tvmaze('tt1', G(null, null, 404), now), null);
+});
+
+t('release dates: real sentences from Wikipedia', () => {
+  const { readText: R } = require('../src/core/when'), now = new Date(2026, 11, 26).getTime(), f = (aired, ...s) => { const r = R(s.join('\n'), { aired }, now); return r && `${r.text} ${r.day || r.about}`; };
+  a.equal(f(1, 'In December 2023, the series was renewed for a second season, which is set to premiere on January 19, 2027.', 'In August 2026, the series was renewed for a third and final season.', 'The second season, consisting of six episodes, is set to premiere in January 2027.', 'The second season, set to consist of six episodes, was originally scheduled to premiere in 2026 but was delayed to January 19, 2027.'), 'Season 2 starts 2027-01-19');
+  a.equal(f(2, 'The first season was filmed in Alberta from July 2021 to June 2022; the third is filming in British Columbia from March 2026 to February 2027.', 'A third season is expected to air in 2027.', 'Filming is taking an eight-week hiatus from November 18 before a final five weeks of production from January 18 to February 22, 2027.'), 'Season 3 starts 2027');
+  a.equal(f(3, 'The series was renewed for a third season in June 2024, which premiered on June 21, 2026.', 'A fourth and final season is in development and expected to be released in 2028.'), 'Season 4 starts 2028');
+  a.equal(f(3, 'On July 25, 2026, Apple announced at San Diego Comic-Con that the final season would premiere in summer 2027 and unveiled a short promotional video.', 'In December 2024, the series was renewed for a fourth and final season, which is set to premiere on July 9, 2027.'), 'Season 4 starts 2027-07-09');
+  a.equal(f(3, 'The eight-episode third season was broadcast between April 12 and May 31, 2026.', 'The eight-episode third season premiered on April 12, 2026, and concluded on May 31.'), null);
+  a.equal(f(2, 'Filming of the third season began in July 2026, with Kogonada as the new producing director.', 'The third season is scheduled to finish filming in March 2027.'), null);
+});

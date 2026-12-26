@@ -225,7 +225,7 @@ const buildApi = () => ({
   },
   openYouTube: async (video, start) => { await closeStage(); return yt.open(profile().id, video, start, origin + '/'); },
   closeYouTube: () => { yt.close(); ui.webContents.focus(); },
-  youtubeFullPage: () => yt.fullPage(),
+  youtubeFullPage: () => yt.fullPage(true),
   youtubeImmersive: on => yt.setImmersive(on),
   async stremioWebLogin() {
     const key = await new Promise(resolve => {

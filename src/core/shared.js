@@ -1,11 +1,11 @@
 'use strict';
 // Everything Couchside does that is the same on a PC and on a phone. Each app passes in its own way of
 // saving secrets, reaching YouTube and playing video.
-const addons = require('./addons'), { TitleIndex, group } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
+const addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), services = require('./services'), history = require('./history'), calendar = require('./calendar');
+const checkup = require('./checkup'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when');
 module.exports = function createShared(d) {
 const { store, emit } = d; let index = new TitleIndex(), current = null; const plays = new Map();
 // ---- shaping data for the interface ----
@@ -87,6 +87,20 @@ function applyAccount(key, fresh) {
   store.data.addons = [...fresh, ...old.filter(o => !o.fromAccount && !fresh.some(a => a.url === o.url))];
   saveKey(key); store.save(); resetTitles();
   return publicAddons();
+}
+// The next thing coming from one title: { day, at, text, on } once a date is known, { about } for only a month or a year, and which place said so
+const nextUp = new Map();
+async function comesOut(item) {
+  const kept = nextUp.get(item.ref); if (kept?.until > Date.now()) return kept.value; const today = calendar.localDay(Date.now()), film = item.type === 'movie', e = entry(item), imdb = e.imdb || item.imdb, m = await addons.fetchMeta(store.data.addons, e).catch(() => null), ahead = { from: today, to: calendar.localDay(Date.now() + 900 * 864e5) }; let out = null, over = false, sure = true;
+  if (film) {
+    const day = calendar.dayOf(m?.released)?.day; const l = imdb ? await calendar.films(d.country, calendar.range(), [imdb]).catch(() => { sure = false; return []; }) : [], f = l.find(x => x.imdb === imdb); out = f && f.day >= today ? { day: f.day, at: null, text: f.text } : day && day >= today && !/-01-01$/.test(day) ? { day, at: null, text: 'Movie release' } : null;
+    over = !out && !!(day && day < today || f && f.day < today || (e.year || item.year) < Number(today.slice(0, 4)));
+  } else {
+    const l = calendar.episodes(episodesOf(m), ahead).filter(x => !calendar.isOut(x)); out = l[0] || null; over = /ended|cancel/i.test(m?.status || '');
+    if (!out && imdb) { const t = await when.tvmaze(imdb).catch(() => { sure = false; return null; }); if (t?.day) out = t; if (t?.over) over = true; }
+  }
+  if (!out && !over) out = await when.wikipedia(e.name, { film, year: e.year || item.year, aired: Math.max(0, ...episodesOf(m).filter(v => v.season > 0 && v.released && new Date(v.released) < new Date()).map(v => v.season)) }).catch(() => { sure = false; return null; });
+  const value = out ? { day: out.day || null, at: out.at || null, text: out.text, about: out.about || null, on: out.on || null, from: out.from || null } : { over }; if (nextUp.size > 600) nextUp.clear(); nextUp.set(item.ref, { value, until: Date.now() + (sure ? 12 * 3600e3 : 10 * 60e3) }); return value;
 }
 const pool = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) await fn(list[i++]); })); };
 const comingUp = async (item, span) => calendar.episodes(episodesOf(await addons.fetchMeta(store.data.addons, entry(item)).catch(() => null)), span);
@@ -272,7 +286,8 @@ const api = {
     return out.filter(a => !gone.has(a.key)).sort((a, b) => b.out - a.out || (a.out ? b.at - a.at : a.at - b.at)).slice(0, 30);
   },
   // Everything coming out, day by day: this profile's shows and reminders, plus premieres and movies most people know
-  async calendar() {
+  // deep: also look further for your own titles that the lists have no date for, which takes longer
+  async calendar(deep) {
     const p = profile(), span = calendar.range(), no = new Set(Object.values(p.ratings || {}).filter(r => r.kind === 'title' && r.value < 0).map(r => r.key)), mine = new Map(), put = i => { if (i?.ref && !i.live && !no.has(i.ref) && !mine.has(i.ref)) mine.set(i.ref, i); };
     for (const r of Object.values(p.reminders || {})) put(r.item); for (const r of Object.values(p.progress).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at)) if (r.item.type !== 'movie' && smart.watchWeight(r) > 0) put(r.item);
     for (const x of p.list) if (x.kind !== 'youtube') put(x); for (const r of Object.values(p.ratings || {})) if (r.kind === 'title' && r.value > 0) put(r.item);
@@ -280,16 +295,29 @@ const api = {
     const later = [...all.filter(i => i.type === 'movie' && i.imdb && !(i.year && i.year < new Date().getFullYear() - 1)).map(i => i.imdb)], [, tv, film] = await Promise.all([
       pool(all.filter(i => i.type !== 'movie'), 8, async i => { const l = await comingUp(i, span); if (l.length) { const v = view(entry(i)); for (const e of l) push(e, v, true); } }),
       calendar.shows(d.country, span).catch(() => null), calendar.films(d.country, span, later).catch(() => null)]);
+    // Your own titles that none of those lists had: look further, and keep the ones with only a rough date apart
+    const waiting = []; await pool(all.filter(i => !events.some(e => e.item.ref === i.ref) && !(i.type === 'movie' && ((film || []).some(f => f.imdb === i.imdb) || i.year && i.year < new Date().getFullYear()))).slice(0, 40), 3, async i => { const n = deep ? await comesOut(i).catch(() => null) : nextUp.get(i.ref)?.value; if (!n || n.over) return; const v = view(entry(i)); if (n.day) { if (n.day <= span.to) push({ ...n, start: true }, v, true); else waiting.push({ item: v, text: n.text, day: n.day, about: null, from: n.from }); } else if (n.about || p.reminders?.[i.ref]) waiting.push({ item: v, text: n.text || null, day: null, about: n.about || null, from: n.from || null }); });
     const busy = new Set(events.map(e => e.item.ref));
     for (const e of tv || []) { const ref = `series|${e.imdb}`; if (busy.has(ref) || no.has(ref)) continue; const x = index.add({ id: e.imdb, imdb_id: e.imdb, type: 'series', name: e.name, year: e.year, genres: e.genres, poster: e.poster }, null); if (x && !busy.has(refOf(x)) && !no.has(refOf(x))) push(e, view(x), mine.has(refOf(x))); }
     await pool(film || [], 8, async e => { const ref = `movie|${e.imdb}`; if (no.has(ref)) return; const bare = { ref, type: 'movie', name: e.name || mine.get(ref)?.name || 'Movie', imdb: e.imdb, ids: [{ type: 'movie', id: e.imdb }], sources: [], year: parseInt(e.day) }, m = index.get(ref)?.poster ? null : await addons.fetchMeta(store.data.addons, bare).catch(() => null), x = entry({ ...bare, name: m?.name || bare.name, genres: m?.genres || [] });
       for (const k of ['poster', 'background', 'description']) x[k] ||= m?.[k] || null; if (!x.genres?.length) x.genres = m?.genres || []; push(e, view(x), mine.has(ref)); });
     for (const r of Object.values(p.reminders || {})) { const l = events.filter(e => e.item.ref === r.ref).map(({ day, at, text }) => ({ day, at, text })); if (l.length && JSON.stringify(l) !== JSON.stringify(r.events)) { r.events = l; store.soon(); } }
-    return { today: calendar.localDay(Date.now()), from: span.from, to: span.to, missing: [!tv && 'shows', !film && 'movies'].filter(Boolean), events: events.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : b.yours - a.yours || b.weight - a.weight) };
+    return { today: calendar.localDay(Date.now()), from: span.from, to: span.to, missing: [!tv && 'shows', !film && 'movies'].filter(Boolean), waiting, events: events.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : b.yours - a.yours || b.weight - a.weight) };
+  },
+  comesOut: item => comesOut(item),
+  // Finds shows and movies by name, and when each comes out next. Ones that are finished or already out are left off
+  async upcoming(q) {
+    q = String(q || '').trim().slice(0, 80); if (!q) return []; const want = normTitle(q), rank = e => { const n = normTitle(e.name); return n === want ? 0 : n.startsWith(want) ? 1 : n.includes(want) ? 2 : 3; }, year = new Date().getFullYear();
+    const own = (await addons.searchTitles(store.data.addons, q, index).catch(() => [])).filter(e => !addons.isLive(e.type) && rank(e) < 3 && !(e.type === 'movie' && e.year && e.year < year));
+    for (const x of await calendar.shows(d.country, calendar.range()).catch(() => [])) if (normTitle(x.name).includes(want)) { const e = index.add({ id: x.imdb, imdb_id: x.imdb, type: 'series', name: x.name, year: x.year, genres: x.genres, poster: x.poster }, null); if (e) own.push(e); }
+    for (const x of await calendar.films(d.country, calendar.range()).catch(() => [])) if (normTitle(x.name).includes(want)) { const ref = `movie|${x.imdb}`, e = entry({ ref, type: 'movie', name: x.name, imdb: x.imdb, ids: [{ type: 'movie', id: x.imdb }], sources: [], year: parseInt(x.day) }); if (e) own.push(e); }
+    const list = [...new Set(own)].sort((a, b) => rank(a) - rank(b)).slice(0, 14), out = []; await pool(list, 4, async e => { const v = view(e), n = await comesOut(v).catch(() => null); if (n && !n.over) out.push({ item: view(e), ...n, order: list.indexOf(e) }); });
+    return out.sort((a, b) => rank(a.item) - rank(b.item) || !!b.day - !!a.day || !!b.about - !!a.about || a.order - b.order);
   },
   async remind(item, on, events) {
     let l = Array.isArray(events) ? events.filter(e => /^\d{4}-\d\d-\d\d$/.test(e?.day)).map(e => ({ day: e.day, at: Number(e.at) || null, text: String(e.text || '').slice(0, 80) })) : null;
     if (on && !l?.length) l = item.type === 'movie' ? item.imdb ? (await calendar.films(d.country, calendar.range(), [item.imdb]).catch(() => [])).filter(f => f.imdb === item.imdb).map(({ day, at, text }) => ({ day, at, text })) : [] : await comingUp(item, calendar.range());
+    if (on && !l.length) { const n = await comesOut(item).catch(() => null); if (n?.day) l = [{ day: n.day, at: n.at, text: n.text }]; }
     return store.remind(profile().id, item, !!on, l || []);
   },
   reminders: () => Object.keys(profile().reminders || {}),

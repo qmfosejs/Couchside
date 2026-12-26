@@ -1,7 +1,11 @@
 // Every few minutes: for each account somebody chose, and only those, read its YouTube history and hand it to Couchside.
 const { owner, face, history } = require('./read'), { PcLink } = require('../../src/core/phone-link');
 const YT = 'https://www.youtube.com', get = () => browser.storage.local.get({ pc: null, profiles: [], accounts: {}, last: null }), put = v => browser.storage.local.set(v);
-const page = async path => { const r = await fetch(YT + path, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`YouTube answered with error ${r.status}.`); return r.text(); };
+// Signed out, YouTube sends the browser on to Google's sign-in page. The add-on may not go there, so that arrives as a network error and counts as nobody
+const page = async path => {
+  const ask = redirect => fetch(YT + path, { credentials: 'include', cache: 'no-store', redirect, signal: AbortSignal.timeout(30000) }); let r;
+  try { r = await ask('follow'); } catch { const m = await ask('manual').catch(() => null); if (m?.type === 'opaqueredirect') return ''; throw new Error('Firefox could not reach YouTube. Open youtube.com in Firefox to check that it works, then look again.'); } if (!r.ok) throw new Error(`YouTube answered with error ${r.status}.`); return r.text();
+};
 const post = async (url, body, ms = 12e3) => { try { const r = await fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-couchside': '1' }, signal: AbortSignal.timeout(ms) }); return { status: r.status, body: await r.json().catch(() => null) }; } catch { throw new Error('away'); } };
 const link = async () => new PcLink(post, (await get()).pc), AWAY = 'Couchside is not answering. Open it on the PC and try again.';
 // Which place in YouTube's list of signed-in accounts belongs to whom. Reads the settings page only, which holds no history

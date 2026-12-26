@@ -49,7 +49,17 @@
         network: { networkPredictionEnabled: setting(), webRTCIPHandlingPolicy: setting() },
         websites: { hyperlinkAuditingEnabled: setting() },
     });
-    fill('alarms', { create: noop(), clear: noop(true), clearAll: noop(true), get: noop(undefined), getAll: noop([]), onAlarm: makeEvent() });
+    // Working alarms: uBlock Origin updates its filter lists by them
+    if (!native.alarms) {
+        const set = new Map(), onAlarm = makeEvent(), done = (args, value) => { const cb = args[args.length - 1]; if (typeof cb === 'function') { Promise.resolve().then(() => cb(value)); return; } return Promise.resolve(value); };
+        const stop = name => { const a = set.get(name); if (a) clearTimeout(a.timer); return set.delete(name); };
+        const start = (name, info) => {
+            stop(name); const period = info.periodInMinutes, wait = info.when !== undefined ? info.when - Date.now() : (info.delayInMinutes ?? period ?? 0) * 60000, a = { alarm: { name, scheduledTime: Date.now() + Math.max(0, wait), periodInMinutes: period } };
+            // timers cannot be longer than about 24 days
+            a.timer = setTimeout(() => { set.delete(name); if (period) start(name, { periodInMinutes: period }); onAlarm.emit(a.alarm); }, Math.min(2 ** 31 - 1, Math.max(0, wait))); set.set(name, a);
+        };
+        chrome.alarms = { onAlarm, create: (...args) => { const named = typeof args[0] === 'string'; start(named ? args[0] : '', (named ? args[1] : args[0]) || {}); return done(args); }, clear: (...args) => done(args, stop(typeof args[0] === 'string' ? args[0] : '')), clearAll: (...args) => { for (const n of [...set.keys()]) stop(n); return done(args, true); }, get: (...args) => done(args, set.get(typeof args[0] === 'string' ? args[0] : '')?.alarm), getAll: (...args) => done(args, [...set.values()].map(a => a.alarm)) };
+    }
     fill('tabs', {
         TAB_ID_NONE: -1, get: noop(null), query: noop([]), create: noop(null), update: noop(null), reload: noop(), remove: noop(), move: noop(),
         executeScript: noop([]), insertCSS: noop(), removeCSS: noop(), sendMessage: noop(),
