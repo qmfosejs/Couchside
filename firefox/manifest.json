@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "Couchside for YouTube",
+  "version": "1.0.1",
+  "description": "Sends the YouTube history of the accounts you choose to Couchside on your own PC, so you can carry on where you stopped.",
+  "icons": { "48": "icon-48.png", "128": "icon-128.png" },
+  "browser_specific_settings": { "gecko": { "id": "youtube-history@couchside.app", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["browsingActivity", "personallyIdentifyingInfo"] } } },
+  "permissions": ["storage", "alarms", "https://www.youtube.com/*"],
+  "optional_permissions": ["http://*/*"],
+  "background": { "scripts": ["background.js"] },
+  "browser_action": { "default_title": "Couchside", "default_icon": "icon-48.png" },
+  "options_ui": { "page": "page.html", "open_in_tab": true }
+}

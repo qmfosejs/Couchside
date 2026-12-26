@@ -1,0 +1,139 @@
+'use strict';
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const COLORS = ['#ffb52e', '#ff6f91', '#4fd1c5', '#7aa2ff', '#c792ff', '#9be15d'];
+
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const weekKey = d => { const s = new Date(d); s.setDate(s.getDate() - s.getDay()); return dayKey(s); };
+// A small square photo, already cut to size by the profile screen
+const goodPic = x => typeof x === 'string' && x.length < 200e3 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x);
+class Store {
+  constructor(file) {
+    this.file = file;
+    this.data = { version: 1, addons: [], authKey: null, profiles: [] };
+    try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); }
+    catch (e) { if (e.code !== 'ENOENT') { try { fs.copyFileSync(file, file + '.damaged'); } catch { } } }
+  }
+  save() {
+    clearTimeout(this.t); this.t = null;
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.data));
+    fs.renameSync(this.file + '.tmp', this.file);
+  }
+  soon() { this.t ||= setTimeout(() => this.save(), 1500); }
+  flush() { if (this.t) this.save(); }
+
+  profile(id) { return this.data.profiles.find(p => p.id === id); }
+  createProfile({ name, color, fresh, pic }) {
+    name = String(name || '').trim().slice(0, 24);
+    if (!name) throw new Error('Give the profile a name.');
+    if (this.data.profiles.length >= 6) throw new Error('Six profiles is the limit. Delete one to add another.');
+    const used = this.data.profiles.map(p => p.color);
+    const p = { id: crypto.randomUUID(), name, color: COLORS.includes(color) ? color : COLORS.find(c => !used.includes(c)) || COLORS[0], maxResolution: 0, progress: {}, list: [], follows: [] };
+    if (goodPic(pic)) p.pic = pic;
+    if (fresh) p.fresh = true; // not walked through setup yet
+    this.data.profiles.push(p); this.save(); return p;
+  }
+  updateProfile(id, patch) {
+    const p = this.profile(id);
+    if (patch.name?.trim()) p.name = patch.name.trim().slice(0, 24);
+    if (COLORS.includes(patch.color)) p.color = patch.color;
+    if ([0, 720, 1080, 2160].includes(patch.maxResolution)) p.maxResolution = patch.maxResolution;
+    if (['auto', 'ask', 'off'].includes(patch.skip)) p.skip = patch.skip;
+    if (typeof patch.pip === 'boolean') p.pip = patch.pip;
+    if (patch.pic === null) delete p.pic; else if (goodPic(patch.pic)) p.pic = patch.pic;
+    if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
+    if (['classic', 'bookshop'].includes(patch.theme)) p.theme = patch.theme;
+    if (['theme', 'original', 'travel'].includes(patch.posters)) p.posters = patch.posters;
+    if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length) delete p.rows[patch.rows.page]; }
+    if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
+    if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }
+    if (typeof patch.votes === 'boolean') p.votes = patch.votes;
+    if (typeof patch.sidebar === 'boolean') p.sidebar = patch.sidebar;
+    this.save(); return p;
+  }
+  removeProfile(id) { this.data.profiles = this.data.profiles.filter(p => p.id !== id); this.save(); }
+
+  // rec: {key, kind:'title'|'youtube', time, duration, ...what is needed to resume}
+  setProgress(id, rec) {
+    const p = this.profile(id); if (!p || !rec?.key) return;
+    p.progress[rec.key] = { ...p.progress[rec.key], ...rec, at: Date.now() };
+    if (rec.kind === 'youtube' && rec.time > 5) require('./history').add(p, rec.video, rec.time, rec.duration);
+    const all = Object.values(p.progress).sort((a, b) => b.at - a.at);
+    if (all.length > 300) p.progress = Object.fromEntries(all.slice(0, 300).map(r => [r.key, r]));
+    this.soon();
+  }
+  forgetProgress(id, key) { delete this.profile(id).progress[key]; this.save(); }
+  continueWatching(id) {
+    const all = Object.values(this.profile(id).progress);
+    // A show stays in the row between episodes: moving to the next one resets the time, not the interest.
+    const started = new Set(all.filter(r => r.kind === 'mark' && r.time > 20).map(r => r.ref));
+    return all.filter(r => r.kind !== 'mark')
+      .filter(r => r.next || ((r.time > 20 || (r.kind === 'title' && started.has(r.item?.ref))) && (!r.duration || r.time / r.duration < 0.93)))
+      .sort((a, b) => b.at - a.at).slice(0, 30);
+  }
+  // Shows whose latest watched episode is finished with nothing queued after it
+  finishedShows(id) {
+    return Object.values(this.profile(id).progress).filter(r => r.kind === 'title' && r.video && !r.next && r.duration && r.time / r.duration > 0.9).sort((a, b) => b.at - a.at).slice(0, 25);
+  }
+  queueNext(id, key, video) { const r = this.profile(id)?.progress[key]; if (!r) return; Object.assign(r, { video, next: true, time: 0, duration: 0 }); this.soon(); }
+  // what: {key, kind:'title'|'youtube', item|video}; value 1 likes, -1 dislikes, 0 clears
+  rate(id, what, value) {
+    const p = this.profile(id), all = p.ratings ||= {}; delete all[what.key];
+    if (value === 1 || value === -1) all[what.key] = { ...what, value, at: Date.now() };
+    const old = Object.values(all).sort((a, b) => b.at - a.at).slice(500); for (const r of old) delete all[r.key];
+    this.save(); return all[what.key]?.value || 0;
+  }
+  // Real seconds spent watching, kept per day so the totals follow the calendar
+  // kind: 't' for shows and movies, 'y' for YouTube. what: a title's ref, or 'yt:' and the kind of video; may come later than the seconds do
+  addWatch(id, kind, secs, now = new Date(), what = null) {
+    const p = this.profile(id); if (!p || !(secs > 0)) return; const r = n => Math.round(n * 10) / 10;
+    const all = p.watch ||= {}, k = dayKey(now), d = all[k] ||= { t: 0, y: 0 }; d[kind] = r(d[kind] + secs); if (kind === 't' && what && !what.startsWith('movie|')) d.s = r((d.s || 0) + secs); if (what) this.addWhat(id, what, secs, k);
+    const days = Object.keys(all); if (days.length > 800) delete all[days.sort()[0]]; this.soon();
+  }
+  addWhat(id, what, secs, day = dayKey(new Date())) { const d = this.profile(id)?.watch?.[day]; if (!d) return; d.k ||= {}; d.k[what] = Math.round(((d.k[what] || 0) + secs) * 10) / 10; this.soon(); }
+  // Everything watched in 'today', 'week', 'month' or 'year', longest first
+  watchDetails(id, span, now = new Date()) {
+    const p = this.profile(id), today = dayKey(now), sunday = weekKey(now), keep = { today: k => k === today, week: k => k >= sunday && k <= today, month: k => k.slice(0, 7) === today.slice(0, 7), year: k => k.slice(0, 4) === today.slice(0, 4) }[span]; if (!keep) return null;
+    const sum = {}; let total = 0; for (const [k, d] of Object.entries(p.watch || {})) if (keep(k)) { total += d.t + d.y; for (const [w, s] of Object.entries(d.k || {})) sum[w] = (sum[w] || 0) + s; }
+    const items = Object.entries(sum).filter(x => x[1] >= 30).sort((a, b) => b[1] - a[1]).map(([key, secs]) => key.startsWith('yt:') ? { key, kind: 'youtube', name: key.slice(3), secs } : { key, kind: key.startsWith('movie|') ? 'movie' : 'show', name: p.known?.[key]?.name || 'Something you watched', secs, item: p.known?.[key] || null });
+    return { total, items, before: Math.max(0, total - Object.values(sum).reduce((a, b) => a + b, 0)) };
+  }
+  remember(id, item) { const p = this.profile(id); if (!item?.ref || p.known?.[item.ref]) return; const { ref, type, name, imdb, ids, poster, background, genres, year, live } = item; p.known = { ...p.known, [ref]: { ref, type, name, imdb, ids, poster, background, genres, year, live } }; const all = Object.keys(p.known); if (all.length > 600) { const used = new Set(Object.values(p.watch || {}).flatMap(d => Object.keys(d.k || {}))); for (const k of all) if (!used.has(k) && k !== ref) delete p.known[k]; } }
+  watchStats(id, now = new Date()) {
+    const all = this.profile(id)?.watch || {}, sum = keep => Object.entries(all).filter(([k]) => keep(k)).reduce((a, [, d]) => ({ t: a.t + d.t, y: a.y + d.y, s: a.s + (d.s || 0) }), { t: 0, y: 0, s: 0 });
+    const today = dayKey(now), sunday = weekKey(now), best = by => { const m = new Map(); for (const [k, d] of Object.entries(all)) m.set(by(k), (m.get(by(k)) || 0) + d.t + d.y); return Math.max(0, ...m.values()); };
+    // A tub is full at a normal amount, or at this profile's own record once that is higher
+    const make = (keep, hours, by) => ({ ...sum(keep), full: Math.max(hours * 3600, best(by)) });
+    return { today: make(k => k === today, 4, k => k), week: make(k => k >= sunday && k <= today, 20, k => weekKey(new Date(k + 'T12:00'))), month: make(k => k.slice(0, 7) === today.slice(0, 7), 60, k => k.slice(0, 7)), year: make(k => k.slice(0, 4) === today.slice(0, 4), 500, k => k.slice(0, 4)) };
+  }
+  // item: a title to tell this profile about when it comes out. events: what is known to be coming
+  remind(id, item, on, events = [], now = Date.now()) {
+    const p = this.profile(id), all = p.reminders ||= {}; if (!on) { delete all[item.ref]; this.save(); return false; }
+    const { ref, type, name, imdb, ids, poster, background, genres, year } = item; if (!all[ref] && Object.keys(all).length >= 200) throw new Error('You can have up to 200 reminders. Turn one off first.');
+    all[ref] = { ref, item: { ref, type, name, imdb, ids, poster, background, genres, year }, at: now, events: events.slice(0, 60) }; p.dismissed = (p.dismissed || []).filter(k => !k.includes(`drop:${ref}|`)); this.save(); return true;
+  }
+  dismissAlert(id, key) { const p = this.profile(id); p.dismissed = [key, ...(p.dismissed || []).filter(k => k !== key)].slice(0, 300); this.save(); }
+  // kind: 'youtube' (keywords), 'titles' (an idea such as funny 90s movies) or 'service' (words is the service's id). page: where it shows
+  saveCustomRow(id, { id: rowId, name, words, kind = 'youtube', page = 'youtube' }) {
+    const p = this.profile(id), rows = p.customRows ||= []; words = String(words || '').replace(/\s+/g, ' ').trim().slice(0, 200); name = String(name || '').trim().slice(0, 40);
+    if (!['youtube', 'titles', 'service'].includes(kind) || !['home', 'series', 'movie', 'youtube'].includes(page) || page === 'youtube' && kind !== 'youtube') throw new Error('That row cannot go there.');
+    if (kind === 'service') { const s = require('./services').SERVICES.find(x => x.id === words); if (!s) throw new Error('Choose a streaming service.'); name ||= `Trending on ${s.name}`; }
+    if (!/[\p{L}\p{N}]/u.test(words)) throw new Error('Type at least one keyword.');
+    name ||= words[0].toUpperCase() + words.slice(1, 60);
+    let row = rows.find(r => r.id === rowId); if (row) Object.assign(row, { name, words, kind, page });
+    else { if (rows.length >= 24) throw new Error('You can have up to 24 custom rows. Delete one first.'); rows.push(row = { id: crypto.randomUUID(), name, words, kind, page }); }
+    this.save(); return row;
+  }
+  removeCustomRow(id, rowId) { const p = this.profile(id); p.customRows = (p.customRows || []).filter(r => r.id !== rowId); this.save(); }
+  toggleList(id, item) {
+    const p = this.profile(id), i = p.list.findIndex(x => x.ref === item.ref);
+    if (i >= 0) p.list.splice(i, 1); else p.list.unshift(item);
+    this.save(); return i < 0;
+  }
+  toggleFollow(id, ch) {
+    const p = this.profile(id), i = p.follows.findIndex(x => x.id === ch.id);
+    if (i >= 0) p.follows.splice(i, 1); else p.follows.push({ id: ch.id, name: ch.name });
+    this.save(); return i < 0;
+  }
+}
+module.exports = { Store, COLORS };

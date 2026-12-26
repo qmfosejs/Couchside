@@ -1,0 +1,420 @@
+'use strict';
+// Everything Couchside does that is the same on a PC and on a phone. Each app passes in its own way of
+// saving secrets, reaching YouTube and playing video.
+const addons = require('./addons'), { TitleIndex, group } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
+const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
+
+// d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
+const checkup = require('./checkup'), services = require('./services'), history = require('./history'), calendar = require('./calendar');
+module.exports = function createShared(d) {
+const { store, emit } = d; let index = new TitleIndex(), current = null; const plays = new Map();
+// ---- shaping data for the interface ----
+const refOf = e => `${group(e.type)}|${e.imdb || e.ids[0].id}`;
+const view = e => ({ ref: refOf(e), type: e.type, name: e.name, live: addons.isLive(e.type), year: e.year, imdb: e.imdb, ids: e.ids, sources: e.sources, poster: e.poster, background: e.background, logo: e.logo, description: e.description, genres: e.genres, rating: e.rating });
+function entry(item) { // an item from the interface, or saved earlier, back to its merged entry
+  const found = index.get(item.ref); if (found) return found;
+  let e; for (const i of item.ids) e = index.add({ ...item, id: i.id, type: i.type, imdb_id: item.imdb }, null);
+  for (const s of item.sources || []) if (!e.sources.includes(s)) e.sources.push(s);
+  return e;
+}
+const factCache = new Map();
+async function facts(item) { // genres, cast and story for one title
+  if (factCache.has(item.ref)) return factCache.get(item.ref);
+  const e = entry(item), m = e.genres.length && e.cast.length && e.description ? null : await addons.fetchMeta(store.data.addons, e).catch(() => null);
+  const f = { genres: e.genres.length ? e.genres : [].concat(m?.genres || m?.genre || []), cast: e.cast.length ? e.cast : [].concat(m?.cast || []).slice(0, 6), director: e.director.length ? e.director : [].concat(m?.director || []), description: e.description || m?.description || item.description || '' };
+  if (f.genres.length) factCache.set(item.ref, f); return f;
+}
+const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
+const publicProfile = p => ({ id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false, pip: p.pip !== false, votes: p.votes !== false, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const customCache = new Map();
+// Counts time that really passed while the video moved forward: pauses and jumps add nothing
+let lastSeen = null;
+function countWatching(kind, key, time, what) {
+  const now = Date.now(), l = lastSeen; lastSeen = { key, time, now, who: current };
+  if (!(l && l.key === key && l.who === current && now - l.now < 45e3)) return; const secs = Math.min((now - l.now) / 1000, Math.max(0, time - l.time));
+  if (kind === 't') return store.addWatch(current, kind, secs, new Date(), what); store.addWatch(current, kind, secs); if (secs > 0) youtubeKind(current, key).then(k => store.addWhat(l.who, `yt:${k}`, secs));
+}
+// What sort of video it is, such as Music or Howto & Style, read from its YouTube page once
+const kindsAsked = new Map();
+function youtubeKind(who, id) {
+  const had = store.profile(who)?.seen?.[id]?.cat; if (had) return Promise.resolve(had); if (kindsAsked.size > 300) kindsAsked.clear();
+  if (!kindsAsked.has(id)) kindsAsked.set(id, youtube(who)._page(`/watch?v=${encodeURIComponent(id)}`).then(t => { const m = /"category":"((?:[^"\\]|\\.)*)"/.exec(t), k = m ? JSON.parse(`"${m[1]}"`).replace(/^Howto/, 'How-to').slice(0, 40) : 'Other'; const r = store.profile(who)?.seen?.[id]; if (r) r.cat = k; return k; }).catch(() => 'Other'));
+  return kindsAsked.get(id);
+}
+// What an add-on does, since many never get a row of their own
+const gives = m => {
+  const has = n => (m.resources || []).some(r => (r.name || r) === n), rows = (m.catalogs || []).some(c => !(c.extra || []).some(e => e.isRequired) && !c.extraRequired?.length);
+  return [rows && 'Adds rows to browse', has('stream') && 'Finds videos when you press Play', has('subtitles') && 'Adds subtitles', !rows && !has('stream') && !has('subtitles') && has('meta') && 'Adds details about titles'].filter(Boolean).join('. ');
+};
+const publicAddons = () => store.data.addons.map(a => ({ url: a.url, name: a.manifest.name, description: a.manifest.description || '', logo: a.manifest.logo || null, gives: gives(a.manifest), enabled: a.enabled !== false, fromAccount: !!a.fromAccount }));
+const youtube = id => new YouTube(url => d.youtubePage(id, url));
+// ---- each profile's own YouTube account ----
+const seal = v => d.encrypt(JSON.stringify(v));
+const unseal = v => { try { return v ? JSON.parse(d.decrypt(v)) : null; } catch { return null; } };
+const accounts = new Map();
+function account(p) {
+  if (!accounts.has(p.id)) { const s = unseal(p.google); accounts.set(p.id, s?.refresh ? new google.Account(s.client, s.refresh, p.laterList, id => { p.laterList = id; store.soon(); }) : null); }
+  return accounts.get(p.id);
+}
+const dropGoogle = (p, keepClient) => { const s = unseal(p.google); p.google = keepClient && s ? seal({ client: s.client }) : null; accounts.delete(p.id); store.save(); };
+const needAccount = () => { const a = account(profile()); if (!a) throw new Error('Connect this profile’s YouTube account in Settings first.'); return a; };
+function resetTitles() { index = new TitleIndex(); }
+function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessionKey = key; email = null; }
+let sessionKey = null;
+const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
+function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
+function readKey() { if (sessionKey) return sessionKey; const k = store.data.authKey; try { return k ? d.decrypt(k) : null; } catch { return null; } }
+// Picks up add-ons added or removed in Stremio: at start, when coming back to Couchside, and now and then in between
+let syncedAt = 0, triedAt = 0, syncProblem = null, syncing = false, skipped = [], email = null;
+async function autoSync(gap) {
+  const key = readKey(); if (!key || syncing || Date.now() - triedAt < gap) return; syncing = true; triedAt = Date.now();
+  try {
+    const fresh = await addons.accountAddons(key); if (readKey() !== key) return; // signed out meanwhile
+    syncProblem = null; syncedAt = Date.now(); skipped = fresh.skipped; if (!fresh.length) return; // never empty the app over a hiccup
+    const sign = l => JSON.stringify(l.map(a => [a.url, a.manifest])), old = store.data.addons.filter(a => a.fromAccount); if (sign(fresh) === sign(old)) return;
+    const names = (x, y) => x.filter(a => !y.some(b => b.url === a.url)).map(a => a.manifest.name), added = names(fresh, store.data.addons), removed = names(old, fresh);
+    applyAccount(key, fresh); emit('addons-changed', { added, removed });
+  } catch (e) { if (/session/i.test(e.message)) { const first = !syncProblem; syncProblem = 'Stremio signed this PC out, so new add-ons are not coming in. Disconnect, then sign in again.'; if (first) emit('addons-changed', { problem: true }); } }
+  finally { syncing = false; }
+}
+async function syncAccount(key) {
+  const fresh = await addons.accountAddons(key); syncedAt = triedAt = Date.now(); syncProblem = null; skipped = fresh.skipped; return applyAccount(key, fresh);
+}
+function applyAccount(key, fresh) {
+  const old = store.data.addons;
+  for (const a of fresh) { const o = old.find(x => x.url === a.url); if (o) a.enabled = o.enabled; }
+  // Add-ons pasted in by hand stay; ones removed from the Stremio account go.
+  store.data.addons = [...fresh, ...old.filter(o => !o.fromAccount && !fresh.some(a => a.url === o.url))];
+  saveKey(key); store.save(); resetTitles();
+  return publicAddons();
+}
+const pool = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) await fn(list[i++]); })); };
+const comingUp = async (item, span) => calendar.episodes(episodesOf(await addons.fetchMeta(store.data.addons, entry(item)).catch(() => null)), span);
+const episodesOf = m => (m?.videos || []).filter(v => v.id).map(v => ({ id: v.id, season: v.season ?? 1, episode: v.episode ?? v.number ?? 0, name: v.name || v.title || '', overview: v.overview || v.description || '', thumb: v.thumbnail || null, released: v.released || null }))
+  .sort((a, b) => (a.season || 999) - (b.season || 999) || a.episode - b.episode);
+
+
+async function addDefault() { try { store.data.addons.push(await addons.loadManifest(addons.CINEMETA)); store.save(); } catch (e) { console.error('Default catalog unavailable:', e.message); } }
+const api = {
+  // profiles
+  profiles: () => ({ profiles: store.data.profiles.map(publicProfile), colors: COLORS }),
+  createProfile: p => publicProfile(store.createProfile(p)),
+  updateProfile: (id, patch) => publicProfile(store.updateProfile(id, patch)),
+  async deleteProfile(id) { const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); if (current === id) current = null; await d.forgetProfile(id); },
+  selectProfile(id) { if (!store.profile(id)) throw new Error('That profile no longer exists.'); d.onProfile(id); current = id; return publicProfile(store.profile(id)); },
+
+  // browsing. Rows arrive as events, in order, with every title shown once per page.
+  async browse(token, type, group) {
+    const mine = index, rows = addons.catalogRows(store.data.addons, type, group), shown = new Set();
+    const jobs = rows.map(r => addons.fetchRow(r, mine).catch(() => null));
+    let failed = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const list = await jobs[i];
+      if (list === null) { failed++; continue; }
+      const items = [...new Set(list.map(e => mine.get(refOf(e)) || e))].filter(e => !shown.has(e));
+      items.forEach(e => shown.add(e));
+      if (items.length) emit('row', { token, id: `r${i}`, label: rows[i].label, items: items.slice(0, 40).map(view) });
+    }
+    return { rows: rows.length, failed };
+  },
+  async sports() { const r = await addons.sports(store.data.addons, index); return { ...r, rows: r.rows.map(x => ({ label: x.sport, items: x.items.map(view) })) }; },
+  services: () => services.SERVICES,
+  async serviceTitles(id) { const r = await services.catalog(id, index); return { partial: r.partial, rows: r.rows.map(x => ({ label: x.label, items: x.items.map(view) })) }; },
+  sportTitles: async () => (await smart.aboutSport(store.data.addons, index)).map(view),
+  liveGroups: () => ({ groups: addons.liveGroups(store.data.addons), any: addons.liveCatalogs(store.data.addons).length > 0 }),
+  search: async q => (await addons.searchTitles(store.data.addons, q, index)).map(view),
+  async smartSearch(q) {
+    const r = await smart.smartSearch(store.data.addons, q, index, async name => { const e = (await addons.searchTitles(store.data.addons, name, index))[0]; return e && { ...await facts(view(e)), name: e.name, ref: refOf(e) }; });
+    return r && r.items.length ? { label: r.label, items: r.items.map(view) } : null;
+  },
+  // Rows picked from what this profile watched. Nothing leaves the PC except ordinary catalog requests.
+  async recommend() {
+    const p = profile(), watched = Object.values(p.progress).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at).slice(0, 40);
+    const titles = p.list.filter(x => x.kind !== 'youtube' && !x.live);
+    const rated = Object.values(p.ratings || {}).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at).slice(0, 60), scored = new Set(rated.map(r => r.key));
+    const seen = new Set([...scored, ...watched.map(r => r.item.ref), ...titles.map(x => x.ref)]);
+    // A thumb says more than having watched something, so it replaces that title's watch or list weight
+    const seeds = [...rated.map(r => ({ item: r.item, weight: r.value > 0 ? 1.5 : -1.2, liked: r.value > 0 })), ...watched.filter(r => !scored.has(r.item.ref)).map(r => ({ item: r.item, weight: smart.watchWeight(r) })), ...titles.filter(x => !scored.has(x.ref)).slice(0, 20).map(item => ({ item, weight: 0.4 }))];
+    if (!seeds.some(s => s.weight > 0)) return [];
+    await Promise.all(seeds.map(async s => { s.facts = await facts(s.item); }));
+    const rows = [], used = new Set(seen), take = (label, list, n) => { const items = list.map(view).filter(i => !used.has(i.ref)).slice(0, n); if (items.length >= 1) { items.forEach(i => used.add(i.ref)); rows.push({ label, items }); } };
+    take(`Recommended for ${p.name}`, await smart.similar(store.data.addons, index, seeds, seen), 30);
+    for (const s of seeds.filter(x => x.liked).slice(0, 2)) take(`Because you liked ${s.item.name}`, await smart.similar(store.data.addons, index, [{ facts: s.facts, weight: 1 }], seen), 20);
+    for (const s of seeds.filter(x => !x.liked && x.weight > 0.3 && watched.some(r => r.item === x.item)).slice(0, 2)) take(`Because you watched ${s.item.name}`, await smart.similar(store.data.addons, index, [{ facts: s.facts, weight: 1 }], seen), 20);
+    return rows;
+  },
+  // YouTube has no way to ask for its own home page picks, so these come from what it relates to videos this profile watched or liked.
+  async youtubePicks() {
+    const p = profile(), y = youtube(p.id), acc = account(p), watched = Object.values(p.progress).filter(r => r.kind === 'youtube' && r.time > 20).sort((a, b) => b.at - a.at).map(r => r.video.id);
+    const thumbs = Object.values(p.ratings || {}).filter(r => r.kind === 'youtube').sort((a, b) => b.at - a.at), good = thumbs.filter(r => r.value > 0), bad = thumbs.filter(r => r.value < 0), chan = v => v.channelId || v.channel, feel = new Map();
+    for (const r of thumbs) feel.set(chan(r.video), (feel.get(chan(r.video)) || 0) + r.value);
+    const disliked = new Set(bad.map(r => r.video.id)), seeds = [...new Set([...good.slice(0, 4).map(r => r.video.id), ...watched])].filter(id => !disliked.has(id)).slice(0, 6);
+    if (acc && seeds.length < 5) seeds.push(...(await acc.library().catch(() => [])).flatMap(r => r.videos.slice(0, 3)).map(v => v.id).slice(0, 5 - seeds.length));
+    if (!seeds.length) { const subs = [...(acc ? await acc.subscriptions().catch(() => []) : []), ...p.follows]; if (subs.length) seeds.push(...(await newest(y, subs, 40)).videos.filter((v, i, l) => l.findIndex(x => x.channel === v.channel) === i).slice(0, 5).map(v => v.id)); }
+    const near = ids => Promise.all([...new Set(ids)].map(id => y.related(id).catch(() => [])));
+    const [lists, off] = await Promise.all([near(seeds), near(bad.slice(0, 3).map(r => r.video.id))]), unlike = new Set(off.flatMap(l => l.slice(0, 12)).map(v => v.id)), last = [];
+    const skip = new Set([...watched, ...seeds, ...thumbs.map(r => r.video.id)]), per = new Map(), out = [];
+    for (let i = 0; i < 30; i++) for (const l of lists) { const v = l[i]; if (!v || skip.has(v.id)) continue; const f = feel.get(v.channelId) || feel.get(v.channel) || 0;
+      if (f <= -2 || (per.get(v.channel) || 0) >= (f > 0 ? 4 : 2)) continue; // two dislikes hide a channel, a like allows more of it
+      skip.add(v.id); per.set(v.channel, (per.get(v.channel) || 0) + 1); (f < 0 || unlike.has(v.id) ? last : out).push(v); }
+    return [...out, ...last].slice(0, 40);
+  },
+  async youtubeTrending() { const a = account(profile()); return a ? a.trending(d.country) : []; },
+  async details(item) {
+    const e = entry(item), m = await addons.fetchMeta(store.data.addons, e), p = profile();
+    if (m) for (const f of ['background', 'logo', 'description', 'poster']) e[f] ||= m[f] || null;
+    const vids = episodesOf(m);
+    const trailer = m?.trailerStreams?.[0]?.ytId || m?.trailers?.[0]?.source || null;
+    return {
+      ...view(e), metaType: m?.type || e.type, videos: m?.type === 'movie' ? [] : vids, trailer,
+      description: m?.description || e.description, runtime: m?.runtime || null, cast: (m?.cast || []).slice(0, 5),
+      about: { directors: [].concat(m?.director || []).slice(0, 3), writers: [].concat(m?.writer || []).slice(0, 4), awards: m?.awards || null, country: m?.country || null, released: m?.released || null, status: m?.status || null }, year: m?.releaseInfo || e.year,
+      rating: m?.imdbRating || e.rating, genres: (m?.genres || m?.genre || e.genres || []).slice(0, 4), defaultVideoId: m?.behaviorHints?.defaultVideoId || null,
+      inList: p.list.some(x => x.ref === refOf(e)), progress: Object.fromEntries(Object.values(p.progress).filter(r => r.kind === 'mark' && r.ref === refOf(e)).map(r => [r.videoId || 'movie', { time: r.time, duration: r.duration, at: r.at }])),
+      last: p.progress[`title:${refOf(e)}`] || null,
+    };
+  },
+
+  // playback
+  async play(item, video) {
+    const e = entry(item), targets = [];
+    const add = (type, id) => { if (id && !targets.some(t => t.type === type && t.id === id)) targets.push({ type, id }); };
+    if (video) {
+      add(item.metaType || e.type, video.id);
+      if (e.imdb && video.season) add('series', `${e.imdb}:${video.season}:${video.episode}`);
+    } else {
+      if (e.imdb) add(e.type, e.imdb);
+      e.ids.forEach(i => add(i.type, i.id)); add(e.type, item.defaultVideoId);
+    }
+    const [{ asked, streams }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
+    const mode = profile().langs?.[refOf(e)] || profile().lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
+    const token = Math.random().toString(36).slice(2);
+    plays.clear();
+    plays.set(token, { token, title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), streams, original, mode, list: rank(streams, profile().maxResolution, mode, original), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null });
+    return { token, count: plays.get(token).list.length, asked, elsewhere: streams.some(s => s.kind === 'elsewhere'), mode, original };
+  },
+  // Remembers how someone likes one title, then sorts its copies again to match
+  chooseLanguage(token, ref, mode) {
+    if (!['english', 'original'].includes(mode)) return 0; const p = profile(), all = p.langs ||= {}; delete all[ref]; all[ref] = mode;
+    for (const k of Object.keys(all).slice(0, -500)) delete all[k]; store.save();
+    const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original); x.subs = null; return x.list.length;
+  },
+  episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
+  async attempt(token, i, caps) {
+    const p = plays.get(token), s = p?.list[i]; if (!s) return null; const t = noteTry(p, s, i);
+    let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
+    if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
+    return { ...out, from: t?.from, resolution: s.resolution, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.fit ?? -1 };
+  },
+  // ---- finding out what is slow ----
+  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
+  recentTries: () => tries.slice(0, 8).map(({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds }) => ({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds })),
+  async checkInternet() { const r = await d.speed('https://speed.cloudflare.com/__down?bytes=8000000', null); return { ok: r.ok, mbps: r.mbps, ms: r.ms }; },
+  checkAddons: () => store.data.addons.filter(a => a.enabled !== false).map(a => ({ url: a.url, name: a.manifest.name, host: checkup.host(a.url) })),
+  async checkAddon(url) { const a = store.data.addons.find(x => x.url === url), at = Date.now(); if (!a) return null; try { const r = await fetch(a.url, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json' }, cache: 'no-store' }); return { ok: r.ok, status: r.status, ms: Date.now() - at }; } catch { return { ok: false, status: 0, ms: Date.now() - at }; } },
+  checkPlayer: () => d.playerUp ? d.playerUp() : null,
+  async checkTry(id) {
+    const t = tries.find(x => x.id === id); if (!t) return null;
+    if (t.kind === 'torrent') return { torrent: d.torrentStats ? await d.torrentStats(t.s.infoHash) : null };
+    const r = await d.speed(t.s.url, t.s.headers), from = checkup.serviceOf(t.s.url, r.url) || checkup.host(r.url || t.s.url); if (from) t.from = from; return { from: t.from, file: { ok: r.ok, status: r.status, ms: r.ms, mbps: r.mbps, clip: checkup.clipOf(r.url) } };
+  },
+  judge: ({ id, net, file, torrent, player }) => checkup.judge({ t: tries.find(x => x.id === id) || null, net, file, torrent, player }),
+  showPage: page => emit('goto', page),
+  async subtitles(token, i) {
+    const p = plays.get(token); if (!p) return [];
+    const all = [...(p.list[i]?.subtitles || []), ...await addons.fetchSubtitles(store.data.addons, p.target)], seen = new Set();
+    p.subs = all.filter(s => /^https?:/.test(s.url || '') && s.lang && !seen.has(s.lang) && seen.add(s.lang)).slice(0, 60);
+    return p.subs.map((s, n) => ({ n, lang: s.lang }));
+  },
+  async subtitleText(token, n) { const s = plays.get(token)?.subs?.[n]; if (!s) return null; const r = await fetch(s.url, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('Those subtitles could not be loaded. Pick another language.'); return d.toVtt(await r.text()); },
+
+  // progress and lists
+  saveProgress: rec => { if (rec?.kind === 'mark') countWatching('t', rec.key, rec.time, rec.ref || null); else if (rec?.item) store.remember(profile().id, rec.item); store.setProgress(profile().id, rec); },
+  forgetProgress: key => store.forgetProgress(profile().id, key),
+  // A show is done only after its last released episode. This also brings a show back when a new one comes out.
+  async continueCheck() {
+    const p = profile(); let changed = false;
+    await Promise.all(store.finishedShows(p.id).map(async r => {
+      const list = episodesOf(await addons.fetchMeta(store.data.addons, entry(r.item)).catch(() => null)), i = list.findIndex(v => v.id === r.video.id || (v.season === r.video.season && v.episode === r.video.episode)), n = i < 0 ? null : list[i + 1];
+      if (n && n.season > 0 && !(n.released && new Date(n.released) > new Date())) { store.queueNext(p.id, r.key, n); changed = true; }
+    }));
+    return changed;
+  },
+  youtubeHistory: (q, n, from) => history.find(profile(), q, Math.min(200, Number(n) || 60), Number(from) || 0),
+  youtubeForget(id) { const p = profile(); delete p.seen?.[id]; delete p.progress[`yt:${id}`]; store.save(); },
+  youtubeClearHistory() { const p = profile(); p.seen = {}; for (const k of Object.keys(p.progress)) if (k.startsWith('yt:')) delete p.progress[k]; store.save(); },
+  // text: a history file from Google Takeout. With an account connected, Google is asked how long each video is, so Shorts can be left out
+  async youtubeAddHistory(text) {
+    const p = profile(), a = account(p); let list = history.parse(text), checked = false;
+    if (a) try { const by = new Map(); for (let i = 0; i < list.length; i += 50) for (const v of a._long(await a.byIds(list.slice(i, i + 50).map(r => r.video.id)))) by.set(v.id, v); list = list.filter(r => by.has(r.video.id)).map(r => ({ at: r.at, video: { ...r.video, length: by.get(r.video.id).length, duration: by.get(r.video.id).duration } })); checked = true; } catch { /* kept as they are */ }
+    p.seen ||= {}; let n = 0; for (const r of list) if (!p.seen[r.video.id]) { p.seen[r.video.id] = { at: r.at, time: 0, duration: 0, video: r.video }; n++; } history.trim(p); store.save(); return { added: n, checked };
+  },
+  continueWatching: () => store.continueWatching(profile().id),
+  watchStats: () => store.watchStats(profile().id),
+  // New seasons and sequels to what this profile watched or liked, never for something it disliked
+  async alerts() {
+    const p = profile(), rated = Object.values(p.ratings || {}).filter(r => r.kind === 'title'), no = new Set(rated.filter(r => r.value < 0).map(r => r.key)), gone = new Set(p.dismissed || []);
+    const recs = Object.values(p.progress), from = new Map();
+    for (const r of recs.filter(r => r.kind === 'title').sort((a, b) => b.at - a.at)) if (smart.watchWeight(r) > 0) from.set(r.item.ref, { item: r.item, last: r.at, upTo: r.next ? Math.max(0, r.video.season - 1) : r.video?.season || 0, enough: r.duration > 0 && r.time / r.duration > 0.5 });
+    for (const r of rated) if (r.value > 0) { const f = from.get(r.key); f ? f.enough = true : from.set(r.key, { item: r.item, last: 0, upTo: 0, enough: true }); }
+    const all = [...from.values()].filter(f => !no.has(f.item.ref)), out = [], meta = item => addons.fetchMeta(store.data.addons, entry(item)).catch(() => null);
+    await Promise.all(all.filter(f => f.item.type !== 'movie').slice(0, 40).map(async f => {
+      const seen = new Set(recs.filter(r => r.kind === 'mark' && r.ref === f.item.ref && r.time > 20).map(r => r.videoId)), a = alerts.season(episodesOf(await meta(f.item)), { ...f, seen });
+      if (a) out.push({ ...a, key: `${f.item.ref}:${a.id}`, item: view(entry(f.item)) });
+    }));
+    const films = all.filter(f => f.item.type === 'movie' && f.enough && f.item.imdb).slice(0, 40), next = await alerts.sequels(films.map(f => f.item.imdb)), used = new Set();
+    await Promise.all(films.flatMap(f => (next.get(f.item.imdb) || []).map(async n => {
+      const a = alerts.sequel({ date: n.date, from: f.item.name }, f.last), ref = `movie|${n.id}`; if (!a || used.has(ref) || no.has(ref) || p.progress[`title:${ref}`]) return; used.add(ref);
+      const item = { ref, type: 'movie', name: n.name, imdb: n.id, ids: [{ type: 'movie', id: n.id }], sources: [] }, m = await meta(item), e = entry({ ...item, name: m?.name || n.name });
+      for (const k of ['poster', 'background', 'description']) e[k] ||= m?.[k] || null; e.year ||= parseInt(m?.releaseInfo) || new Date(a.at).getFullYear();
+      out.push({ ...a, key: `${ref}:sequel`, item: view(e) });
+    })));
+    return out.filter(a => !gone.has(a.key)).sort((a, b) => b.out - a.out || (a.out ? b.at - a.at : a.at - b.at)).slice(0, 30);
+  },
+  // Everything coming out, day by day: this profile's shows and reminders, plus premieres and movies most people know
+  async calendar() {
+    const p = profile(), span = calendar.range(), no = new Set(Object.values(p.ratings || {}).filter(r => r.kind === 'title' && r.value < 0).map(r => r.key)), mine = new Map(), put = i => { if (i?.ref && !i.live && !no.has(i.ref) && !mine.has(i.ref)) mine.set(i.ref, i); };
+    for (const r of Object.values(p.reminders || {})) put(r.item); for (const r of Object.values(p.progress).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at)) if (r.item.type !== 'movie' && smart.watchWeight(r) > 0) put(r.item);
+    for (const x of p.list) if (x.kind !== 'youtube') put(x); for (const r of Object.values(p.ratings || {})) if (r.kind === 'title' && r.value > 0) put(r.item);
+    const all = [...mine.values()].slice(0, 120), events = [], had = new Set(), push = (e, item, yours) => { const id = `${item.ref}|${e.day}`; if (had.has(id)) return; had.add(id); events.push({ id, day: e.day, at: e.at || null, text: e.text, on: e.on || null, start: !!e.start, yours, weight: e.weight || 0, item }); };
+    const later = [...all.filter(i => i.type === 'movie' && i.imdb && !(i.year && i.year < new Date().getFullYear() - 1)).map(i => i.imdb)], [, tv, film] = await Promise.all([
+      pool(all.filter(i => i.type !== 'movie'), 8, async i => { const l = await comingUp(i, span); if (l.length) { const v = view(entry(i)); for (const e of l) push(e, v, true); } }),
+      calendar.shows(d.country, span).catch(() => null), calendar.films(d.country, span, later).catch(() => null)]);
+    const busy = new Set(events.map(e => e.item.ref));
+    for (const e of tv || []) { const ref = `series|${e.imdb}`; if (busy.has(ref) || no.has(ref)) continue; const x = index.add({ id: e.imdb, imdb_id: e.imdb, type: 'series', name: e.name, year: e.year, genres: e.genres, poster: e.poster }, null); if (x && !busy.has(refOf(x)) && !no.has(refOf(x))) push(e, view(x), mine.has(refOf(x))); }
+    await pool(film || [], 8, async e => { const ref = `movie|${e.imdb}`; if (no.has(ref)) return; const bare = { ref, type: 'movie', name: e.name || mine.get(ref)?.name || 'Movie', imdb: e.imdb, ids: [{ type: 'movie', id: e.imdb }], sources: [], year: parseInt(e.day) }, m = index.get(ref)?.poster ? null : await addons.fetchMeta(store.data.addons, bare).catch(() => null), x = entry({ ...bare, name: m?.name || bare.name, genres: m?.genres || [] });
+      for (const k of ['poster', 'background', 'description']) x[k] ||= m?.[k] || null; if (!x.genres?.length) x.genres = m?.genres || []; push(e, view(x), mine.has(ref)); });
+    for (const r of Object.values(p.reminders || {})) { const l = events.filter(e => e.item.ref === r.ref).map(({ day, at, text }) => ({ day, at, text })); if (l.length && JSON.stringify(l) !== JSON.stringify(r.events)) { r.events = l; store.soon(); } }
+    return { today: calendar.localDay(Date.now()), from: span.from, to: span.to, missing: [!tv && 'shows', !film && 'movies'].filter(Boolean), events: events.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : b.yours - a.yours || b.weight - a.weight) };
+  },
+  async remind(item, on, events) {
+    let l = Array.isArray(events) ? events.filter(e => /^\d{4}-\d\d-\d\d$/.test(e?.day)).map(e => ({ day: e.day, at: Number(e.at) || null, text: String(e.text || '').slice(0, 80) })) : null;
+    if (on && !l?.length) l = item.type === 'movie' ? item.imdb ? (await calendar.films(d.country, calendar.range(), [item.imdb]).catch(() => [])).filter(f => f.imdb === item.imdb).map(({ day, at, text }) => ({ day, at, text })) : [] : await comingUp(item, calendar.range());
+    return store.remind(profile().id, item, !!on, l || []);
+  },
+  reminders: () => Object.keys(profile().reminders || {}),
+  // What the bell shows for this profile
+  notices() {
+    const p = profile(), gone = new Set(p.dismissed || []), all = Object.values(p.reminders || {});
+    return { out: all.map(r => calendar.due(r)).filter(n => n && !gone.has(n.key)).map(n => ({ ...n, read: gone.has('read:' + n.key) })).sort((a, b) => a.day < b.day ? 1 : -1), soon: all.map(r => ({ item: r.item, next: calendar.next(r) })).sort((a, b) => (a.next?.day || '9') < (b.next?.day || '9') ? -1 : 1), gone: [...gone].filter(k => /^(read:)?(update|setup):/.test(k)), history: !!p.ytSeen };
+  },
+  noticesRead: keys => { for (const k of (Array.isArray(keys) ? keys : []).slice(0, 60)) if (!(profile().dismissed || []).includes('read:' + k)) store.dismissAlert(profile().id, 'read:' + String(k).slice(0, 200)); },
+  dismissAlert: key => store.dismissAlert(profile().id, String(key)),
+  youtubeVotes: id => profile().votes === false ? null : votes(id),
+  async titleRating(item) { const m = await addons.fetchMeta(store.data.addons, entry(item)); return Number(m?.imdbRating) || null; },
+  watchDetails: span => store.watchDetails(profile().id, String(span)),
+  customRows: () => (profile().customRows || []).map(r => ({ kind: 'youtube', page: 'youtube', ...r })),
+  async customRowTitles(id) {
+    const r = (profile().customRows || []).find(x => x.id === id); if (!r) return []; const fits = e => r.page === 'movie' ? group(e.type) === 'movie' : r.page === 'series' ? group(e.type) === 'series' : true;
+    if (r.kind === 'service') { const got = await services.catalog(r.words, index), [a, b] = ['Trending shows', 'Trending movies'].map(l => (got.rows.find(x => x.label === l)?.items || []).filter(fits)), out = []; for (let i = 0; i < 40; i++) out.push(...[a[i], b[i]].filter(Boolean)); return out.slice(0, 40).map(view); }
+    const got = await api.smartSearch(r.words).catch(() => null), l = (got?.items || await api.search(r.words)).filter(i => !i.live && fits(i)); return l.slice(0, 40);
+  },
+  saveCustomRow: row => store.saveCustomRow(profile().id, row || {}),
+  removeCustomRow: id => store.removeCustomRow(profile().id, id),
+  // Each comma-separated topic is searched by itself, then widened with what YouTube suggests beside the best matches
+  async customRowVideos(id) {
+    const p = profile(), r = (p.customRows || []).find(x => x.id === id); if (!r) return [];
+    const key = `${p.id}|${r.words}`; let hit = customCache.get(key);
+    if (!hit || hit.until < Date.now()) {
+      const y = youtube(p.id), topics = [...new Set(r.words.split(/[,;\n]/).map(t => t.trim()).filter(Boolean))].slice(0, 6);
+      const got = await Promise.allSettled(topics.map(t => y.search(t))); if (got.every(g => g.status === 'rejected')) throw got[0].reason;
+      const found = got.map(g => g.value || []), about = topics.map(t => smart.words(t));
+      const more = await Promise.all(found.slice(0, 3).map((l, i) => l[0] ? y.related(l[0].id).then(vs => vs.filter(v => { const w = new Set(smart.words(`${v.title} ${v.channel}`)); return about[i].length && about[i].every(x => w.has(x)); })).catch(() => []) : []));
+      hit = { until: Date.now() + 30 * 60e3, lists: found.map((l, i) => [...l, ...(more[i] || [])]) }; if (customCache.size > 60) customCache.clear(); customCache.set(key, hit);
+    }
+    const thumbs = Object.values(p.ratings || {}).filter(x => x.kind === 'youtube'), feel = new Map(), chan = v => v.channelId || v.channel; for (const t of thumbs) feel.set(chan(t.video), (feel.get(chan(t.video)) || 0) + t.value);
+    const skip = new Set([...thumbs.filter(t => t.value < 0).map(t => t.video.id), ...Object.values(p.progress).filter(x => x.kind === 'youtube' && x.duration && x.time / x.duration > 0.9).map(x => x.video.id)]), per = new Map(), liked = [], out = [], low = [];
+    for (let i = 0; i < 70; i++) for (const l of hit.lists) { const v = l[i]; if (!v || skip.has(v.id)) continue; const f = feel.get(chan(v)) || 0, n = per.get(chan(v)) || 0; if (f <= -2 || n >= (f > 0 ? 5 : 3)) continue; skip.add(v.id); per.set(chan(v), n + 1); (f > 0 ? liked : f < 0 ? low : out).push(v); }
+    return [...liked, ...out, ...low].slice(0, 40);
+  },
+  rate: (what, value) => store.rate(profile().id, what, value),
+  ratings: () => Object.fromEntries(Object.values(profile().ratings || {}).map(r => [r.key, r.value])),
+  toggleList: item => store.toggleList(profile().id, item),
+  myList: () => profile().list,
+
+  // YouTube
+  async youtubeState() {
+    const p = profile(), a = account(p); let subscribed = [], problem = null;
+    if (a) try { subscribed = (await a.subscriptions()).map(c => c.id); } catch (e) { problem = { code: e.code || 'other', message: e.message }; }
+    const later = a && !problem ? await a.laterIds().catch(() => []) : [];
+    return { signedIn: !!a, later, canEdit: !!unseal(p.google)?.comments, hasClient: !!unseal(p.google)?.client, subscribed, problem, follows: p.follows };
+  },
+  // First-time setup helpers. The second one only reads files Google names client_secret, newly saved in Downloads.
+  setupDone() { delete profile().fresh; store.save(); },
+  async youtubeSignOut() { const p = profile(), s = unseal(p.google); if (s?.refresh) await google.revoke(s.refresh); dropGoogle(p, true); },
+  youtubeForgetClient() { dropGoogle(profile(), false); },
+  youtubeRecheck() { accounts.delete(profile().id); },
+  unfollowAll() { profile().follows = []; store.save(); },
+  youtubeSearch: q => youtube(profile().id).search(q),
+  async youtubeUploads() {
+    const p = profile(), a = account(p); let subs = [], problem = null;
+    if (a) try { subs = await a.subscriptions(); } catch (e) { problem = { code: e.code || 'other', message: e.message }; }
+    const channels = [...new Map([...subs, ...p.follows].map(c => [c.id, c])).values()];
+    if (!channels.length) return { videos: [], state: problem ? 'problem' : a ? 'ok' : 'none', problem };
+    const { videos, failed } = await newest(youtube(p.id), channels);
+    if (!videos.length && failed) throw new Error('YouTube is not answering. Check your internet connection and try again.');
+    if (a && !problem) try { // lengths, and leave out premieres that have not started
+      const info = new Map((await a.byIds(videos.slice(0, 50).map(v => v.id))).map(v => [v.id, v]));
+      for (const v of videos) { const i = info.get(v.id); if (i) Object.assign(v, { length: i.length, duration: i.duration, live: i.live, upcoming: i.upcoming }); }
+    } catch { /* the row still works without lengths */ }
+    return { videos: videos.filter(v => !v.upcoming), state: 'ok', problem };
+  },
+  async youtubeLater() { const a = account(profile()); return a ? a.laterVideos() : []; },
+  setYouTubeLater: (id, on) => needAccount().setLater(id, !!on),
+  async youtubeLibrary() { const a = account(profile()); return a ? a.library() : []; },
+  follow: ch => store.toggleFollow(profile().id, ch),
+  // review summaries: cost money, so only ever made when the button is pressed, then kept for a month
+  reviewState(ref) { const k = store.data.summaries?.[ref]; return { ready: !!unseal(store.data.ai), saved: k && Date.now() - k.at < 30 * 864e5 ? k : null }; },
+  async reviewSummary(title) {
+    const ai = unseal(store.data.ai); if (!ai) throw new Error('Add a Claude API key in Settings first.');
+    const made = { ...await reviews.summarize(ai, title), at: Date.now() }, all = { ...store.data.summaries, [title.ref]: made };
+    store.data.summaries = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 200)); store.save(); return made;
+  },
+  async saveAiKey(key) { const s = seal(await reviews.checkKey(key)); if (!s) throw new Error('The key could not be protected, so it was not saved. Restart and try again.'); store.data.ai = s; store.save(); return true; },
+  removeAiKey() { store.data.ai = null; store.save(); },
+
+  // comments: posted only from these two calls, which the Comment and Reply buttons make
+  async commentState() { const p = profile(), a = account(p), allowed = !!unseal(p.google)?.comments; return { connected: !!a, allowed, name: a && allowed ? await a.me().catch(() => null) : null }; },
+  comments: (id, order, page) => needAccount().comments(id, order, page),
+  commentReplies: (id, page) => needAccount().replies(id, page),
+  postComment: (id, text) => needAccount().post(id, String(text)),
+  postReply: (id, text) => needAccount().reply(id, String(text)),
+  youtubeRelated: id => youtube(profile().id).related(id),
+  async episodeSkips(q) { const mode = profile().skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.episodeSkips(q) }; },
+
+  // add-ons and Stremio account
+  addons: () => ({ addons: publicAddons(), connected: !!store.data.authKey || !!sessionKey, syncedAt, syncProblem, skipped }),
+  async stremioEmail() { const k = readKey(); return k ? email ||= await addons.accountEmail(k).catch(() => null) : null; },
+  async stremioLogin(email, password) { return syncAccount(await addons.login(email, password)); },
+  async stremioSync() { const k = readKey(); if (!k) throw new Error('Sign in to Stremio again to refresh your add-ons.'); return syncAccount(k); },
+  async stremioLogout() { saveKey(null); store.data.addons = store.data.addons.filter(a => !a.fromAccount); if (!store.data.addons.length) await addDefault(); store.save(); resetTitles(); await d.clearLogin(); return publicAddons(); },
+  async addAddon(link) {
+    const a = await addons.loadManifest(link);
+    if (store.data.addons.some(x => x.url === a.url)) throw new Error(`${a.manifest.name} is already added.`);
+    store.data.addons.push(a); store.save(); resetTitles(); return publicAddons();
+  },
+  // Stremio's own public list, the one its app shows
+  async addonDirectory() {
+    const get = kind => addons.getJson(`https://v3-cinemeta.strem.io/addon_catalog/all/${kind}.json`, { timeout: 20000, ttl: 6 * 3600e3 }).then(r => (r.addons || []).map(a => ({ ...a, kind })));
+    const [official, community] = await Promise.allSettled([get('official'), get('community')]);
+    if (official.status === 'rejected' && community.status === 'rejected') throw official.reason;
+    const have = new Set(store.data.addons.map(a => a.manifest.id)), seen = new Set(), out = [];
+    for (const a of [...(official.value || []), ...(community.value || [])]) {
+      const m = a.manifest, h = m?.behaviorHints || {}; if (!m?.id || !m.name || h.adult || seen.has(m.id) || !/^https?:\/\/.+\/manifest\.json(\?|$)/.test(a.transportUrl || '')) continue;
+      seen.add(m.id); const base = a.transportUrl.replace(/\/manifest\.json.*$/, '');
+      out.push({ url: a.transportUrl, name: m.name, description: m.description || '', logo: m.logo || null, official: a.kind === 'official', added: have.has(m.id), p2p: !!h.p2p, setup: h.configurationRequired ? (/^https?:/.test(m.configurationUrl || '') ? m.configurationUrl : base + '/configure') : null });
+    }
+    return out;
+  },
+  removeAddon(url) { store.data.addons = store.data.addons.filter(a => a.url !== url); store.save(); resetTitles(); return publicAddons(); },
+  enableAddon(url, on) { const a = store.data.addons.find(x => x.url === url); if (a) a.enabled = !!on; store.save(); resetTitles(); return publicAddons(); },
+};
+// ---- keeping a phone and a PC the same ----
+const snap = () => sync.snapshot(store.data, unseal, readKey);
+function applySnap(s) {
+  const before = JSON.stringify(store.data.addons); sync.apply(store.data, s, seal, d.encrypt); store.save(); sessionKey = s.stremio || null; email = null; accounts.clear();
+  if (JSON.stringify(store.data.addons) !== before) resetTitles(); if (current && !store.profile(current)) current = null; emit('synced', { profile: current ? publicProfile(store.profile(current)) : null });
+}
+const rev = async s => link.b64(await link.hash(JSON.stringify(s || snap())));
+return { takeHistory(id, list) { const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
+};

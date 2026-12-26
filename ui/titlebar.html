@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Couchside</title>
+<style>
+@font-face{font-family:Figtree;font-weight:300 900;src:url(vendor/figtree-latin-wght-normal.woff2)}
+*{box-sizing:border-box;margin:0}body{background:#15101d;color:#b5a9c2;font:500 13px Figtree,'Segoe UI',sans-serif;overflow:hidden;user-select:none}
+.bar{height:32px;display:flex;align-items:center;background:#0f0b16}.show .bar{-webkit-app-region:drag}
+img{width:16px;height:16px;margin:0 9px 0 12px}span{flex:1}
+button{all:unset;-webkit-app-region:no-drag;width:46px;height:32px;display:grid;place-items:center;color:#f6f1fa}button:hover{background:#ffffff1f}#close:hover{background:#c42b1c}
+svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1}.max .one,body:not(.max) .two{display:none}
+</style>
+<body class="show"><div class="bar"><img src="icon.png" alt=""><span>Couchside</span>
+<button id="min" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+<button id="max" aria-label="Maximize or restore"><svg class="one" viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg><svg class="two" viewBox="0 0 10 10"><path d="M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2"/></svg></button>
+<button id="close" aria-label="Close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div>
+<script src="titlebar.js"></script>

@@ -1,0 +1,51 @@
+'use strict';
+// Controller support and skipping while a YouTube video is on screen. Runs isolated from the page.
+const { ipcRenderer } = require('electron');
+if (window === window.top) {
+  const video = () => document.querySelector('video');
+  const seek = d => { const v = video(); if (v) v.currentTime += d; };
+
+  // ---- skipping ----
+  let segs = [], mode = 'auto', offer = null, box = null, boxTimer;
+  const done = new Set();
+  function show(label, action, ms) {
+    hide(); box = document.createElement('div');
+    box.style.cssText = 'position:fixed;right:28px;bottom:92px;z-index:2147483647;display:flex;gap:14px;align-items:center;background:#241b31;color:#f6f1fa;font:600 16px "Segoe UI",sans-serif;padding:10px 12px 10px 18px;border-radius:8px;box-shadow:0 10px 30px #0008';
+    if (label) box.append(label);
+    const b = document.createElement('button'); b.textContent = action.text;
+    b.style.cssText = 'font:inherit;border:0;border-radius:6px;padding:8px 16px;cursor:pointer;background:#ffb52e;color:#1b1206';
+    b.addEventListener('click', e => { e.stopPropagation(); hide(); action.run(); }); box.append(b);
+    (document.fullscreenElement || document.documentElement).append(box);
+    if (ms) boxTimer = setTimeout(hide, ms);
+  }
+  function hide() { clearTimeout(boxTimer); box?.remove(); box = null; offer = null; }
+  const jump = s => { const v = video(); if (!v) return; done.add(s); v.currentTime = v.duration ? Math.min(s.end, v.duration - 0.2) : s.end; };
+  function checkSkips() {
+    const v = video(); if (!segs.length || mode === 'off' || !v || v.seeking || v.paused || !v.duration) return;
+    const t = v.currentTime, s = segs.find(x => !done.has(x) && t >= x.start && t < x.end - 1 && !(x.length && Math.abs(x.length - v.duration) > 3));
+    if (!s) { if (offer) hide(); return; }
+    if (mode === 'ask') { if (offer !== s) { show('', { text: `Skip ${s.kind}`, run: () => jump(s) }); offer = s; } return; }
+    jump(s); show(`Skipped ${s.kind}`, { text: 'Undo', run: () => { v.currentTime = s.start; } }, 6000);
+  }
+  ipcRenderer.on('skips', (_e, list, m) => { segs = list; mode = m; done.clear(); hide(); });
+
+  // ---- controller ----
+  const act = {
+    0: () => { if (offer) { const s = offer; hide(); jump(s); return; } const v = video(); if (v) v.paused ? v.play() : v.pause(); },
+    1: () => ipcRenderer.send('yt-control', 'back'), 2: () => ipcRenderer.send('yt-control', 'panel'), 3: () => ipcRenderer.send('yt-control', 'immersive'),
+    4: () => seek(-10), 5: () => seek(10), 6: () => seek(-60), 7: () => seek(60), 14: () => seek(-10), 15: () => seek(10),
+    12: () => { const v = video(); if (v) v.volume = Math.min(1, v.volume + 0.1); }, 13: () => { const v = video(); if (v) v.volume = Math.max(0, v.volume - 0.1); },
+  };
+  ipcRenderer.on('act', (_e, i) => act[i]?.());
+  const held = new Set(); let first = true, active = true, away = false;
+  ipcRenderer.on('away', (_e, on) => { away = on; });
+  ipcRenderer.on('pad', (_e, on) => { active = on; });
+  setInterval(() => {
+    checkSkips();
+    for (const p of navigator.getGamepads()) if (p) p.buttons.forEach((b, i) => {
+      const k = p.index + ':' + i;
+      if (b.pressed && !held.has(k)) { held.add(k); if (!first && active && !away) act[i]?.(); } else if (!b.pressed) held.delete(k);
+    });
+    first = false;
+  }, 40);
+}

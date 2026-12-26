@@ -1,0 +1,92 @@
+'use strict';
+// Turns a chosen stream into something the built-in player can open.
+// Stremio's own local service does the torrent and format-conversion work when it is running.
+const { spawn } = require('child_process');
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const SERVER = 'http://127.0.0.1:11470';
+
+const json = async (url, opts = {}, timeout = 20000) => {
+  const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeout) });
+  if (!r.ok) throw new Error(`${r.status}`);
+  return r.json();
+};
+const serverUp = () => json(SERVER + '/settings', {}, 1500).then(() => true, () => false);
+
+// Stremio's streaming part is its own small program. Running just that plays everything without opening Stremio's window.
+let quiet = null, starting = null;
+const folders = () => { const local = process.env.LOCALAPPDATA, pf = process.env.ProgramFiles; return [[local, 'Programs/Stremio'], [local, 'Programs/LNV/Stremio-4'], [local, 'Programs/StremioService'], [pf, 'StremioService'], [pf, 'Stremio']].filter(([b]) => b).map(([b, d]) => path.join(b, d)); };
+async function startQuietly() {
+  if (await serverUp()) return true;
+  return starting ||= (async () => {
+    const dir = folders().find(d => ['stremio-runtime.exe', 'server.js'].every(f => fs.existsSync(path.join(d, f)))); if (!dir) return false;
+    let ended = false; const c = quiet = spawn(path.join(dir, 'stremio-runtime.exe'), [path.join(dir, 'server.js')], { cwd: dir, windowsHide: true, stdio: 'ignore' });
+    c.on('error', () => { ended = true; }); c.on('exit', () => { ended = true; if (quiet === c) quiet = null; });
+    for (let i = 0; i < 40 && !ended; i++) { await new Promise(r => setTimeout(r, 500)); if (await serverUp()) return true; }
+    if (!ended) c.kill(); return false;
+  })().finally(() => { starting = null; });
+}
+const stopQuiet = () => { quiet?.kill(); quiet = null; };
+
+async function torrentUrl(s, episode) {
+  const trackers = s.trackers.map(x => /^(tracker|dht):/.test(x) ? x : 'tracker:' + x);
+  let idx = s.fileIdx;
+  const body = { torrent: { infoHash: s.infoHash }, guessFileIdx: idx === null ? { ...(episode || {}) } : false };
+  if (trackers.length) body.peerSearch = { sources: [...new Set(['dht:' + s.infoHash, ...trackers])], min: 40, max: 200 };
+  const made = await json(`${SERVER}/${s.infoHash}/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 40000);
+  if (idx === null) idx = made.guessedFileIdx;
+  if (!Number.isInteger(idx) || idx < 0) throw new Error('No matching file');
+  const q = body.peerSearch ? '?' + new URLSearchParams(body.peerSearch.sources.map(x => ['tr', x])) : '';
+  return `${SERVER}/${s.infoHash}/${idx}${q}`;
+}
+
+async function torrentStats(hash) { // two looks, because the first after a pause can read zero
+  let best = null; for (let i = 0; i < 4; i++) { const s = await json(`${SERVER}/${hash}/stats.json`, {}, 4000).catch(() => null); if (s) { const now = { peers: s.unchoked || s.peers || 0, mbps: (s.downloadSpeed || 0) * 8 / 1e6 }; if (!best || now.mbps > best.mbps) best = { ...now, peers: Math.max(now.peers, best?.peers || 0) }; } await new Promise(r => setTimeout(r, 900)); } return best;
+}
+function proxied(url, headers) {
+  const u = new URL(url), q = new URLSearchParams({ d: u.origin });
+  for (const [k, v] of Object.entries(headers)) q.append('h', `${k}:${v}`);
+  return `${SERVER}/proxy/${q}${u.pathname}${u.search}`;
+}
+
+// Live channels often hide a playlist behind an address with no file ending
+async function isPlaylist(url, headers) {
+  try {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000), r = await fetch(url, { headers: headers || {}, signal: stop.signal });
+    try { if (!r.ok) return false; if (/mpegurl/i.test(r.headers.get('content-type') || '')) return true; if (/^(video|audio)\//i.test(r.headers.get('content-type') || '')) return false; const { value } = await r.body.getReader().read(); return Buffer.from(value || []).subarray(0, 32).toString().trimStart().startsWith('#EXTM3U'); }
+    finally { clearTimeout(t); stop.abort(); }
+  } catch { return false; }
+}
+// caps: { video: [...codecs], audio: [...codecs], channels }
+async function prepare(s, { episode, caps, setHeaders }) {
+  if (s.kind === 'youtube') return { mode: 'youtube', id: s.ytId };
+  const up = await startQuietly(); // never opens the Stremio app itself
+  if (s.kind === 'torrent' && !up) return { mode: 'needs-stremio' };
+  if (s.kind === 'direct' && !/\.(mp4|mkv|webm|avi|mov|m4v)(\?|$)/i.test(s.url) && (/\.m3u8(\?|$)/i.test(s.url) || await isPlaylist(s.url, s.headers))) {
+    if (s.headers) setHeaders(s.url, s.headers, true);
+    return { mode: 'hls', url: s.url, converter: up };
+  }
+  let url = s.kind === 'torrent' ? await torrentUrl(s, episode) : s.url;
+  if (s.headers) { if (up) url = proxied(url, s.headers); else setHeaders(url, s.headers); }
+  if (/\.m3u8(\?|$)/i.test(url)) return { mode: 'hls', url, converter: up };
+  if (!up) return { mode: 'file', url, converter: false };
+
+  const probe = await json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: url })}`, {}, 40000).catch(() => null);
+  // A TV plays fewer kinds of file than this PC, and cannot pick between languages inside one
+  const forTv = !caps.cast || !/matroska/.test(probe?.format?.name || '') && probe?.streams?.filter(t => t.track === 'audio').length < 2;
+  const ok = forTv && probe?.streams && /mp4|matroska|webm/.test(probe.format?.name || '') && probe.streams.every(t =>
+    t.track === 'video' ? caps.video.includes(t.codec) : t.track === 'audio' ? caps.audio.includes(t.codec) && (t.channels || 2) <= caps.channels : true);
+  if (ok) return { mode: 'file', url, converter: true };
+  const q = new URLSearchParams({ mediaURL: url });
+  for (const c of caps.video) q.append('videoCodecs', c);
+  for (const c of caps.audio) q.append('audioCodecs', c);
+  q.set('maxAudioChannels', caps.channels);
+  return { mode: 'hls', converting: true, url: `${SERVER}/hlsv2/${crypto.randomUUID().replace(/-/g, '')}/master.m3u8?${q}`, converter: true };
+}
+
+function toVtt(text) {
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (text.startsWith('WEBVTT')) return text;
+  return 'WEBVTT\n\n' + text.replace(/(\d+:\d{2}:\d{2}),(\d{3})/g, '$1.$2').replace(/\{\\[^}]*\}/g, '');
+}
+
+module.exports = { torrentStats, startQuietly, stopQuiet, prepare, serverUp, toVtt, SERVER };

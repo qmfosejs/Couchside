@@ -1,0 +1,249 @@
+const t = require('node:test'), a = require('node:assert/strict');
+const { TitleIndex } = require('../src/core/merge');
+const { describe, rank } = require('../src/core/streams');
+const { extractVideos, pageData, parseFeed } = require('../src/core/youtube');
+const { catalogRows, resourceUrl, normaliseUrl, supports } = require('../src/core/addons');
+const { Store } = require('../src/core/store');
+const N = { name: 'Netflix', url: 'n' }, D = { name: 'Disney+', url: 'd' };
+
+t('same IMDb id merges and records both services', () => {
+  const x = new TitleIndex(), p = x.add({ id: 'tt1234567', type: 'series', name: 'Dark', releaseInfo: '2017-2020' }, N), q = x.add({ id: 'tt1234567', type: 'series', name: 'Dark' }, D);
+  a.equal(p, q); a.deepEqual(p.sources, ['Netflix', 'Disney+']);
+});
+t('different id systems merge by title and year', () => {
+  const x = new TitleIndex(), p = x.add({ id: 'tt1', type: 'movie', name: 'x' }, N);
+  const q = x.add({ id: 'tt0000100', type: 'movie', name: 'The Café & Me', releaseInfo: '2019' }, N);
+  a.equal(q, x.add({ id: 'tmdb:9', type: 'movie', name: 'Cafe and Me', year: 2020 }, D)); a.notEqual(p, q);
+  a.equal(x.add({ id: 'nfx:1', type: 'anime', name: 'Naruto', year: 2002 }, N), x.add({ id: 'kitsu:1', type: 'series', name: 'NARUTO', releaseInfo: '2002-2007' }, D));
+});
+t('remakes, and film vs show, stay separate', () => {
+  const x = new TitleIndex();
+  const o = x.add({ id: 'tt0087182', type: 'movie', name: 'Dune', year: '1984' }, N), n = x.add({ id: 'tt1160419', type: 'movie', name: 'Dune', year: '2021' }, N);
+  a.notEqual(o, n); a.equal(x.add({ id: 'tmdb:438631', type: 'movie', name: 'Dune', year: 2021 }, D), n);
+  a.notEqual(x.add({ id: 'z:1', type: 'series', name: 'Dune', year: 2021 }, D), n);
+  const u = x.add({ id: 'q:1', type: 'movie', name: 'Dune' }, D); a.ok(u !== o && u !== n);
+});
+t('an id that links two entries joins them', () => {
+  const x = new TitleIndex(); const p = x.add({ id: 'tt0000200', type: 'movie', name: 'Amelie', year: 2001 }, N); x.add({ id: 'tmdb:194', type: 'movie', name: "Le Fabuleux Destin", year: 2001 }, D);
+  x.add({ id: 'tt0000200', moviedb_id: 194, type: 'movie', name: 'Amelie' }, N);
+  a.equal(x.get('movie|tmdb:194'), p); a.equal(p.sources.length, 2);
+});
+const S = (name, o = {}) => describe({ name, url: 'https://h/' + Math.random(), ...o }, 'A');
+const T = (title, h) => describe({ title, infoHash: h.repeat(40), fileIdx: 0 }, 'A');
+t('highest resolution first, whatever the source', () => {
+  const r = rank([S('1080p'), T('Show 2160p\n👤 80 💾 20 GB', 'a'), S('720p')]); a.deepEqual(r.map(s => s.resolution), [2160, 1080, 720]);
+});
+t('cams and dead torrents rank below working copies, links out never play', () => {
+  const r = rank([describe({ externalUrl: 'https://netflix.com/x', name: '4K' }, 'A'), T('X HDCAM 2160p 👤 900', 'b'), T('X 2160p 👤 0', 'c'), T('X 720p 👤 40', 'd')]);
+  a.deepEqual(r.map(s => s.infoHash?.[0] || 'ext'), ['d', 'c', 'b']);
+});
+t('quality cap, tie-breaks and duplicates', () => {
+  const u = { url: 'https://h/same' };
+  a.equal(rank([S('4K'), S('1080p'), S('720p')], 1080)[0].resolution, 1080);
+  a.equal(rank([S('4K'), S('1440p')], 1080)[0].resolution, 1440);
+  a.equal(rank([S('1080p', u), S('1080p', u)]).length, 1);
+  a.equal(rank([T('1080p 👤 9', 'a'), S('1080p')])[0].kind, 'direct');
+  a.equal(rank([T('1080p 👤 9', 'a'), T('1080p 👤 90', 'b')])[0].seeds, 90);
+  a.equal(S('4khdhub 1080p').resolution, 1080);
+});
+t('add-on addressing', () => {
+  a.equal(resourceUrl({ url: 'https://x.y/cfg=a|b/manifest.json' }, 'catalog', 'movie', 'top', { search: 'a b&c' }), 'https://x.y/cfg=a|b/catalog/movie/top/search=a%20b%26c.json');
+  a.equal(normaliseUrl('stremio://x.y/abc/configure'), 'https://x.y/abc/manifest.json'); a.throws(() => normaliseUrl('hello'));
+  const m = { manifest: { types: ['movie'], resources: ['catalog', { name: 'stream', types: ['series'], idPrefixes: ['tt'] }] } };
+  a.ok(supports(m, 'stream', 'series', 'tt1:1:1')); a.ok(!supports(m, 'stream', 'series', 'kitsu:1')); a.ok(!supports(m, 'stream', 'movie', 'tt1'));
+  const rows = catalogRows([{ url: 'u', manifest: { name: 'C', catalogs: [{ type: 'movie', id: 'top', name: 'Popular' }, { type: 'movie', id: 's', extra: [{ name: 'search', isRequired: true }] }] } }]);
+  a.deepEqual(rows.map(r => r.label), ['Popular movies']);
+});
+const vr = (id, o = {}) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: 'T' + id }] }, ownerText: { runs: [{ text: 'Chan', navigationEndpoint: { browseEndpoint: { browseId: 'UC1' } } }] }, lengthText: { simpleText: '1:02:03' }, publishedTimeText: { simpleText: '2 hours ago' }, ...o } });
+t('YouTube: videos kept, every form of Short dropped', () => {
+  const lock = (id, badge, url, pct) => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentImage: { thumbnailViewModel: { overlays: [{ b: { text: badge } }, { p: { startPercent: pct } }] } }, metadata: { lockupMetadataViewModel: { title: { content: 'L' + id }, metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: 'Chan' } }] }, { metadataParts: [{ text: { content: '5K views' } }, { text: { content: '3 days ago' } }] }] } } } }, rendererContext: { url } } });
+  const data = { contents: [vr('a'), vr('a'), vr('s1', { navigationEndpoint: { reelWatchEndpoint: {} } }), vr('s2', { thumbnailOverlays: [{ x: { style: 'SHORTS' } }] }), vr('s3', { title: { simpleText: 'wow #shorts' } }), vr('up', { upcomingEventData: {} }),
+    { reelShelfRenderer: { items: [vr('s4')] } }, { richShelfRenderer: { isShorts: true, contents: [vr('s5')] } }, { shortsLockupViewModel: { v: vr('s6') } }, lock('b', '12:34', '/watch?v=b', 40), lock('s7', '0:30', '/shorts/s7')] };
+  const v = extractVideos(pageData(`<script>var ytInitialData = ${JSON.stringify(data)};</script><script>x={}</script>`));
+  a.deepEqual(v.map(x => x.id), ['a', 'b']); a.equal(v[0].duration, 3723); a.equal(v[0].channelId, 'UC1');
+  a.deepEqual([v[1].channel, v[1].published, v[1].views, v[1].length, v[1].watched], ['Chan', '3 days ago', '5K views', '12:34', 40]);
+});
+t('channel feed skips Shorts', () => {
+  const e = (id, p) => `<entry><yt:videoId>${id}</yt:videoId><title>A &amp; B</title><link rel="alternate" href="https://www.youtube.com/${p}${id}"/><published>2026-12-20T00:00:00+00:00</published></entry>`;
+  const f = parseFeed(e('a', 'watch?v=') + e('b', 'shorts/'), { id: 'UC', name: 'C' }); a.equal(f.length, 1); a.equal(f[0].title, 'A & B');
+});
+t('profiles keep separate progress and lists', () => {
+  const s = new Store(`/tmp/cs-${process.pid}-${Date.now()}.json`), b = s.createProfile({ name: 'Me' }), w = s.createProfile({ name: 'Wife' });
+  a.notEqual(b.color, w.color); s.setProgress(b.id, { key: 'x', time: 100, duration: 1000 }); s.setProgress(b.id, { key: 'done', time: 990, duration: 1000 });
+  a.deepEqual(s.continueWatching(b.id).map(r => r.key), ['x']); a.equal(s.continueWatching(w.id).length, 0); s.flush();
+  a.equal(new Store(s.file).continueWatching(b.id).length, 1);
+});
+
+const G = require('../src/core/google');
+t('Google client file and Takeout file are read, wrong files explained', () => {
+  const c = G.readClient(JSON.stringify({ installed: { client_id: 'x.apps.googleusercontent.com', client_secret: 's', project_id: 'p' } })); a.deepEqual(c, { id: 'x.apps.googleusercontent.com', secret: 's', project: 'p' });
+  a.throws(() => G.readClient('{"web":{}}'), /web app/); a.throws(() => G.readClient('hi'), /not the file/);
+  const id = 'UC' + 'a'.repeat(22); a.deepEqual(G.parseTakeout(`\uFEFFChannel Id,Channel Url,Channel Title\r\n${id},http://x,"Cars, Bikes"\r\n`), [{ id, name: 'Cars, Bikes' }]); a.throws(() => G.parseTakeout('a,b,c'));
+  a.equal(G.isoSeconds('PT1H2M3S'), 3723); a.equal(G.isoSeconds('P0D'), 0);
+});
+
+const { understand: U, describe: L, watchWeight: W } = require('../src/core/smart');
+t('smart search understands plain requests', () => {
+  const g = u => u.genres.map(x => x.any[0]);
+  let u = U('funny 90s movies', 2026); a.deepEqual([g(u), u.type, u.from, u.to, L(u)], [['Comedy'], 'movie', 1990, 1999, 'Comedy movies from the 1990s']);
+  u = U('best sci-fi shows since 2015', 2026); a.deepEqual([g(u), u.type, u.from, u.minRating], [['Sci-Fi'], 'series', 2015, 7.5]);
+  u = U('scary movie under 2 hours', 2026); a.deepEqual([g(u), u.maxMinutes], [['Horror'], 120]);
+  u = U('romcom with Hugh Grant', 2026); a.deepEqual([u.genres[0].any, u.keywords], [['Comedy', 'Romance'], ['hugh', 'grant']]);
+  u = U('shows like Harbor Lights', 2026); a.deepEqual([u.like, u.type], ['harbor lights', 'series']);
+  u = U('show me something about lighthouses', 2026); a.deepEqual([u.type, u.keywords, u.intent], [null, ['lighthouse'], false]);
+  u = U('20s westerns', 2026); a.equal(u.from, 2020); a.equal(U('new horror', 2026).from, 2025); a.equal(U('saltwater', 2026).intent, false);
+});
+t('finished and recent watching counts most', () => {
+  const n = Date.now(), r = (p, d) => W({ time: p * 100, duration: 100, at: n - d * 864e5 }, n); a.ok(r(1, 1) > r(0.4, 1)); a.ok(r(1, 1) > r(1, 90)); a.ok(r(0.05, 10) < 0);
+});
+
+t('skip times: best source used, doubtful ones never automatic, right YouTube video only', async () => {
+  const S2 = require('../src/core/skips'), real = globalThis.fetch, crypto = require('crypto'); const urls = [];
+  globalThis.fetch = async u => { urls.push(u); const j = o => ({ ok: true, json: async () => o });
+    if (u.includes('skipdb')) return j({ segments: { intro: { start_ms: 60000, end_ms: 90000, match: 'exact', confidence: 0.9 }, recap: null, outro: { start_ms: 1, end_ms: 9e6, match: 'out-of-range', confidence: 1 }, preview: null } });
+    if (u.includes('introdb')) return j({ intro: { start_sec: 1, end_sec: 20, confidence: 1 }, recap: { start_sec: 0, end_sec: 30, confidence: 0.4 }, outro: { start_sec: 2700, end_sec: 2800, confidence: 0.9 }, no_outro: false });
+    return j([{ videoID: 'OTHER', segments: [{ segment: [0, 50], category: 'intro' }] }, { videoID: 'abc', segments: [{ segment: [30, 60], category: 'sponsor', actionType: 'skip', videoDuration: 600 }, { segment: [5, 5], category: 'chapter' }] }]); };
+  try {
+    a.deepEqual(await S2.episodeSkips({ imdb: 'tt0000001', season: 1, episode: 1, duration: 2820 }), [{ kind: 'recap', start: 0, end: 30, sure: false }, { kind: 'intro', start: 60, end: 90, sure: true }, { kind: 'outro', start: 2700, end: 2800, sure: true }]);
+    a.deepEqual(await S2.youtubeSkips('abc'), [{ kind: 'sponsor', start: 30, end: 60, length: 600 }]);
+    a.ok(urls.at(-1).includes('/' + crypto.createHash('sha256').update('abc').digest('hex').slice(0, 4) + '?') && !urls.at(-1).includes('abc?')); a.deepEqual(await S2.episodeSkips({ imdb: null, season: 1, episode: 1 }), []);
+  } finally { globalThis.fetch = real; }
+});
+
+t('review summary keeps each source with the words it supports, and drops unsafe links and preamble', () => {
+  const { shape } = require('../src/core/reviews'), T = (text, ...urls) => ({ type: 'text', text, citations: urls.map(url => ({ url, title: 'T ' + url })) });
+  const r = shape([T('Let me search.'), { type: 'server_tool_use' }, { type: 'web_search_tool_result' }, T('## Overall\n'), T('Mostly liked', 'https://a.com/1'), T('.\n## What people like\n- '), T('The cast', 'https://a.com/1', 'https://b.com/2'), T('\n- '), T('Pacing', 'javascript:alert(1)'), T('\n## Common complaints\n')]);
+  a.deepEqual(r.sources.map(s => s.url), ['https://a.com/1', 'https://b.com/2']); a.deepEqual(r.sections.map(s => [s.title, s.items.length]), [['Overall', 1], ['What people like', 2]]);
+  a.deepEqual(r.sections[0].items[0].parts.map(p => [p.text, p.cites]), [['Mostly liked', [0]], ['.', []]]);
+  const li = r.sections[1].items[0]; a.ok(li.bullet); a.deepEqual(li.parts.filter(p => p.text), [{ text: 'The cast', cites: [0, 1] }]); a.equal(shape([T('No search')]).sections.length, 0);
+});
+
+t('a show stays in Continue watching when the next episode has only just started', () => {
+  const s = new Store(`/tmp/cs-${process.pid}-n${Date.now()}.json`), b = s.createProfile({ name: 'B' }), item = { ref: 'series|tt1', type: 'series', name: 'X' };
+  s.setProgress(b.id, { key: 'title:series|tt1', kind: 'title', item, time: 4, duration: 1414, next: false, video: { id: 'e2' } }); a.equal(s.continueWatching(b.id).length, 0); // opened by accident, nothing watched
+  s.setProgress(b.id, { key: 'mark:series|tt1:e1', kind: 'mark', ref: 'series|tt1', time: 1299, duration: 1413 }); a.equal(s.continueWatching(b.id).length, 1);
+  s.setProgress(b.id, { key: 'title:series|tt1', time: 1400, duration: 1414 }); a.equal(s.continueWatching(b.id).length, 0); s.flush();
+});
+
+t('like percentage needs enough votes', () => {
+  const { percent } = require('../src/core/votes'), as = require('node:assert');
+  as.equal(percent({ likes: 31885, dislikes: 579721 }), 5); as.equal(percent({ likes: 960, dislikes: 40 }), 96); as.equal(percent({ likes: 3, dislikes: 1 }), null); as.equal(percent({}), null);
+});
+
+t('alerts: new seasons and sequels', () => {
+  const { season, sequel, readSequels } = require('../src/core/alerts'), now = Date.parse('2026-12-25T12:00Z'), E = (s, d) => ({ id: `x:${s}`, season: s, released: d });
+  const eps = [E(0, '2026-12-01'), E(1, '2020-01-01'), E(2, '2021-01-01'), E(3, '2026-12-10'), E(4, '2027-03-04T12:00Z')];
+  a.equal(season(eps, { upTo: 2, last: now - 9e10 }, now).text, 'Season 3 is out'); a.equal(season(eps, { upTo: 3, last: now }, now).text, 'Season 4 starts March 4, 2027'); a.equal(season(eps.slice(0, 3), { upTo: 1, last: now }, now), null); a.equal(season(eps.slice(0, 3), { upTo: 1, last: Date.parse('2020-06-01') }, now).id, 's2'); a.equal(season(eps, { seen: new Set(['x:4']) }, now), null); a.equal(season([E(1, '2026-12-20')], {}, now), null);
+  a.equal(sequel({ date: '2027-01-01T00:00:00Z', from: 'One' }, 0, now).text, 'Sequel to One, coming 2027'); a.equal(sequel({ date: '2010-05-05', from: 'One' }, now, now), null); a.equal(sequel({ date: null, from: 'One' }), null);
+  const b = (d, id = 'tt2') => ({ src: { value: 'tt1' }, id: { value: id }, nLabel: { value: 'Two' }, date: { value: d } }); a.deepEqual(readSequels({ results: { bindings: [b('2024-03-01'), b('2024-02-28'), b('2020', 'nm5')] } }).get('tt1'), [{ id: 'tt2', name: 'Two', date: '2024-02-28' }]);
+});
+t('watch time follows the calendar', () => {
+  const { Store } = require('../src/core/store'), s = Object.create(Store.prototype); s.data = { profiles: [{ id: 'p' }] }; s.soon = () => { };
+  const now = new Date(2027, 0, 1, 20); s.addWatch('p', 't', 3600, now); s.addWatch('p', 'y', 1800, new Date(2026, 11, 31, 9)); s.addWatch('p', 't', 20 * 3600, new Date(2026, 11, 5, 9)); s.addWatch('p', 't', -5, now);
+  const r = s.watchStats('p', now); a.deepEqual([r.today.t, r.today.y], [3600, 0]); a.deepEqual([r.week.t, r.week.y], [3600, 1800]); a.deepEqual([r.month.t, r.year.t, r.year.y], [3600, 3600, 0]); a.equal(r.today.full, 20 * 3600);
+});
+t('updates only offer a newer release from the right place', () => {
+  const M = require('module'), load = M._load; M._load = (r, ...x) => r === 'electron' ? { app: {} } : load(r, ...x); const { read, newer, REPO } = require('../src/updates'); M._load = load;
+  a.ok(newer('v1.10.0', '1.9.0') && newer('v2', '1.9.0') === false && !newer('1.9', '1.9.0') && !newer('v1.8.5', '1.9.0'));
+  const j = (o, u = `https://github.com/${REPO}/releases/download/v2.0/Couchside-Setup-2.0.exe`) => ({ tag_name: 'v2.0', assets: [{ name: 'Couchside-source.zip', size: 1 }, { name: 'Couchside-Setup-2.0.exe', size: 5, browser_download_url: u }], ...o });
+  a.equal(read(j(), '1.9.0').version, '2.0'); a.equal(read(j({}, 'https://github.com/someone/else/releases/download/v2.0/Couchside-Setup-2.0.exe'), '1.9.0'), null); a.equal(read(j({ prerelease: true }), '1.9.0'), null); a.equal(read(j(), '2.0.0'), null);
+});
+
+t('languages: which copies fit', () => {
+  const { hints, fit, original } = require('../src/core/language'), { rank, describe } = require('../src/core/streams');
+  a.equal(original({ country: 'Japan' }), 'ja'); a.equal(original({ country: 'United States, Japan' }), 'en'); a.equal(original({}, 'anime'), 'ja'); a.equal(original({}, 'series'), null);
+  const f = (t, m, o = 'ja') => fit(hints(t), m, o);
+  for (const [t, en, og] of [['Show.S01.1080p.Dual-Audio', 2, 2], ['Show [English Dub]', 2, 0], ['[SubsPlease] Show 1080p', 0, 2], ['Show Eng Subs 1080p', 0, 2], ['Show 1080p WEB', 1, 1], ['Show 🇬🇧 / 🇯🇵', 2, 2], ['Show ITA 1080p', 0, 0], ['Show Multi-Subs', 0, 2], ['Show Dual Audio Multi Subs', 2, 2], ['Show Dubbed', 2, 0], ['Show Hindi Dubbed', 0, 0]]) a.deepEqual([f(t, 'english'), f(t, 'original')], [en, og], t);
+  a.equal(f('Movie 2160p', 'english', 'en'), 1); a.equal(f('Movie English', 'english', 'en'), 1); a.equal(f('Movie French', 'english', 'en'), 0);
+  const s = [['[SubsPlease] A 1080p'], ['A 720p Dual Audio'], ['A 1080p']].map(([title], i) => describe({ title, url: `https://x/${i}` }, 'x'));
+  a.deepEqual(rank([...s], 0, 'english', 'ja').map(x => x.url.at(-1)), ['1', '2', '0']); a.equal(rank([...s], 0, 'english', 'en')[0].resolution, 1080);
+});
+
+t('Stremio starts without its window, only once, and stops with Couchside', async () => {
+  const fs = require('fs'), path = require('path'), dir = fs.mkdtempSync('/tmp/stremio-'), at = path.join(dir, 'Programs/Stremio'); fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, 'stremio-runtime.exe'), `#!/bin/sh\necho x >> ${dir}/runs\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 }); fs.writeFileSync(path.join(at, 'stremio-shell-ng.exe'), `#!/bin/sh\ntouch ${dir}/window\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(at, 'server.js'), "setTimeout(() => require('http').createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end('{}'); }).listen(11470, '127.0.0.1'), 700)");
+  const was = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = dir; const p = require('../src/core/player');
+  a.deepEqual(await Promise.all([p.startQuietly(), p.startQuietly()]), [true, true]); a.ok(!fs.existsSync(dir + '/window')); a.equal(fs.readFileSync(dir + '/runs', 'utf8').trim().split('\n').length, 1);
+  p.stopQuiet(); await new Promise(r => setTimeout(r, 500)); a.equal(await p.serverUp(), false);
+  if (was === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = was; fs.rmSync(dir, { recursive: true });
+});
+
+t('sports are told apart', () => {
+  const { sportOf: s } = require('../src/core/sports');
+  for (const [x, y] of [['NFL RedZone', 'Football'], ['ESPN 2', 'Sports channels'], ['Sky Sports F1', 'Racing'], ['Lakers vs Celtics NBA', 'Basketball'], ['UFC 310', 'Fighting'], ['LaLiga TV', 'Soccer'], ['CNN International', null], ['Cartoon Network', null], ['Food Network', null], ['Golf Channel', 'Golf'], ['TNT', null]]) a.equal(s(x), y, x);
+  a.equal(s('Football', ['Football', 'American Football']), 'Soccer'); a.equal(s('Football', ['Football', 'Basketball']), 'Football');
+});
+t('sync: additions, changes and removals from both sides', () => {
+  const { merge } = require('../src/core/sync'), P = (name, o = {}) => ({ info: { name, color: 'x' }, progress: {}, ratings: {}, langs: {}, watch: {}, dismissed: {}, google: null, list: [], follows: [], customRows: [], ...o }), S = (profiles, o = {}) => ({ stremio: null, addons: [], profiles, ...o }), I = ref => ({ ref });
+  let m = merge(null, S({ pc: P('Brandon', { list: [I('a')], watch: { d: { t: 100, y: 0 } } }), w: P('Wife') }, { stremio: 'K', addons: [{ url: '1' }] }), S({ ph: P('brandon ', { list: [I('b')], watch: { d: { t: 50, y: 5 } } }), kid: P('Kid') }));
+  a.deepEqual(Object.keys(m.profiles).sort(), ['kid', 'pc', 'w']); a.deepEqual(m.profiles.pc.list.map(x => x.ref), ['b', 'a']); a.deepEqual(m.profiles.pc.watch.d, { t: 150, y: 5 }); a.equal(m.stremio, 'K');
+  const base = m, pc = structuredClone(m), ph = structuredClone(m); pc.profiles.pc.list.pop(); pc.profiles.pc.progress.x = { time: 5, at: 10 }; ph.profiles.pc.progress.x = { time: 9, at: 20 }; ph.profiles.pc.list.unshift(I('c')); ph.profiles.pc.watch.d.t += 30; pc.profiles.pc.watch.d.t += 10; delete ph.profiles.kid; pc.profiles.w.info.name = 'Anna'; ph.addons = [{ url: '2' }];
+  m = merge(base, pc, ph); a.deepEqual(m.profiles.pc.list.map(x => x.ref), ['c', 'b']); a.equal(m.profiles.pc.progress.x.time, 9); a.equal(m.profiles.pc.watch.d.t, 190); a.ok(!m.profiles.kid); a.equal(m.profiles.w.info.name, 'Anna'); a.deepEqual(m.addons.map(x => x.url), ['2']);
+  a.deepEqual(merge(m, m, m), m);
+});
+t('phone link: matching digits, encrypted, no replays, no strangers', async () => {
+  const { Remote } = require('../src/remote'), { PcLink } = require('../src/core/phone-link'), ev = [], store = { data: {}, save() { }, soon() { } }, r = new Remote({ store, emit: (n, d) => ev.push([n, d]), seal: x => 's:' + x, unseal: x => x.slice(2), handle: async m => { if (m.do === 'boom') throw new Error('no such thing'); return { got: m }; } }); r.port = 47999; const wire = [];
+  const post = async (url, body) => { wire.push([url, body]); const x = await fetch(url, { method: 'POST', body, headers: { 'x-couchside': '1' } }); return { status: x.status, body: await x.json() }; }, p = new PcLink(post), at = '127.0.0.1:47999';
+  await r.start(); a.equal((await p.hello(at)).pairing, false); await a.rejects(p.pair(at, 'Pixel', () => { }), /Connect a phone/); await r.openPairing();
+  let code; const going = p.pair(at, 'Pixel', c => { code = c; }); while (!ev.some(e => e[0] === 'pair-ask')) await new Promise(r => setTimeout(r, 20)); await new Promise(r => setTimeout(r, 50)); a.match(code, /^\d{6}$/); a.equal(ev.find(e => e[0] === 'pair-ask')[1].code, code); await a.rejects(new PcLink(post).pair(at, 'Other', () => { }), /Connect a phone/); r.answer(true); await going;
+  a.deepEqual((await p.ask({ do: 'x', secret: 'hush' })).got, { do: 'x', secret: 'hush' }); a.ok(!JSON.stringify(wire).includes('hush')); await a.rejects(p.ask({ do: 'boom' }), /no such thing/); const last = wire.at(-1); a.equal((await post(...last)).status, 409); a.equal((await fetch(`http://${at}/hello`, { method: 'POST', body: '{}' })).status, 404);
+  const again = new PcLink(post, p.saved); a.ok(await again.ask({ do: 'y' })); r.forget(p.saved.id); await a.rejects(p.ask({ do: 'x' }), /away|removed|fetch failed/); r.stop();
+});
+t('streaming services: rows, coming soon, repeats and settings', () => {
+  const a = require('node:assert/strict'), { arrange, SERVICES, DEFAULTS, IDS } = require('../src/core/services'), now = Date.parse('2026-12-26');
+  const e = (name, released, o = {}) => ({ show: true, released, entry: { name, year: 2020, rating: '7', genres: ['Drama'], ...o } });
+  const rows = arrange([e('Old', '2010-01-01', { rating: '9' }), e('Fresh', '2026-11-01'), e('Newer', '2026-12-01'), e('Later', null, { year: 2027 }), e('Dated', '2027-03-01'), e('No date', null, { year: 2026 })], [], now), get = l => rows.find(r => r.label === l)?.items.map(x => x.name);
+  a.deepEqual(get('Trending shows'), ['Old', 'Fresh', 'Newer', 'No date']); a.deepEqual(get('New releases'), ['Newer', 'Fresh']); a.deepEqual(get('Top rated'), ['Old']); a.deepEqual(get('Coming soon'), ['Dated', 'Later']); a.equal(get('Trending movies'), undefined);
+  a.equal(new Set(IDS).size, SERVICES.length); a.ok(DEFAULTS.every(x => IDS.includes(x)));
+});
+t('YouTube history: words, resume, import from Google in both formats, sync', () => {
+  const a = require('node:assert/strict'), H = require('../src/core/history'), { merge, apply, snapshot } = require('../src/core/sync'), p = {}, now = Date.now();
+  H.add(p, { id: 'aaaaaaaaaaa', title: 'Van build part 1', channel: 'Road Notes', thumb: 'x' }, 50, 100); H.add(p, { id: 'bbbbbbbbbbb', title: 'Sourdough', channel: 'Slow Kitchen' }, 99, 100, now - 864e5);
+  a.deepEqual(H.find(p, 'road VAN').videos.map(v => [v.id, v.resume, v.published]), [['aaaaaaaaaaa', 50, 'Watched today']]); a.deepEqual([H.find(p, 'sour').videos[0].resume, H.find(p, 'sour').videos[0].published], [0, 'Watched yesterday']); a.equal(H.find(p, 'nothing').total, 0);
+  const c = 'https://www.youtube.com/channel/UC' + 'q'.repeat(22), j = H.parse(JSON.stringify([{ title: 'Watched One & two', titleUrl: 'https://www.youtube.com/watch?v\u003dccccccccccc', subtitles: [{ name: 'Q', url: c }], time: '2025-01-02T03:04:05Z' }, { title: 'Watched an ad', titleUrl: 'https://www.youtube.com/watch?v=ddddddddddd', details: [{ name: 'From Google Ads' }], time: '2025-01-02T03:04:05Z' }])); a.deepEqual(j.map(x => [x.video.id, x.video.title, x.video.channel]), [['ccccccccccc', 'One & two', 'Q']]);
+  const html = `<div class="outer-cell"><div>Watched\u00a0<a href="https://www.youtube.com/watch?v=eeeeeeeeeee">Salt &amp; fire</a><br><a href="${c}">Cook</a><br>Dec 24, 2025, 9:14:02\u202fPM PST<br></div></div><div class="outer-cell"><div>Watched\u00a0<a href="https://www.youtube.com/watch?v=fffffffffff">Ad</a><br><a href="${c}">Shop</a><br>Dec 24, 2025, 9:10:02\u202fPM PST<br></div><div>Details: From Google Ads</div></div>`; const k = H.parse(html); a.deepEqual(k.map(x => [x.video.id, x.video.title, x.video.channel, new Date(x.at).getFullYear()]), [['eeeeeeeeeee', 'Salt & fire', 'Cook', 2025]]); a.throws(() => H.parse('hello'), /no YouTube history/);
+  const D = (seen, ids = ['z', 'b']) => ({ addons: [], profiles: ids.map(id => ({ id, name: id, color: 'x', seen: id === 'z' ? seen : {} })) }), snap = d => snapshot(d, () => null, () => null), r = (id, at, time) => ({ [id]: { at, time, duration: 100, video: { id, title: id } } });
+  const base = snap(D(r('v', 1, 10))), m = merge(base, snap(D({ ...r('v', 2, 20), ...r('w', 2, 5) })), snap(D(r('v', 3, 60)))); a.equal(m.profiles.z.seen.v.time, 60); a.ok(m.profiles.z.seen.w); const ph = { addons: [], profiles: [] }; apply(ph, m, () => null, () => null); a.deepEqual(ph.profiles.map(x => x.id), ['z', 'b']);
+});
+t('connection check blames the right part and never the wrong one', () => {
+  const a = require('node:assert/strict'), { judge, serviceOf, clipOf, needs } = require('../src/core/checkup'), T = { kind: 'direct', from: 'TorBox', resolution: 1080, state: 'failed', stalls: 0 }, net = { ok: true, mbps: 200 }, J = (x, t = T) => judge({ t, net, ...x });
+  a.equal(serviceOf('https://torrentio.strem.fun/resolve/torbox/KEY/abc/null/0/x.mkv'), 'TorBox'); a.equal(serviceOf('https://store-011.wnam.tb-cdn.io/x'), 'TorBox'); a.equal(serviceOf('https://example.com'), null); a.equal(clipOf('https://torrentio.strem.fun/videos/downloading_v2.mp4'), 'fetching'); a.equal(clipOf('https://torrentio.strem.fun/videos/download_failed_v2.mp4'), 'failed'); a.equal(clipOf('https://cdn.x/The.Downloading.mkv'), null);
+  a.equal(J({ net: { ok: false } }).part, 'internet'); a.match(J({ file: { ok: true, clip: 'fetching' } }).head, /TorBox has not got/); a.match(J({ file: { ok: true, clip: 'account' } }).text, /subscription/); a.equal(J({ file: { ok: false, status: 503 } }).part, 'service'); a.match(J({ file: { ok: false, status: 0 } }).text, /internet is fine/);
+  a.equal(J({ file: { ok: true, mbps: 2, ms: 300 } }).part, 'service'); a.match(J({ file: { ok: true, mbps: 2, ms: 300 } }).text, /not you/); a.equal(J({ net: { ok: true, mbps: 4 }, file: { ok: true, mbps: 3.5, ms: 300 } }).part, 'internet'); a.equal(J({ file: { ok: true, mbps: 90, ms: 9500 } }).part, 'service'); a.equal(J({ file: { ok: true, mbps: 90, ms: 300 } }).part, null); a.equal(J({ file: { ok: true, mbps: 90, ms: 300 } }, { ...T, converting: true }).part, 'player');
+  const R = { ...T, kind: 'torrent' }; a.match(J({ torrent: { peers: 0, mbps: 0 } }, R).text, /Nobody/); a.equal(J({ torrent: { peers: 9, mbps: 1 } }, R).part, 'torrent'); a.equal(J({ player: false }, R).part, 'player'); a.equal(J({}, null).part, null); a.ok(Math.abs(needs({ size: 9e9, duration: 3600 }) - 20) < 0.01);
+});
+t('tub details, older days without details, row order, custom rows, sync', () => {
+  const a = require('node:assert/strict'), { Store } = require('../src/core/store'), { merge, snapshot } = require('../src/core/sync'), fs = require('fs'), f = require('path').join(require('os').tmpdir(), `couch-${process.pid}-${Math.random()}.json`), s = new Store(f), p = s.createProfile({ name: 'A' }), now = new Date('2026-12-26T20:00:00'), old = new Date('2026-12-25T20:00:00');
+  s.addWatch(p.id, 't', 600, old); s.remember(p.id, { ref: 'movie|tt1', type: 'movie', name: 'Dust', imdb: 'tt1' }); s.addWatch(p.id, 't', 3600, now, 'movie|tt1'); s.addWatch(p.id, 't', 1800, now, 'series|tt2'); s.addWatch(p.id, 'y', 900, now); s.addWhat(p.id, 'yt:Music', 900, Object.keys(s.profile(p.id).watch).sort().at(-1));
+  const d = s.watchDetails(p.id, 'year', now); a.deepEqual(d.items.map(x => [x.kind, x.name, x.secs]), [['movie', 'Dust', 3600], ['show', 'Something you watched', 1800], ['youtube', 'Music', 900]]); a.equal(d.total, 6900); a.equal(d.before, 600); a.equal(s.watchDetails(p.id, 'today', now).total, 6300); a.equal(s.watchDetails(p.id, 'ever', now), null); const st = s.watchStats(p.id, now); a.equal(st.today.s, 1800); a.equal(st.today.t, 5400);
+  const snap = () => snapshot(s.data, () => null, () => null), base = snap(); s.addWatch(p.id, 't', 60, now, 'movie|tt1'); const pc = snap(), day = Object.keys(pc.profiles[p.id].watch).sort().at(-1), ph = structuredClone(base); ph.profiles[p.id].watch[day].k['movie|tt1'] += 40; ph.profiles[p.id].watch[day].t += 40; const m = merge(base, pc, ph).profiles[p.id].watch[day]; a.equal(m.k['movie|tt1'], 3700); a.equal(m.t, 5500); a.equal(m.s, 1800);
+  s.updateProfile(p.id, { rows: { page: 'home', order: ['picks', 'couch', 'picks', 5], off: ['uploads'] } }); a.deepEqual(s.profile(p.id).rows.home, { order: ['picks', 'couch'], off: ['uploads'] }); s.updateProfile(p.id, { rows: { page: 'nowhere', order: ['x'] } }); s.updateProfile(p.id, { rows: { page: 'home', order: [], off: [] } }); a.deepEqual(s.profile(p.id).rows, {});
+  a.equal(s.saveCustomRow(p.id, { words: 'hlu', kind: 'service', page: 'home' }).name, 'Trending on Hulu'); a.throws(() => s.saveCustomRow(p.id, { words: 'nope', kind: 'service', page: 'home' }), /Choose a streaming/); a.throws(() => s.saveCustomRow(p.id, { words: 'x', kind: 'titles', page: 'youtube' }), /cannot go there/); clearTimeout(s.timer); fs.rmSync(f, { force: true });
+});
+t('YouTube history from Firefox: accounts, days, resume, only what changed', () => {
+  const a = require('node:assert/strict'), { owner, history, daysAgo, face } = require('../firefox/src/read'), { fromAccount, find } = require('../src/core/history'), now = new Date('2026-12-26T12:00:00'), L = (id, title, pct, len = '10:00') => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentImage: { x: { overlays: [{ badge: { text: len } }, { bar: { startPercent: pct } }] } }, metadata: { lockupMetadataViewModel: { title: { content: title }, metadata: { m: { metadataRows: [{ metadataParts: [{ text: { content: 'Road Notes' } }] }] } } } } } }), S = (title, ...v) => ({ itemSectionRenderer: { header: { h: { title: { runs: [{ text: title }] } } }, contents: v } }), H = (id, ...s) => `<script>ytcfg.set({"LOGGED_IN":true,"DATASYNC_ID":"${id}||"});var ytInitialData = ${JSON.stringify({ c: s })};</script>`;
+  a.equal(owner(H('me')), 'me||'); a.equal(owner('{"LOGGED_IN":false,"DATASYNC_ID":"x||"}'), null); a.deepEqual(['Today', 'Yesterday', 'Wednesday', 'Dec 20', 'Dec 30', 'Dec 20, 2024', 'huh'].map(x => daysAgo(x, now)), [0, 1, 3, 6, 361, 736, null]);
+  a.equal(face(")]}'\n" + JSON.stringify({ d: [{ accountItem: { accountName: { simpleText: 'No' }, isSelected: false } }, { accountItem: { accountName: { simpleText: 'Brandon' }, isSelected: true } }] })).name, 'Brandon');
+  const list = history(H('me', S('Today', L('aaaaaaaaaaa', 'Van build', 40), L('bbbbbbbbbbb', 'Done one', 100)), S('Yesterday', L('ccccccccccc', 'Bread', 25, '1:00:00'))), now); a.deepEqual(list.map(v => [v.id, v.pct, v.days, v.duration]), [['aaaaaaaaaaa', 40, 0, 600], ['bbbbbbbbbbb', 100, 0, 600], ['ccccccccccc', 25, 1, 3600]]);
+  const p = { progress: {} }, t0 = +now; a.equal(fromAccount(p, list, t0), 3); a.equal(p.progress['yt:ccccccccccc'].time, 900); a.equal(p.progress['yt:aaaaaaaaaaa'].time, 240); a.equal(fromAccount(p, list, t0 + 6e4), 0); p.progress['yt:aaaaaaaaaaa'] = { ...p.progress['yt:aaaaaaaaaaa'], time: 500, at: t0 + 12e4 }; a.equal(fromAccount(p, list, t0 + 18e4), 0); a.equal(p.progress['yt:aaaaaaaaaaa'].time, 500);
+  list[0].pct = 95; a.equal(fromAccount(p, list, t0 + 24e4), 1); a.equal(p.progress['yt:aaaaaaaaaaa'].time, 570); a.equal(find(p, 'bread').videos[0].resume, 900); a.equal(fromAccount(p, [{ id: 'bad', title: 'x' }, null, { id: 'ddddddddddd', title: 'short #shorts' }], t0), 0);
+});
+
+t('calendar: days, seasons that land together, premieres worth listing, and the date for this country', () => {
+  const C = require('../src/core/calendar'), span = { from: '2027-01-01', to: '2027-06-30' };
+  a.deepEqual(C.dayOf('2027-01-05T00:00:00.000Z'), { day: '2027-01-05', at: null }); a.equal(C.dayOf('nope'), null); a.equal(C.dayOf(null), null);
+  const at = new Date(2027, 0, 5, 18).toISOString(); a.equal(C.dayOf(at).day, '2027-01-05');
+  const e = C.episodes([1, 2, 3].map(n => ({ season: 2, episode: n, released: '2027-02-01' })).concat({ season: 2, episode: 4, released: '2027-02-08' }, { season: 2, episode: 5, released: '2027-02-15' }, { season: 2, episode: 6, released: '2027-02-15' }, { season: 0, episode: 1, released: '2027-02-02' }, { season: 1, episode: 1, released: '2020-01-01' }), span);
+  a.deepEqual(e.map(x => [x.day, x.text]), [['2027-02-01', 'Season 2 starts'], ['2027-02-08', 'Season 2, episode 4'], ['2027-02-15', 'Season 2, episodes 5 to 6']]);
+  const S = (imdb, o = {}, n = {}) => ({ season: 1, number: 1, airdate: '2027-01-07', airstamp: '2027-01-08T02:00:00+00:00', ...n, _embedded: { show: { name: imdb, type: 'Scripted', language: 'English', weight: 99, externals: { imdb }, webChannel: { name: 'Netflix', country: null }, ...o } } });
+  const p = C.premieres([S('tt1'), S('tt2', { weight: 60 }), S('tt3', {}, { number: 2 }), S('tt4', { type: 'Talk Show' }), S('tt5', {}, { season: 2027 }), S('tt6', { webChannel: null, network: { name: 'BBC', country: { code: 'GB' } }, weight: 97 }), S('tt7', { webChannel: null, network: { name: 'ABC', country: { code: 'US' } }, weight: 97 }), S('tt8', { externals: {} })], 'US', span);
+  a.deepEqual(p.map(x => x.imdb), ['tt1', 'tt7']); a.equal(p[0].at, null); a.ok(p[1].at); a.equal(p[1].day, '2027-01-07');
+  a.equal(C.filmDay([{ day: '2026-12-02', land: 'Q1' }, { day: '2026-12-18', land: 'Q30' }], 'Q30'), '2026-12-18'); a.equal(C.filmDay([{ day: '2027-01-28', land: 'Q28' }, { day: '2026-07-31', land: 'Q36' }], 'Q30'), '2026-07-31');
+});
+t('reminders: only what comes out after they were set, once it is really out', () => {
+  const C = require('../src/core/calendar'), now = new Date(2027, 1, 10, 12).getTime(), r = (events, set = new Date(2027, 0, 20).getTime()) => ({ ref: 'series|tt1', item: { type: 'series' }, at: set, events });
+  a.equal(C.due(r([{ day: '2027-01-10', text: 'old' }]), now), null); a.equal(C.due(r([{ day: '2027-02-11', text: 'later' }]), now), null);
+  a.equal(C.due(r([{ day: '2027-02-10', at: now + 3600e3, text: 'tonight' }]), now), null); a.equal(C.due(r([{ day: '2027-02-10', at: now - 1, text: 'just now' }]), now).text, 'just now');
+  a.equal(C.due(r([{ day: '2027-02-03', text: 'one' }, { day: '2027-02-10', text: 'two' }]), now).key, 'drop:series|tt1|2027-02-10'); a.equal(C.next(r([{ day: '2027-02-10', text: 'x' }, { day: '2027-02-17', text: 'y' }]), now).text, 'y');
+});

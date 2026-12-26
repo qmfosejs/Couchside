@@ -1,0 +1,66 @@
+# Builds the Windows installer and publishes it when package.json has a version that was not released yet.
+# A push to the try-release branch does the same but stops at a hidden draft.
+name: Release
+on:
+  push:
+    branches: [main, try-release]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TRY: ${{ github.ref_name == 'try-release' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which version is this
+        id: v
+        run: |
+          full=$(node -p "require('./package.json').version"); short=${full%.0}
+          tag="v$full"; [ "$TRY" = true ] && tag="try-$full"
+          state=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .draft" | sort | head -1)
+          echo "Version $full, tag $tag, already on GitHub as draft: ${state:-no release}"
+          echo "full=$full" >> "$GITHUB_OUTPUT"; echo "short=$short" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$state" = false ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Check the version and notes agree
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          head -1 RELEASE_NOTES.md | grep -Fx "Couchside ${{ steps.v.outputs.short }}"
+          grep -F 'Name "Couchside ${{ steps.v.outputs.short }}"' installer.nsi
+          grep -F '"DisplayVersion" "${{ steps.v.outputs.full }}"' installer.nsi
+          tail -n +2 RELEASE_NOTES.md | sed '/./,$!d' > /tmp/notes.md; test -s /tmp/notes.md
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.go == 'yes'
+        with: { node-version: 22 }
+      - name: Test and build
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis p7zip-full
+          npm ci
+          npm test
+          CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win dir --x64 --publish never
+          cp vendor/ublock/LICENSE.txt dist/win-unpacked/LICENSE.uBlockOrigin.txt
+          makensis -V2 installer.nsi
+          mv dist/Couchside-Setup.exe "dist/Couchside-Setup-${{ steps.v.outputs.short }}.exe"
+      - name: Look inside the installer
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          f="dist/Couchside-Setup-${{ steps.v.outputs.short }}.exe"; size=$(stat -c %s "$f"); echo "$size bytes"; [ "$size" -gt 80000000 ]
+          7z x -y -o/tmp/inside "$f" > /dev/null
+          test -f /tmp/inside/Couchside.exe
+          [ "$(node -p "require('/tmp/inside/resources/app/package.json').version")" = "${{ steps.v.outputs.full }}" ]
+          diff -r dist/win-unpacked/resources /tmp/inside/resources
+      - name: Upload hidden, then publish
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          tag="${{ steps.v.outputs.tag }}"; f="dist/Couchside-Setup-${{ steps.v.outputs.short }}.exe"
+          for id in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name==\"$tag\") | .id"); do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+          id=$(gh api "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="Couchside ${{ steps.v.outputs.short }}" -F body=@/tmp/notes.md -F draft=true --jq .id)
+          gh api -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$(basename "$f")" -H 'Content-Type: application/octet-stream' --input "$f" > /dev/null
+          want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+          got=$(gh api "repos/$GH_REPO/releases/$id" --jq '.assets[0].digest'); echo "$want"; echo "$got"; [ "$want" = "$got" ]
+          if [ "$TRY" = true ]; then echo "Test run: left as a hidden draft"; else gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true --jq .html_url; fi

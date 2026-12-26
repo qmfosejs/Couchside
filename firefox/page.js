@@ -1,0 +1,22 @@
+const app = document.querySelector('#app'), h = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e[n] = v : n === 'disabled' || n === 'value' || n === 'selected' ? e[n] = v : e.setAttribute(n, v); e.append(...k.flat().filter(x => x !== null && x !== undefined && x !== false)); return e; };
+const ask = async (what, more) => { const r = await browser.runtime.sendMessage({ do: what, ...more }); if (r.error) throw new Error(r.error); return r.value; }, err = h('p', { class: 'err', role: 'alert' });
+async function connect() {
+  const at = h('input', { value: '127.0.0.1', 'aria-label': 'Couchside address' }), go = h('button', { class: 'main' }, 'Connect'); err.textContent = '';
+  go.onclick = async () => {
+    const host = at.value.trim().split(':')[0] || '127.0.0.1'; err.textContent = ''; if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) { err.textContent = 'Type the address Couchside shows, like 192.168.1.20.'; return; }
+    if (!await browser.permissions.request({ origins: [`http://${host}/*`] })) { err.textContent = 'Firefox needs your permission to talk to Couchside at that address.'; return; }
+    go.disabled = true; const num = h('div', { class: 'digits' }, '· · ·'), say = h('p', {}, 'Waiting for Couchside. In its Settings, find “Your YouTube history from Firefox”, press “Connect Firefox”, and leave that box open.'), look = setInterval(async () => { const s = await ask('state'); if (s.digits) say.textContent = 'Couchside now shows a number. If it is the same as this one, press “Yes, they match” there.'; if (s.digits) num.textContent = `${s.digits.slice(0, 3)} ${s.digits.slice(3)}`; }, 300);
+    app.replaceChildren(say, num, h('div', { class: 'line' }, h('button', { onclick: () => ask('stopPair') }, 'Cancel')));
+    try { await ask('pair', { at: at.value }); clearInterval(look); draw(); } catch (e) { clearInterval(look); await connect(); err.textContent = e.message; }
+  };
+  app.replaceChildren(h('p', {}, 'This lets Couchside show your real YouTube history and carry on where you stopped, even for videos you started on your phone.'), h('h2', {}, 'Connect to Couchside'), h('ol', {}, h('li', {}, 'Open Couchside, go to Settings, find “Your YouTube history from Firefox”, and press “Connect Firefox”.'), h('li', {}, 'If Couchside is on this computer, leave the address below as it is. If it is on another computer, type the address it shows.')), h('div', { class: 'line' }, at, go), err);
+}
+async function draw() {
+  const s = await ask('state'); if (!s.pc) return connect(); const list = h('div', {}, h('p', {}, 'Looking for the YouTube accounts signed in here.')), status = h('div', { class: `status${s.last && !s.last.ok ? ' bad' : ''}` }, s.last ? `${s.last.text} Last checked ${new Date(s.last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'Choose an account to begin.');
+  app.replaceChildren(h('p', {}, `Connected to Couchside on ${s.pc}.`), h('h2', {}, 'Which account belongs to whom?'), h('p', {}, 'Only accounts you choose here are read. The rest are left alone. Do this for each person who wants it.'), list, status, h('div', { class: 'line' }, h('button', { class: 'main', onclick: async e => { e.target.disabled = true; await ask('sync').catch(() => { }); draw(); } }, 'Check now'), h('button', { onclick: draw }, 'Look for accounts again'), h('button', { onclick: async () => { await ask('forget'); draw(); } }, 'Disconnect')), err);
+  try {
+    const [profiles, accounts] = await Promise.all([ask('profiles'), ask('accounts')]); if (!accounts.length) return list.replaceChildren(h('p', {}, 'Nobody is signed in to YouTube in this Firefox. Sign in at youtube.com, then look again.'));
+    list.replaceChildren(...accounts.map(a => { const mine = s.accounts[a.id]?.profile || ''; return h('div', { class: 'account' }, a.pic ? h('img', { src: a.pic, alt: '' }) : h('i'), h('div', {}, h('b', {}, a.name), h('small', {}, a.about)), h('select', { 'aria-label': `Couchside profile for ${a.name}`, onchange: async e => { await ask('choose', { account: a, profile: e.target.value || null }); setTimeout(draw, 1200); } }, h('option', { value: '', selected: !mine }, 'Don’t read'), profiles.map(p => h('option', { value: p.id, selected: p.id === mine }, `${p.name}’s profile`)))); }));
+  } catch (e) { list.replaceChildren(h('p', { class: 'err' }, e.message)); }
+}
+draw();

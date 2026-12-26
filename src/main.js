@@ -1,0 +1,306 @@
+'use strict';
+const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu } = require('electron');
+const http = require('http'), fs = require('fs'), path = require('path');
+globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts }); // follows Windows proxy and certificate settings
+const createShared = require('./core/shared');
+const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), { Remote } = require('./remote'), sync = require('./core/sync');
+const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
+const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame');
+
+if (process.env.COUCHSIDE_DATA) app.setPath('userData', process.env.COUCHSIDE_DATA);
+if (!app.requestSingleInstanceLock()) app.quit();
+Menu.setApplicationMenu(null);
+
+let win, frame, ui, stage = null, stageParams = null, mini, origin, store, yt, shared, api, remote, blocker = null;
+const emit = (name, data) => { for (const v of [ui, stage]) if (v && !v.webContents.isDestroyed()) v.webContents.send('event', name, data); };
+const caster = new cast.Caster(s => emit('cast-status', s)); let stageHidden = false, handover = false; // the player page keeps running out of sight while a TV plays
+const headerRules = new Map();
+let streamHeaders = null; // some streams load their pieces from other addresses, which expect the same headers
+// The part both apps have in common lives in core/shared.js
+const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v => shared.unseal(v), syncAccount = k => shared.syncAccount(k);
+
+// ---- local page server: gives the interface a real web address, which YouTube's player needs ----
+const UI = path.join(__dirname, '..', 'ui');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const CSP = "default-src 'self'; img-src 'self' https: http: data:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'";
+function serve() {
+  const server = http.createServer((req, res) => {
+    let file; try { file = path.join(UI, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/[\\/]$/, '') || 'index.html'); } catch { res.writeHead(400).end(); return; }
+    if (file === UI || file === UI + path.sep) file = path.join(UI, 'index.html');
+    if (!file.startsWith(UI + path.sep)) { res.writeHead(403).end(); return; }
+    fs.readFile(file, (err, body) => {
+      if (err) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP, 'referrer-policy': 'strict-origin-when-cross-origin', 'cache-control': 'no-cache' }).end(body);
+    });
+  });
+  return new Promise(resolve => {
+    server.once('error', () => server.listen(0, '127.0.0.1'));
+    server.on('listening', () => resolve(`http://127.0.0.1:${server.address().port}`));
+    server.listen(47815, '127.0.0.1');
+  });
+}
+
+// ---- what a connected phone can ask for ----
+const PAD = { accept: 0, back: 1, x: 2, search: 3, lb: 4, rb: 5, lt: 6, rt: 7, up: 12, down: 13, left: 14, right: 15 };
+const ytFront = () => yt.view && mini.view !== yt.view, inPage = (v, code) => v.webContents.executeJavaScript(code, true).catch(() => null);
+const VIDEO = `(document.querySelector('video.html5-main-video')||document.querySelector('video'))`;
+let doors = null; // hands videos to the phone, the same way TVs get them
+// Downloads for a few seconds to see how fast an address really sends
+async function speed(url, headers) {
+  const at = Date.now(), stop = new AbortController(), limit = setTimeout(() => stop.abort(), 25000); let got = 0, first = 0, res = null;
+  try {
+    res = await net.fetch(url, { headers: { ...headers, range: 'bytes=0-24999999' }, signal: stop.signal, cache: 'no-store' }); const ms = Date.now() - at; if (!res.ok) return { ok: false, status: res.status, ms, url: res.url, mbps: 0 };
+    const rd = res.body.getReader(); first = Date.now(); for (;;) { const { value, done } = await rd.read(); if (done) break; got += value.length; if (Date.now() - first > 5000) break; } const secs = Math.max(0.02, (Date.now() - first) / 1000); return { ok: true, status: res.status, ms, url: res.url, mbps: got * 8 / secs / 1e6 };
+  } catch { return { ok: !!got, status: res?.status || 0, ms: Date.now() - at, url: res?.url || url, mbps: first ? got * 8 / Math.max(1, (Date.now() - first) / 1000) / 1e6 : 0 }; } finally { clearTimeout(limit); stop.abort(); }
+}
+// The Firefox add-on may ask who there is and hand over YouTube history. Nothing else
+function fromBrowser(m) {
+  if (m?.do === 'profiles') return store.data.profiles.map(p => ({ id: p.id, name: p.name }));
+  if (m?.do === 'youtube') { if (!store.profile(m.profile)) throw new Error('That profile is no longer in Couchside. Choose the account again.'); const n = shared.takeHistory(m.profile, m.list); if (n && shared.current === m.profile) emit('yt-account', n); return n; }
+  throw new Error('This add-on cannot do that.');
+}
+const fromPhone = {
+  async status() {
+    const p = store.profile(shared.current); let now = null;
+    if (yt.view) { const v = await inPage(yt.view, `(()=>{const v=${VIDEO};return v?{time:v.currentTime,duration:isFinite(v.duration)?v.duration:0,paused:v.paused,volume:v.muted?0:v.volume}:null})()`); if (v && yt.video) now = { ...v, title: yt.video.title, line: yt.video.channel || 'YouTube', art: yt.video.thumb, youtube: yt.video.id }; }
+    else if (stage) now = await inPage(stage, 'window.couchsideNow?window.couchsideNow():null');
+    return { profile: p ? { id: p.id, name: p.name } : null, now, full: win.isFullScreen(), version: app.getVersion() };
+  },
+  async video({ op, v }) {
+    if (yt.view) { if (op === 'stop') { yt.close(); emit('yt-gone'); ui.webContents.focus(); return; } const n = Number(v) || 0; return void await inPage(yt.view, `(()=>{const v=${VIDEO};if(!v)return;${{ toggle: 'v.paused?v.play():v.pause()', skip: `v.currentTime+=${n}`, seek: `v.currentTime=${n}`, volume: `v.muted=false;v.volume=${Math.min(1, Math.max(0, n))}` }[op] || ''}})()`); }
+    if (stage && ['toggle', 'skip', 'seek', 'volume', 'next', 'stop'].includes(op)) await inPage(stage, `window.couchsideDo&&window.couchsideDo(${JSON.stringify(op)},${Number(v) || 0});0`);
+  },
+  act({ name }) {
+    if (!Object.hasOwn(PAD, name)) return; if (win.isMinimized()) win.restore(); if (!win.isVisible()) win.show();
+    if (ytFront()) yt.view.webContents.send('act', PAD[name]); else (stage && !stageHidden && mini.view !== stage ? stage : ui).webContents.send('event', 'remote-act', name);
+  },
+  text({ text }) { ui.webContents.send('event', 'remote-text', String(text || '').slice(0, 200)); },
+  page({ page }) { ui.webContents.send('event', 'remote-page', String(page)); },
+  full: () => win.setFullScreen(!win.isFullScreen()),
+  open(m) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); ui.webContents.send('event', 'remote-open', { item: m.item || null, video: m.video || null, youtube: m.youtube || null, at: Number(m.at) || 0, profile: String(m.profile || '') }); },
+  rev: () => shared.rev(),
+  sync({ base, mine }) { const out = sync.merge(base || null, shared.snap(), mine); shared.applySnap(out); return shared.snap(); },
+  // Lets the phone watch things only this PC can open or convert
+  async stream({ s, episode, caps }) {
+    if (!s || !['direct', 'torrent'].includes(s.kind)) throw new Error('This one cannot be sent to a phone.'); const clean = { kind: s.kind, url: s.url, infoHash: s.infoHash, fileIdx: s.fileIdx ?? null, trackers: s.trackers || [], headers: s.headers || null };
+    const out = await player.prepare(clean, { episode, caps: { ...caps, cast: true }, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error(out.mode === 'needs-stremio' ? 'Stremio is missing on the PC, and this one needs it.' : 'This one cannot be sent to a phone.');
+    doors?.close(); doors = await new cast.Door().open('0.0.0.0', remote.address()); doors.headers = clean.headers || {}; return { mode: out.mode, url: doors.link(out.url) };
+  },
+};
+// ---- stop timer ----
+let stopAt = 0, stopTick = null;
+function setStop(minutes) {
+  clearInterval(stopTick); stopAt = minutes > 0 ? Date.now() + minutes * 60e3 : 0; emit('timer', stopAt);
+  if (stopAt) stopTick = setInterval(() => { if (Date.now() >= stopAt) { clearInterval(stopTick); stopAt = 0; stopEverything(); } }, 1000);
+}
+async function stopEverything() {
+  emit('timer', 0); if (win.isMinimized()) win.restore(); win.show(); win.focus();
+  await closeStage(); yt.close(); emit('yt-gone'); api.keepAwake(false); ui.webContents.focus(); emit('time-up');
+}
+async function pickFile(title, name, ext) {
+  choosing = true; const r = await dialog.showOpenDialog(win, { title, defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name, extensions: [].concat(ext) }] }).finally(() => { choosing = false; });
+  if (r.canceled) return null;
+  if (fs.statSync(r.filePaths[0]).size > 5e6) throw new Error('That file is too big to be the right one.');
+  return fs.readFileSync(r.filePaths[0], 'utf8');
+}
+
+// ---- picture in picture ----
+let choosing = false; // a file picker is open, which also takes focus
+function popOutIfAway() {
+  setTimeout(() => {
+    if (win.isDestroyed() || choosing || store.profile(shared.current)?.pip === false) return;
+    const f = BrowserWindow.getFocusedWindow(); if (!win.isMinimized() && f && f !== mini.box) return;
+    mini.open(false);
+  }, 200);
+}
+// A controller used in a game must not also steer Couchside in the background
+function updatePads() {
+  const gone = !win.isFocused(), front = v => v && mini.view !== v && !(v === stage && stageHidden);
+  ui.webContents.send('event', 'away', gone || !!front(stage)); stage?.webContents.send('event', 'away', gone || !front(stage)); yt.view?.webContents.send('away', gone || !front(yt.view));
+}
+function layoutUi() { const b = frame.area(); ui.setBounds(b); if (stage && mini.view !== stage) stage.setBounds(b); }
+const frontView = () => [yt.view, stage].find(v => v && mini.view !== v && !(v === stage && stageHidden)) || ui;
+function appView(preferences) {
+  const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', ...preferences } }), wc = v.webContents;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-navigate', e => { if (!e.url.startsWith(origin + '/')) e.preventDefault(); });
+  wc.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && i.key === 'F11') win.setFullScreen(!win.isFullScreen()); });
+  return v;
+}
+function dropStage(v) {
+  if (!v) return; if (!mini.forget(v)) win.contentView.removeChildView(v);
+  if (stage === v) { stage = null; stageHidden = false; api.keepAwake(false); } v.webContents.close(); updatePads(); emit('stage-closed'); if (win.isFocused()) frontView().webContents.focus();
+}
+// Saves the exact spot before the player goes away
+async function closeStage() { const v = stage; if (!v) return; await Promise.race([v.webContents.executeJavaScript('window.couchsideStop&&window.couchsideStop();0').catch(() => { }), new Promise(r => setTimeout(r, 800))]); if (stage === v) dropStage(v); }
+
+
+const buildApi = () => ({
+  ...shared.api,
+  startStremio: () => player.startQuietly(),
+  openExternal: url => { if (/^https?:\/\//i.test(url)) return shell.openExternal(url); },
+  keepAwake(on) { if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; } },
+  setStopTimer(m) { m = Number(m); if (!(m >= 0 && m <= 720)) throw new Error('Pick a time up to 12 hours.'); setStop(m); return stopAt; },
+  stopTimer: () => stopAt,
+  // The player and YouTube cover the interface, so there the choices come as a normal Windows menu
+  stopTimerMenu() {
+    const items = [15, 30, 45, 60, 90, 120].map(n => ({ label: `Stop in ${n < 60 ? `${n} minutes` : n === 60 ? '1 hour' : `${n / 60} hours`}`, click: () => setStop(n) }));
+    if (stopAt) items.unshift({ label: `Stops in ${Math.ceil((stopAt - Date.now()) / 60e3)} min`, enabled: false }, { label: 'Turn off timer', click: () => setStop(0) }, { type: 'separator' });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  },
+  googlePage(which) {
+    const project = unseal(profile().google)?.client.project;
+    return shell.openExternal(which === 'client' ? 'https://console.cloud.google.com/auth/overview/personal' : 'https://console.cloud.google.com/apis/library/youtube.googleapis.com' + (project ? '?project=' + encodeURIComponent(project) : ''));
+  },
+  stremioReady: () => player.serverUp(),
+  findClientFile(since) {
+    const dir = app.getPath('downloads'); let list; try { list = fs.readdirSync(dir).filter(f => /^client_secret.*\.json$/i.test(f)); } catch { return false; }
+    const files = list.map(f => { const file = path.join(dir, f), s = fs.statSync(file); return { file, at: s.mtimeMs, size: s.size }; }).filter(f => f.at > since && f.size < 1e5).sort((a, b) => b.at - a.at);
+    for (const f of files) { let client; try { client = google.readClient(fs.readFileSync(f.file, 'utf8')); } catch { continue; } const p = profile(), saved = seal({ client }); if (!saved) return false; p.google = saved; shared.accounts.delete(p.id); store.save(); return true; }
+    return false;
+  },
+  updateCheck: async () => { const u = await updates.check(); return u && { version: u.version, notes: u.notes, size: u.size }; },
+  async updateInstall() { await updates.install(p => emit('update-progress', p)); setTimeout(() => app.quit(), 400); },
+  async youtubeClientFile() {
+    const p = profile(), text = await pickFile('Choose the file you downloaded from Google', 'Google client file', 'json'); if (!text) return false;
+    const saved = seal({ client: google.readClient(text) }); if (!saved) throw new Error('Windows could not protect this file, so it was not saved. Restart your PC and try again.');
+    p.google = saved; shared.accounts.delete(p.id); store.save(); return true;
+  },
+  async youtubeConnect(comments) {
+    const p = profile(), old = unseal(p.google), client = old?.client; if (!client) throw new Error('Choose the file from Google first.');
+    const wanted = comments === true || !!old.comments, got = await google.connect(client, u => shell.openExternal(u), wanted); win.show(); win.focus();
+    if (!got) return false;
+    p.google = seal({ client, ...got }); shared.accounts.delete(p.id); store.save();
+    if (wanted && !got.comments) throw new Error('Google connected your account but without comments. To use them, tick every box on Google’s page.');
+    return true;
+  },
+  youtubeCancelConnect: () => google.cancel(),
+  async youtubeImportHistory() { const text = await pickFile('Choose watch-history from Google Takeout', 'YouTube history', ['json', 'html']); return text ? shared.api.youtubeAddHistory(text) : null; },
+  async youtubeImport() {
+    const p = profile(), text = await pickFile('Choose subscriptions.csv from Google Takeout', 'Subscriptions', 'csv'); if (!text) return null;
+    const fresh = google.parseTakeout(text).filter(c => !p.follows.some(f => f.id === c.id)); p.follows.push(...fresh.slice(0, 1000)); store.save(); return fresh.length;
+  },
+  youtubeSide: on => { yt.setSide(!!on); store.updateProfile(profile().id, { sidebar: !!on }); },
+  youtubeSideOnce: on => yt.setSide(!!on),
+  youtubeFocus: video => yt.focus(!!video),
+
+  // the page that plays shows and movies
+  async openStage(params) {
+    const tv = caster.device; handover = !!tv; await closeStage(); yt.close(); emit('yt-gone'); // the next thing chosen goes to the same TV
+    stageParams = { ...params, castTo: tv && { id: tv.id, name: tv.name } }; stage = appView({ enableBlinkFeatures: 'AudioVideoTracks' }); stage.setBackgroundColor('#000000'); win.contentView.addChildView(stage); layoutUi(); updatePads();
+    await stage.webContents.loadURL(origin + '/play.html'); handover = false; if (stage && mini.view !== stage && win.isFocused()) stage.webContents.focus();
+  },
+  stageParams: () => stageParams,
+  stageClosed: () => dropStage(stage),
+  stageYouTube(v) { dropStage(stage); emit('play-youtube', v); },
+  // Going back to the menus: whatever is playing keeps going in the small window. Returns false when nothing is playing, or the profile turned this off.
+  // casting to a TV
+  phones: () => remote.list(),
+  phonePairing: () => remote.openPairing(),
+  browsers: () => remote.list('browser'), browserPairing: () => remote.openPairing('browser'), browserForget: id => { remote.forget(id); return remote.list('browser'); },
+  firefoxState: () => ({ installed: !!firefox.where(), signed: firefox.signed(), connected: remote.list('browser').length > 0, history: !!profile().ytSeen, start: !!store.data.startFirefox }),
+  firefoxStart: on => { store.data.startFirefox = !!on; store.save(); return !!on; },
+  firefoxOpen: what => firefox.open(String(what)),
+  firefoxFile: () => { const f = firefox.copyTo(app.getPath('downloads')); shell.showItemInFolder(f); return path.basename(f); },
+  phonePairingStop: () => remote.closePairing(),
+  phoneAnswer: yes => remote.answer(!!yes),
+  phoneForget: id => remote.forget(id),
+  castDevices: () => cast.scan(),
+  castAddress: text => cast.byAddress(String(text)),
+  castConnect: id => caster.connect(id),
+  async castLoad(token, i, info) {
+    const p = shared.plays.get(token); let s = p?.list[i]; if (!s || !caster.device) throw new Error('Nothing to send.');
+    if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
+    const out = await player.prepare(s, { episode: p.episode, caps: caster.caps(), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+    const foreign = p.original && p.original !== 'en', want = info.subs !== undefined ? info.subs : foreign && (p.mode === 'original' || s.fit < 2) ? 'en' : null; let vtt = null;
+    if (want) { await api.subtitles(token, i); for (const [n, x] of p.subs.entries()) if (new RegExp(want === 'en' ? '^en' : `^${want}`, 'i').test(x.lang)) try { vtt = await api.subtitleText(token, n); break; } catch { /* try the next one */ } }
+    return { ...await caster.play(out, s.headers, { ...info, vtt }), subs: !!vtt };
+  },
+  castCommand: (what, v) => caster.command(what, v),
+  castStop: () => handover ? null : caster.stop(),
+  castShow() { if (!stage) return; stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
+  async browseWhilePlaying(where) {
+    if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); return true; }
+    if (profile().pip === false || !await mini.open(true, true)) { if (where) emit('goto', where); return false; }
+    ui.webContents.focus(); if (where) emit('goto', where); return true;
+  },
+  openYouTube: async (video, start) => { await closeStage(); return yt.open(profile().id, video, start, origin + '/'); },
+  closeYouTube: () => { yt.close(); ui.webContents.focus(); },
+  youtubeFullPage: () => yt.fullPage(),
+  youtubeImmersive: on => yt.setImmersive(on),
+  async stremioWebLogin() {
+    const key = await new Promise(resolve => {
+      const w = new BrowserWindow({ parent: win, width: 1000, height: 760, title: 'Sign in to Stremio', autoHideMenuBar: true, webPreferences: { partition: 'persist:stremio-login', sandbox: true, contextIsolation: true } });
+      let found = null;
+      const t = setInterval(async () => { const k = await w.webContents.executeJavaScript(`location.hostname.endsWith('stremio.com')?(()=>{try{return JSON.parse(localStorage.getItem('profile')).auth.key}catch{return null}})():null`).catch(() => null); if (typeof k === 'string' && k) { found = k; w.close(); } }, 1500);
+      w.on('closed', () => { clearInterval(t); resolve(found); });
+      w.loadURL('https://web.stremio.com/#/intro').catch(() => { });
+    });
+    return key ? syncAccount(key) : null;
+  },
+
+  look(c) { const hex = x => /^#[0-9a-f]{6}$/i.test(x || ''); if (![c?.bar, c?.bg, c?.text].every(hex)) return; frame.look = { bar: c.bar, text: c.text }; ui.setBackgroundColor(c.bg); win.setBackgroundColor(c.bg); frame.update(); },
+  popOut: () => mini.open(true),
+  version: () => app.getVersion(),
+  popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
+  fullscreen: on => win.setFullScreen(on ?? !win.isFullScreen()),
+  quit: () => app.quit(),
+});
+
+ipcMain.handle('api', async (e, method, args) => {
+  if (e.senderFrame?.origin !== origin || (e.sender !== ui?.webContents && e.sender !== stage?.webContents) || !api || !Object.hasOwn(api, method)) return { error: 'Not allowed' };
+  try { return { value: await api[method](...args) }; }
+  catch (err) { return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : err.message }; }
+});
+ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); win.setFullScreen(on); } });
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
+
+app.whenReady().then(async () => {
+  store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
+  shared = createShared({
+    store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, country: app.getLocaleCountryCode() || 'US', toVtt: player.toVtt,
+    encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
+    async youtubePage(id, url) {
+      const ses = partition(id); await protect(ses); const r = await ses.fetch(url, { credentials: 'include', signal: AbortSignal.timeout(20000), headers: { 'accept-language': 'en-US,en;q=0.9' } });
+      if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
+    },
+    async prepare(s, o) { streamHeaders = null; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
+    onProfile(id) { yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, forgetProfile: id => partition(id).clearStorageData(), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
+  });
+  remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
+  api = buildApi(); origin = await serve();
+  const own = session.defaultSession;
+  own.setPermissionRequestHandler((_w, p, cb) => cb(p === 'fullscreen'));
+  own.webRequest.onBeforeSendHeaders((d, cb) => { const h = headerRules.size && headerRules.get(new URL(d.url).origin) || streamHeaders && stage && d.webContentsId === stage.webContents.id && !d.url.startsWith(origin) && !/^http:\/\/127\.0\.0\.1:11470\//.test(d.url) && streamHeaders; cb({ requestHeaders: h ? { ...d.requestHeaders, ...h } : d.requestHeaders }); });
+  own.webRequest.onHeadersReceived((d, cb) => {
+    if (d.resourceType !== 'xhr' || d.url.startsWith(origin)) return cb({});
+    const headers = Object.fromEntries(Object.entries(d.responseHeaders || {}).filter(([k]) => !/^access-control-allow-origin$/i.test(k)));
+    cb({ responseHeaders: { ...headers, 'Access-Control-Allow-Origin': ['*'] } });
+  });
+  win = new BrowserWindow({ width: 1360, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#15101d', title: 'Couchside', titleBarStyle: 'hidden', icon: path.join(UI, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'frame-preload.js'), sandbox: true, contextIsolation: true } });
+  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
+  ui = appView(); ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
+  yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; });
+  mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.view });
+  mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
+  mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
+  yt.area = () => frame.area();
+  yt.focusUi = () => ui.webContents.focus();
+  yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
+  layoutUi(); win.on('resize', layoutUi);
+  win.on('blur', () => { mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { mini.log('minimize'); popOutIfAway(); });
+  win.on('focus', () => { shared.autoSync(10e3); mini.log('focus'); updatePads(); if (!mini.stay) mini.close(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
+  win.on('restore', () => { if (!mini.stay) mini.close(); });
+  win.on('close', () => mini.quit());
+  win.on('enter-full-screen', () => emit('fullscreen', true)); win.on('leave-full-screen', () => emit('fullscreen', false));
+  if (!store.data.addons.length) await Promise.race([shared.addDefault(), new Promise(r => setTimeout(r, 5000))]);
+  win.on('page-title-updated', e => e.preventDefault());
+  win.loadURL(origin + '/titlebar.html').catch(() => { });
+  await ui.webContents.loadURL(origin + '/'); win.show(); ui.webContents.focus();
+  if (remote.phones.length) remote.start().catch(() => { });
+  if (store.data.startFirefox) firefox.quietly();
+  shared.autoSync(0); setInterval(() => shared.autoSync(60e3), 10 * 60e3);
+});

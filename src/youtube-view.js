@@ -1,0 +1,85 @@
+'use strict';
+const path = require('path');
+const { WebContentsView, session, shell } = require('electron');
+const { protect } = require('./ublock');
+
+const partition = id => session.fromPartition(`persist:youtube-${id}`);
+const isShort = url => /^https?:\/\/([\w-]+\.)?youtube\.com\/shorts(\/|$|\?)/i.test(url);
+const BAR = 56, SIDE = 400;
+const HIDE_SHORTS = `ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],a[href^="/shorts"],ytd-video-renderer:has(a[href^="/shorts"]),ytd-compact-video-renderer:has(a[href^="/shorts"]),yt-lockup-view-model:has(a[href^="/shorts"]),grid-shelf-view-model:has(a[href^="/shorts"]),ytd-guide-entry-renderer:has(a[title="Shorts"]),ytd-mini-guide-entry-renderer[aria-label="Shorts"]{display:none!important}`;
+
+class YouTubeView {
+  constructor(win, emit, skipsFor) { this.win = win; this.emit = emit; this.skipsFor = skipsFor; this.focusUi = () => { }; this.side = false; this.view = null; this.immersive = false; win.on('resize', () => this.layout()); }
+
+  layout() {
+    if (!this.view || this.isAway?.()) return;
+    const { y, width, height } = this.area(), top = this.immersive ? 0 : BAR;
+    this.view.setBounds({ x: 0, y: y + top, width: this.side && !this.immersive ? width - SIDE : width, height: Math.max(0, height - top) });
+  }
+  setImmersive(on) { this.immersive = on; this.layout(); this.emit('yt-immersive', on); }
+
+  setSide(on) { this.side = on; this.layout(); }
+  // The controller drives either the video or the sidebar, never both
+  focus(video) { if (!this.view) return; this.view.webContents.send('pad', video); if (video) this.view.webContents.focus(); else this.focusUi(); }
+  async sendSkips() { const id = this.video.id, wc = this.view?.webContents, r = await this.skipsFor(id); if (this.view?.webContents === wc && this.video.id === id) wc.send('skips', r.list, r.mode); }
+  changed(video) { this.video = video; this.emit('yt-video', video); this.sendSkips(); }
+
+  async open(profileId, video, start, referrer) {
+    this.close();
+    const token = this.token = {};
+    const ses = partition(profileId);
+    const guarded = await protect(ses);
+    if (this.token !== token) return { guarded };
+    const view = this.view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'youtube-preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+    const wc = view.webContents;
+    view.setBackgroundColor('#000000');
+    this.video = video; this.full = false;
+    this.win.contentView.addChildView(view); this.layout(); wc.focus();
+
+    // Links to other videos stay in the app; only links that leave YouTube go to the browser.
+    wc.setWindowOpenHandler(({ url }) => {
+      if (isShort(url)) return { action: 'deny' };
+      let u; try { u = new URL(url); } catch { return { action: 'deny' }; }
+      const id = /(^|\.)youtube\.com$/.test(u.hostname) ? u.searchParams.get('v') : u.hostname === 'youtu.be' ? u.pathname.slice(1) : null;
+      if (id) { if (id !== this.video.id) this.changed({ id, title: '', channel: '', thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }); this.fullPage(); }
+      else if (u.protocol === 'https:' && !/(^|\.)youtube\.com$/.test(u.hostname)) shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    wc.on('will-navigate', e => { if (isShort(e.url) || !/^https:\/\/([\w-]+\.)*(youtube|youtube-nocookie|google)\.com\//.test(e.url)) e.preventDefault(); });
+    wc.on('did-navigate-in-page', (_e, url, main) => { if (main && isShort(url)) wc.navigationHistory.goBack(); });
+    wc.on('dom-ready', () => { wc.insertCSS(HIDE_SHORTS).catch(() => { }); this.sendSkips(); });
+    wc.on('focus', () => { if (this.view === view) { wc.send('pad', true); this.emit('yt-focus'); } });
+    wc.on('enter-html-full-screen', () => { this.setImmersive(true); this.win.setFullScreen(true); });
+    wc.on('leave-html-full-screen', () => { this.setImmersive(false); this.win.setFullScreen(false); });
+    wc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && !this.immersive) { e.preventDefault(); this.emit('yt-back'); } });
+
+    const q = new URLSearchParams({ autoplay: '1', rel: '0', start: String(Math.floor(start || 0)) });
+    // YouTube's player requires a referring page.
+    wc.loadURL(`https://www.youtube.com/embed/${encodeURIComponent(video.id)}?${q}`, { httpReferrer: referrer }).catch(() => { if (this.view === view) this.emit('yt-error'); });
+    let polls = 0;
+    this.timer = setInterval(async () => {
+      const s = await wc.executeJavaScript(`(()=>{const v=document.querySelector('video'),e=document.querySelector('.ytp-error');const id=new URLSearchParams(location.search).get('v');return {id,title:document.title.replace(/^\\(\\d+\\) /,'').replace(/ - YouTube$/,''),time:v?v.currentTime:0,duration:v&&isFinite(v.duration)?v.duration:0,error:!!(e&&e.offsetParent)}})()`).catch(() => null);
+      if (!s || this.view !== view) return;
+      polls++;
+      if (s.error && !this.full && polls < 20) return this.fullPage(); // owner blocks the plain player
+      // Another video was chosen on the full page: remember that one from here on.
+      if (s.id && (s.id !== this.video.id || !this.video.title)) this.changed({ id: s.id, title: s.title || 'YouTube video', channel: '', thumb: `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg` });
+      if (s.time > 0 && this.video.title) this.emit('yt-progress', { video: this.video, time: s.time, duration: s.duration });
+    }, 3000);
+    return { guarded };
+  }
+  fullPage() {
+    if (!this.view) return;
+    this.full = true;
+    this.view.webContents.loadURL(`https://www.youtube.com/watch?v=${encodeURIComponent(this.video.id)}`).catch(() => { });
+  }
+  owns(wc) { return this.view?.webContents === wc; }
+  close() {
+    this.token = null; clearInterval(this.timer);
+    if (!this.view) return;
+    const v = this.view; this.view = null; this.immersive = false;
+    if (!this.onClose?.(v)) this.win.contentView.removeChildView(v); v.webContents.close();
+  }
+}
+
+module.exports = { YouTubeView, partition };

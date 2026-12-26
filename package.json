@@ -1,0 +1,67 @@
+{
+  "name": "couchside",
+  "version": "1.18.0",
+  "updates": "qmfosejs/couchside",
+  "description": "Stremio add-ons and YouTube in one place, with profiles",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/core.test.js"
+  },
+  "author": "Brandon",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "castv2": "^0.1.10",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "multicast-dns": "^7.2.5",
+    "playwright-core": "^1.66.1",
+    "resedit": "^3.1.1"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource/barlow-condensed": "^6.0.0",
+    "hls.js": "^1.7.5"
+  },
+  "productName": "Couchside",
+  "build": {
+    "appId": "home.couchside.app",
+    "productName": "Couchside",
+    "asar": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**",
+      "ui/**",
+      "vendor/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "extraMetadata": {
+      "dependencies": {}
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true,
+      "artifactName": "Couchside-Setup.${ext}"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+'use strict';
+// Looks at the GitHub releases page for a newer Couchside. Nothing is downloaded or run until the person presses Update.
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), { app } = require('electron');
+const REPO = require('../package.json').updates;
+const parts = v => (/(\d+)\.(\d+)(?:\.(\d+))?/.exec(v) || []).slice(1).map(n => Number(n || 0));
+const newer = (a, b) => { const x = parts(a), y = parts(b); if (!x.length) return false; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+const text = md => String(md || '').replace(/\r/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>]/g, '').trim().slice(0, 900);
+
+function read(j, mine) {
+  if (!j || j.draft || j.prerelease || !newer(j.tag_name, mine)) return null;
+  const a = (j.assets || []).find(x => /^Couchside-Setup.*\.exe$/i.test(x.name)); if (!a || a.size > 600e6) return null;
+  if (!a.browser_download_url.toLowerCase().startsWith(`https://github.com/${REPO}/releases/download/`.toLowerCase())) return null;
+  return { version: parts(j.tag_name).join('.').replace(/\.0$/, ''), notes: text(j.body), size: a.size, url: a.browser_download_url, digest: /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '')?.[1].toLowerCase() || null };
+}
+let found = null;
+async function check() {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) });
+  if (r.status === 404) return found = null; // nothing published yet
+  if (!r.ok) throw new Error('Couchside could not check for updates. Try again later.');
+  return found = read(await r.json(), app.getVersion());
+}
+async function install(onProgress) {
+  const u = found; if (!u) throw new Error('There is no update to install.');
+  if (!u.digest) throw new Error('GitHub did not give a checksum for this update, so it was not installed.');
+  const dir = path.join(app.getPath('temp'), 'couchside-update'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'Couchside-Setup.exe'), hash = crypto.createHash('sha256'), out = fs.createWriteStream(file); let got = 0, last = -1;
+  try {
+    const r = await fetch(u.url, { signal: AbortSignal.timeout(30 * 60e3) }); if (!r.ok) throw new Error();
+    for await (const chunk of r.body) { const b = Buffer.from(chunk); got += b.length; if (got > u.size) throw new Error(); hash.update(b); if (!out.write(b)) await new Promise(ok => out.once('drain', ok)); const p = Math.floor(got / u.size * 100); if (p !== last) onProgress(last = p); }
+    await new Promise((ok, no) => out.end(e => e ? no(e) : ok()));
+  } catch { out.destroy(); fs.rmSync(dir, { recursive: true, force: true }); throw new Error('The download did not finish. Check your internet connection and try again.'); }
+  if (got !== u.size || hash.digest('hex') !== u.digest) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error('The downloaded update did not match the original, so it was not installed. Try again.'); }
+  await new Promise((ok, no) => { const c = require('child_process').spawn(file, ['/S'], { detached: true, stdio: 'ignore' }); c.once('error', () => no(new Error('Windows would not open the update.'))); c.once('spawn', () => { c.unref(); ok(); }); });
+}
+module.exports = { check, install, read, newer, REPO };

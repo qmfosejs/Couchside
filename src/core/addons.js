@@ -1,0 +1,182 @@
+'use strict';
+const { describe } = require('./streams');
+const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
+const API = 'https://api.strem.io/api/';
+
+const cache = new Map();
+async function getJson(url, { timeout = 9000, ttl = 0, fetchImpl = fetch } = {}) {
+  const hit = cache.get(url);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeout), headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`The add-on answered with error ${res.status}`);
+  const value = await res.json();
+  if (ttl) { if (cache.size > 800) cache.clear(); cache.set(url, { value, until: Date.now() + ttl }); }
+  return value;
+}
+
+const enc = encodeURIComponent;
+function resourceUrl(addon, resource, type, id, extra) {
+  const u = new URL(addon.url);
+  const base = u.origin + u.pathname.replace(/\/manifest\.json$/, '');
+  const ex = extra && Object.entries(extra).map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&');
+  return `${base}/${resource}/${enc(type)}/${enc(id)}${ex ? '/' + ex : ''}.json${u.search}`;
+}
+
+function supports(addon, resource, type, id) {
+  const m = addon.manifest;
+  for (const r of m.resources || []) {
+    const name = typeof r === 'string' ? r : r.name;
+    if (name !== resource) continue;
+    const types = (typeof r === 'object' && r.types) || m.types || [];
+    const prefixes = (typeof r === 'object' && r.idPrefixes) || m.idPrefixes;
+    if (types.includes(type) && (!prefixes || !prefixes.length || prefixes.some(p => String(id).startsWith(p)))) return true;
+  }
+  return false;
+}
+
+function extras(cat) {
+  if (Array.isArray(cat.extra)) return cat.extra;
+  return (cat.extraSupported || []).map(name => ({ name, isRequired: (cat.extraRequired || []).includes(name) }));
+}
+
+const active = addons => addons.filter(a => a.enabled !== false && a.manifest);
+const asSource = a => ({ url: a.url, name: a.manifest.name });
+
+function normaliseUrl(input) {
+  let s = String(input || '').trim().replace(/^stremio:\/\//i, 'https://');
+  if (!/^https?:\/\//i.test(s)) throw new Error('Paste the full add-on link, starting with https:// or stremio://');
+  const u = new URL(s);
+  if (!u.pathname.endsWith('/manifest.json')) u.pathname = u.pathname.replace(/\/(configure)?\/?$/, '') + '/manifest.json';
+  return u.href;
+}
+
+async function loadManifest(input) {
+  const url = normaliseUrl(input);
+  const manifest = await getJson(url);
+  if (!manifest?.id || !Array.isArray(manifest.resources)) throw new Error('That link is not a Stremio add-on.');
+  return { url, manifest, enabled: true };
+}
+
+// Rows available for a page. type: undefined | 'movie' | 'series'
+// Live TV, sports and event channels, under whatever name an add-on gives them
+const isLive = type => /^(tv|channels?|events?|sports?|live.*|iptv|radio)$/i.test(type || '');
+const liveCatalogs = addons => active(addons).flatMap(a => (a.manifest.catalogs || []).filter(c => isLive(c.type)).map(c => ({ a, c })));
+const genresOf = c => extras(c).find(e => e.name === 'genre')?.options?.filter(Boolean).map(String) || [];
+// The groups to choose from on the Live page, such as Sports or News, in the order the add-ons list them
+const liveGroups = addons => [...new Set(liveCatalogs(addons).flatMap(x => genresOf(x.c)))].slice(0, 60);
+// Everything to do with sport in the live catalogs, gathered by sport: [{ sport, items }]
+async function sports(addons, index) {
+  const { sportOf, ORDER } = require('./sports'), jobs = [], by = new Map(), taken = new Set(); let failed = 0;
+  for (const { a, c } of liveCatalogs(addons)) {
+    const all = genresOf(c), groups = all.map(g => [g, sportOf(g, all)]).filter(x => x[1]), must = extras(c).filter(e => e.isRequired), whole = sportOf(`${c.name || ''} ${c.type} ${a.manifest.name}`);
+    if (must.some(e => e.name !== 'genre')) continue;
+    for (const [g, sport] of groups.slice(0, 25)) jobs.push([a, c, { genre: g }, sport, true]);
+    if (!must.length) jobs.push([a, c, null, whole, false]);
+  }
+  const lists = await Promise.all(jobs.slice(0, 80).map(async ([a, c, extra, sport, sure]) => { try { const { metas } = await getJson(resourceUrl(a, 'catalog', c.type, c.id, extra), { ttl: 5 * 60e3 }); return { a, sport, sure, metas: metas || [] }; } catch { failed++; return null; } }));
+  // Groups the add-on named itself are the surest, so they are sorted in first
+  for (const l of lists.filter(Boolean).sort((x, y) => y.sure - x.sure)) for (const m of l.metas) {
+    const own = sportOf([m.name, ...[].concat(m.genres || m.genre || [])].join(' , ')), kind = [l.sport, own].find(k => k && k !== 'Sports channels') || l.sport || own; if (!kind) continue;
+    const e = index.add(m, asSource(l.a)); if (!e || taken.has(e)) continue; taken.add(e); by.set(kind, [...(by.get(kind) || []), e]);
+  }
+  return { rows: [...by].sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0])).map(([sport, items]) => ({ sport, items: items.slice(0, 80) })), failed, asked: jobs.length };
+}
+function catalogRows(addons, type, group) {
+  const rows = [], labels = new Map();
+  for (const a of active(addons)) for (const c of a.manifest.catalogs || []) {
+    const req = extras(c).filter(e => e.isRequired);
+    let extra = null;
+    if (req.length) {
+      // e.g. "New, by genre": use the first option when it is a genre, skip search-only catalogs
+      if (req.length > 1 || req[0].name !== 'genre' || !req[0].options?.length) continue;
+      const opts = req[0].options.map(String);
+      // For catalogs listed by year, open on the latest one
+      extra = { genre: opts.every(o => /^\d{4}$/.test(o)) ? opts.reduce((a, b) => b > a ? b : a) : opts[0] };
+    }
+    if (type === 'live' ? !isLive(c.type) : type ? !(c.type === type || (type === 'series' && c.type === 'anime')) : isLive(c.type)) continue;
+    if (group) { if (!genresOf(c).includes(group)) continue; extra = { ...extra, genre: group }; }
+    const noun = { movie: 'movies', series: 'shows', anime: 'anime' }[c.type] || c.type;
+    const name = c.name || a.manifest.name;
+    const label = isLive(c.type) ? name : new RegExp(noun.replace(/s$/, ''), 'i').test(name) ? name : `${name} ${noun}`;
+    const row = { addon: a, catalog: c, extra, label };
+    if (labels.has(label)) { row.label = `${label} from ${a.manifest.name}`; }
+    labels.set(label, row);
+    rows.push(row);
+  }
+  return rows.slice(0, 40);
+}
+
+async function fetchRow(row, index) {
+  const { metas = [] } = await getJson(resourceUrl(row.addon, 'catalog', row.catalog.type, row.catalog.id, row.extra), { ttl: 15 * 60e3 });
+  return dedupe((metas || []).map(m => index.add(m, asSource(row.addon))));
+}
+
+function dedupe(list) { return [...new Set(list.filter(Boolean))]; }
+
+async function searchTitles(addons, query, index) {
+  const jobs = [];
+  for (const a of active(addons)) for (const c of a.manifest.catalogs || []) {
+    if (!extras(c).some(e => e.name === 'search')) continue;
+    if (extras(c).some(e => e.isRequired && e.name !== 'search')) continue;
+    jobs.push(getJson(resourceUrl(a, 'catalog', c.type, c.id, { search: query }), { ttl: 5 * 60e3 }).then(r => ({ a, metas: r.metas || [] })));
+  }
+  const settled = await Promise.allSettled(jobs);
+  const lists = settled.filter(s => s.status === 'fulfilled').map(s => dedupe(s.value.metas.map(m => index.add(m, asSource(s.value.a)))));
+  // Interleave the add-ons' results so the best match of each is near the top.
+  const out = [];
+  for (let i = 0; i < Math.max(0, ...lists.map(l => l.length)); i++) for (const l of lists) if (l[i]) out.push(l[i]);
+  const { normTitle } = require('./merge'), q = normTitle(query);
+  const score = e => { const n = normTitle(e.name); return n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3; };
+  return dedupe(out.map(e => index.get(e.key) || e)).map((e, i) => [score(e), i, e]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]).slice(0, 60);
+}
+
+async function fetchMeta(addons, entry) {
+  const ids = [...entry.ids].sort((a, b) => b.id.startsWith('tt') - a.id.startsWith('tt'));
+  if (entry.imdb && !ids.some(i => i.id === entry.imdb)) ids.unshift({ type: entry.type === 'anime' ? 'series' : entry.type, id: entry.imdb });
+  let best = null;
+  for (const { type, id } of ids) for (const a of active(addons)) {
+    if (!supports(a, 'meta', type, id)) continue;
+    try {
+      const { meta } = await getJson(resourceUrl(a, 'meta', type, id), { ttl: 30 * 60e3 });
+      if (!meta) continue;
+      if (type === 'movie' || meta.videos?.length) return { ...meta, type };
+      best ||= { ...meta, type };
+    } catch { /* try the next add-on */ }
+  }
+  return best;
+}
+
+async function fetchStreams(addons, targets) {
+  const jobs = [];
+  for (const { type, id } of targets) for (const a of active(addons)) {
+    if (!supports(a, 'stream', type, id)) continue;
+    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => (r.streams || []).map(s => describe(s, a.manifest.name)).filter(Boolean)));
+  }
+  const settled = await Promise.allSettled(jobs);
+  return { asked: jobs.length, streams: settled.flatMap(s => s.status === 'fulfilled' ? s.value : []) };
+}
+
+async function fetchSubtitles(addons, { type, id }) {
+  const jobs = active(addons).filter(a => supports(a, 'subtitles', type, id)).map(a => getJson(resourceUrl(a, 'subtitles', type, id), { ttl: 30 * 60e3 }));
+  return (await Promise.allSettled(jobs)).flatMap(s => s.status === 'fulfilled' ? s.value.subtitles || [] : []);
+}
+
+// ---- Stremio account ----
+async function api(method, body) {
+  const res = await fetch(API + method, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`Stremio answered with error ${res.status}. Try again in a minute.`);
+  const out = await res.json();
+  if (out.error) throw new Error(out.error.message || 'Stremio refused the request.');
+  return out.result;
+}
+const login = async (email, password) => (await api('login', { type: 'Login', email, password, facebook: false })).authKey;
+const accountEmail = authKey => api('getUser', { type: 'GetUser', authKey }).then(u => u?.email || null);
+async function accountAddons(authKey) {
+  const { addons = [] } = await api('addonCollectionGet', { type: 'AddonCollectionGet', authKey, update: true });
+  const usable = a => /\/manifest\.json(\?|$)/.test(a.transportUrl || '') && a.manifest;
+  const list = addons.filter(usable).map(a => ({ url: a.transportUrl, manifest: a.manifest, enabled: true, fromAccount: true }));
+  list.skipped = addons.filter(a => !usable(a)).map(a => a.manifest?.name || a.transportName || 'an unnamed add-on'); // made for older Stremio versions
+  return list;
+}
+
+module.exports = { CINEMETA, getJson, resourceUrl, supports, catalogRows, fetchRow, searchTitles, fetchMeta, fetchStreams, fetchSubtitles, loadManifest, normaliseUrl, login, accountAddons, accountEmail, isLive, sports, liveGroups, liveCatalogs, active };

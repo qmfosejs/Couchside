@@ -1,0 +1,19 @@
+const $ = id => document.getElementById(id), body = document.body; let hide, paused = false;
+const wake = (ms = 2200) => { body.classList.add('show'); clearTimeout(hide); hide = setTimeout(() => { if (!paused) body.classList.remove('show'); }, ms); };
+const clock = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+const act = { play: () => mini.send('toggle'), back: () => mini.send('skip', -10), fwd: () => mini.send('skip', 10), expand: () => mini.send('expand'), close: () => mini.send('close') };
+for (const id in act) $(id).onclick = () => { wake(); act[id](); };
+$('line').onclick = e => { const r = $('line').getBoundingClientRect(); mini.send('seek', (e.clientX - r.left) / r.width); };
+const pad = document.querySelector('.pad');
+pad.onpointerdown = e => { if (e.button) return; pad.setPointerCapture(e.pointerId); mini.send('drag'); };
+pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = () => mini.send('drop');
+pad.ondblclick = act.expand;
+addEventListener('mousemove', () => wake()); document.addEventListener('mouseleave', () => wake(300));
+addEventListener('keydown', e => { const f = { ' ': act.play, ArrowLeft: act.back, ArrowRight: act.fwd, Escape: act.close, Enter: null }[e.key]; if (f && !(e.key === ' ' && e.target.matches('button'))) { e.preventDefault(); wake(); f(); } });
+const icon = $('play').querySelector('path');
+mini.on(s => {
+  if (s.fresh) return wake(3500);
+  if (paused !== s.paused) { paused = s.paused; wake(); }
+  icon.setAttribute('d', s.paused ? 'M7 4.5v15l12-7.5z' : 'M6 5h4v14H6zM14 5h4v14h-4z'); $('play').title = s.paused ? 'Play' : 'Pause'; $('play').setAttribute('aria-label', $('play').title);
+  $('time').textContent = s.duration ? `${clock(s.time)} / ${clock(s.duration)}` : clock(s.time); document.querySelector('#line i').style.width = s.duration ? s.time / s.duration * 100 + '%' : 0;
+});

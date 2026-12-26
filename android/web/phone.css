@@ -1,0 +1,36 @@
+/* Couchside on a phone */
+.phone{--edge:16px;-webkit-tap-highlight-color:transparent}.phone body{overscroll-behavior:none;touch-action:manipulation}
+.phone .top{inset:0 0 auto 0;padding:10px var(--edge);background:var(--bg)}.phone .top .mark{flex:1}.phone .top .update{order:-1}.phone .tv-chip{display:none!important}
+.phone .top nav{position:fixed;left:0;right:0;bottom:0;background:#1b1526;border-top:1px solid var(--line);overflow-x:auto;scrollbar-width:none;padding:6px 8px;gap:4px;z-index:6}.phone .top nav::-webkit-scrollbar{display:none}.phone .top nav button{flex:1 0 auto;padding:11px 14px;font-size:15px;text-align:center}.phone .top nav [aria-current=page]{box-shadow:none;background:#ffffff1c;border-radius:8px}
+.phone main{padding-bottom:70px;scrollbar-width:none}.phone main::-webkit-scrollbar{display:none}
+.phone .nudge,.phone .controls [aria-label="Play on a TV"],.phone .controls [aria-label="Full screen"],.phone .controls>svg,.phone .controls [aria-label=Volume],.phone .ytbar>div:first-child .btn,.phone .ytbar [aria-label="Stop watching"],.phone .ytbar .away-note,.phone .no-phone{display:none!important}
+.phone .page h1{font-size:38px}.phone .page{padding-top:76px}.phone .poster{width:118px}.phone .rated{width:118px}.phone .poster .under{font-size:13px}.phone .clipcard{width:236px}.phone .grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 12px}.phone .grid.wide{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.phone .tool,.phone .corner{opacity:1;width:36px;height:36px}.phone .clipcard .save-later,.phone .clipcard .rate-up,.phone .clipcard .rate-down{display:none}
+.phone .couch{padding-top:72px;min-height:0;padding-bottom:10px}.phone .couch .tubs{gap:14px}.phone .couch .tub strong{font-size:19px}.phone .couch .tub>span{font-size:12px}.phone .legend{font-size:12px;gap:12px}
+.phone .couch ~ .hero-slot .hero,.phone .hero{min-height:46vh;padding:60px var(--edge) 24px}.phone .hero h1{font-size:42px!important}.phone .hero .logo{max-width:70vw;max-height:110px}
+.phone .sheet .hero{min-height:52vh}.phone .actions{flex-wrap:wrap}.phone .sheet .ep{grid-template-columns:128px 1fr}.phone .modal{padding:14px}.phone .modal>div{padding:22px;max-height:88vh;overflow:auto}
+.phone .who{gap:30px;padding:20px}.phone .faces{gap:20px}.phone .face{width:120px}.phone .face .disc{width:116px;height:116px}.phone .panel section{padding-left:0;padding-right:0}.phone .verdict-grid{grid-template-columns:1fr}.phone #toasts{bottom:78px;width:max-content;max-width:92vw}.phone .addon{grid-template-columns:44px 1fr auto}
+.phone .searchbar input{font-size:17px}
+/* player */
+.phone .watching .shell{visibility:hidden}.phone .hud header{padding:14px 20px}.phone .hud header h2{font-size:22px}.phone .hud footer{padding:0 20px 14px}.phone .controls{gap:2px;margin-top:4px}.phone .controls .txt{font-size:14px;padding:9px 10px}.phone .player .status h2{font-size:28px}.phone .idle .hud{pointer-events:auto}.phone .idle .hud *{pointer-events:none}.phone .subs{bottom:70px;max-height:70vh}.phone .player video::cue{font-size:5vh}.phone .eplist{width:min(400px,70vw)}.phone .stage #toasts,.phone .watching #toasts{top:60px;bottom:auto}
+/* YouTube: video on top, comments below */
+.phone .ytbar .wait{height:56.25vw;width:100%!important}.phone .ytbar.with-side .side{top:calc(56px + 56.25vw);left:0;right:0;width:auto;border-left:0}@media (orientation:landscape){.phone .ytbar .side{display:none!important}.phone .ytbar .wait{height:calc(100% - 56px)}}
+.phone .side-tabs [aria-label="Hide sidebar"]{display:none}
+/* first-time setup */
+.phone .welcome{font-size:17px}.phone .guide-box{width:calc(100% - 36px);padding:26px 0}.phone .guide-box h1{font-size:36px}.phone .parts{gap:6px;font-size:12px}.phone .do li,.phone .guide-box .say{font-size:17px}.phone .welcome .guide-box .btn{font-size:17px;padding:14px 22px}.phone .picks{display:grid}.phone .picks .btn{justify-content:center}.phone .guide-foot{padding:12px 16px}.phone .guide-foot .note{display:none}.phone .chans>div:not(.wait){grid-template-columns:72px 1fr auto}.phone .chans img{width:72px}
+/* remote */
+.remote{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto;display:flex;flex-direction:column}.remote header{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:18px;position:sticky;top:0;background:var(--bg);z-index:1}
+.remote-body{padding:6px 20px 28px;display:grid;gap:22px;width:min(460px,100%);margin:0 auto}.remote [hidden]{display:none!important}.now{display:grid;gap:14px}.now-art{aspect-ratio:16/9;border-radius:12px;background:var(--raise) center/cover}.now-text{display:grid;gap:3px}.now-text b{font:700 27px/1.1 var(--display)}.now-text span{color:var(--dim)}
+.now-seek{display:grid;gap:4px}.now-seek input,.now-vol input{width:100%}.now-seek .clock{color:var(--dim);font-size:14px}.now-keys{display:grid;grid-template-columns:1fr 1.25fr 1fr 1fr;gap:10px}.now-vol{display:grid;grid-template-columns:24px 1fr 60px;gap:14px;align-items:center}
+.tap{min-height:58px;border-radius:14px;background:var(--raise);display:grid;place-items:center;font-weight:650;font-size:16px}.tap:active{background:var(--accent);color:var(--ink)}.tap svg{width:28px;height:28px}.tap.big{background:var(--accent);color:var(--ink)}
+.dpad{display:grid;grid-template:repeat(3,68px)/repeat(3,1fr);gap:8px;max-width:330px;width:100%;margin:0 auto}.dpad .tap{min-height:0}.dpad .u{grid-area:1/2}.dpad .l{grid-area:2/1}.dpad .ok{grid-area:2/2;background:#ffffff26}.dpad .r{grid-area:2/3}.dpad .d{grid-area:3/2}.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.lost{background:#4a2f12;border-radius:10px;padding:12px 14px}.connect{display:grid;gap:18px}.pcs{display:grid;gap:10px}.pcs .btn{justify-content:center;font-size:18px;padding:15px}.typed{display:grid;gap:8px}.typed>div{display:flex;gap:8px}.typed .field{min-width:0}.connect .err:empty{display:none}
+
+/* carrying on in a corner while browsing */
+.phone.phone .docked .player{inset:auto;left:var(--dock-l);top:var(--dock-t);width:var(--dock-w);height:var(--dock-h);border-radius:10px 10px 0 0;overflow:hidden}.docked .player .hud,.docked .player .subs,.docked .player .eplist,.docked .player .skipbox{display:none}
+.dock{position:fixed;left:var(--dock-l);top:var(--dock-t);width:var(--dock-w);z-index:51;box-shadow:0 10px 40px #000a;border-radius:10px}.dock-face{display:block;width:100%;height:var(--dock-h)}.dock>div{display:flex;height:46px;background:#2c213c;border-radius:0 0 10px 10px}.dock>div button{flex:1;display:grid;place-items:center}.dock svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.dock svg.solid{fill:currentColor;stroke:none}
+/* the small window over other apps */
+.phone .mini .player{inset:0!important;width:100%!important;height:100%!important;border-radius:0}.mini .dock,.mini .shell,.mini .ytbar{display:none}
+.phone .modal{z-index:80}.phone .sheet .hero .bg{opacity:.5}.phone .connect .btn,.phone .guide-box .btn{justify-content:center}
+.phone .groups{flex-wrap:nowrap;max-height:none;overflow-x:auto;scrollbar-width:none}.phone .groups::-webkit-scrollbar{display:none}.phone .groups button{white-space:nowrap}
+.phone .grid .clipcard,.phone .grid .poster{width:100%}.phone .link{gap:12px}.phone .link-out{max-width:15ch;font-size:14px}

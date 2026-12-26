@@ -1,0 +1,7 @@
+node_modules/
+dist/
+android/out/
+firefox/out/
+*.keystore
+*.jks
+password.txt

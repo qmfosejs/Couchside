@@ -1,0 +1,96 @@
+// Arrow-key and Xbox controller navigation, plus an on-screen keyboard.
+import { h } from './lib.js';
+const LAYERS = '.osk,.modal,.menu,.eplist,.player,.ytbar,.sheet,.shell,.who';
+const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
+const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
+const targets = root => [...root.querySelectorAll('button,input,textarea,select,a[href]')].filter(usable);
+
+export function focusFirst(root = layer()) { (root.querySelector('[data-first]') || targets(root)[0])?.focus({ preventScroll: true }); }
+
+export function move(dir) {
+  const root = layer(), from = document.activeElement;
+  if (!root.contains(from) || from === document.body) return focusFirst(root);
+  const a = from.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
+  let best = null, score = Infinity;
+  for (const el of targets(root)) {
+    if (el === from || from.contains(el)) continue;
+    const b = el.getBoundingClientRect();
+    const ahead = horiz ? sign * ((b.left + b.right) - (a.left + a.right)) / 2 : sign * ((b.top + b.bottom) - (a.top + a.bottom)) / 2;
+    if (ahead < 4) continue;
+    const overlap = horiz ? Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) : Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    if (horiz && overlap <= 0) continue;
+    const gap = Math.max(0, horiz ? (sign > 0 ? b.left - a.right : a.left - b.right) : (sign > 0 ? b.top - a.bottom : a.top - b.bottom));
+    const side = overlap > 0 ? 0 : -overlap;
+    // Vertically, the nearest row wins; sideways distance only decides within it.
+    const s = horiz ? gap + side : gap * 6 + side + Math.abs((b.left + b.right) - (a.left + a.right)) / 40;
+    if (s < score) { score = s; best = el; }
+  }
+  if (!best) return;
+  best.focus({ preventScroll: true });
+  best.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: horiz ? 'nearest' : 'center', inline: 'nearest' });
+}
+
+const handlers = [];
+// A handler returns true when it dealt with the action.
+export function onAction(fn) { handlers.push(fn); return () => { const i = handlers.indexOf(fn); if (i >= 0) handlers.splice(i, 1); }; }
+export function act(name) {
+  for (let i = handlers.length - 1; i >= 0; i--) if (handlers[i](name)) return;
+  if (['up', 'down', 'left', 'right'].includes(name)) move(name);
+  else if (name === 'accept') { const el = document.activeElement; if (el?.matches('input:not([type=range]),textarea')) keyboard(el); else el?.click(); }
+}
+
+addEventListener('keydown', e => {
+  const typing = e.target.matches?.('input:not([type=range])');
+  if (e.target.matches?.('textarea') && e.key !== 'Escape') return; // arrows move the cursor while writing
+  const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+  if (dir) { if (typing && (dir === 'left' || dir === 'right')) return; e.preventDefault(); document.body.classList.add('pad'); act(dir); }
+  else if (e.key === 'Escape') { e.preventDefault(); act('back'); }
+  else if (e.key === ' ' && document.querySelector('.player') && !e.target.matches('button')) { e.preventDefault(); act('toggle'); }
+  else if (e.key === '/' && !typing) { e.preventDefault(); act('search'); }
+});
+addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
+
+const MAP = { 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const held = new Map(); let wanted = false, away = false, suspended = false;
+export const suspendPad = on => { wanted = on; suspended = wanted || away; };
+export const setAway = on => { away = on; suspended = wanted || away; };
+function poll() {
+  const now = performance.now(), down = new Set();
+  for (const p of navigator.getGamepads()) {
+    if (!p) continue;
+    p.buttons.forEach((b, i) => { if (b.pressed && MAP[i]) down.add(MAP[i]); });
+    const [x = 0, y = 0, , ry = 0] = p.axes;
+    if (Math.abs(x) > 0.55 && Math.abs(x) > Math.abs(y)) down.add(x > 0 ? 'right' : 'left'); else if (Math.abs(y) > 0.55) down.add(y > 0 ? 'down' : 'up');
+    if (Math.abs(ry) > 0.2 && !suspended) (layer().matches('.shell') ? document.querySelector('main') : layer().querySelector?.('.side-body') || layer())?.scrollBy(0, ry * 22);
+  }
+  for (const a of down) {
+    const t = held.get(a);
+    if (t === undefined) { held.set(a, now + 380); if (!suspended) { document.body.classList.add('pad'); act(a); } }
+    else if (now > t && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(a)) { held.set(a, now + 110); if (!suspended) act(a); }
+  }
+  for (const a of held.keys()) if (!down.has(a)) held.delete(a);
+}
+setInterval(poll, 16);
+addEventListener('gamepadconnected', () => { document.body.classList.add('pad'); if (!layer().contains(document.activeElement)) focusFirst(); });
+
+function keyboard(input) {
+  document.querySelector('.osk')?.remove();
+  let shift = false;
+  const shown = h('div', { class: 'shown' });
+  const secret = input.type === 'password';
+  const show = () => { shown.textContent = (secret ? '•'.repeat(input.value.length) : input.value) + '|'; };
+  const set = v => { input.value = v; input.dispatchEvent(new Event('input', { bubbles: true })); show(); };
+  const key = (label, fn, props) => h('button', { type: 'button', onclick: fn, ...props }, label);
+  const letters = [...'1234567890', ...'qwertyuiop', ...'asdfghjkl', ...'zxcvbnm'];
+  const rows = [letters.slice(0, 10), letters.slice(10, 20), letters.slice(20, 29), letters.slice(29)].map(r => h('div', {}, r.map(c => key(c, () => set(input.value + (shift ? c.toUpperCase() : c)), c === 'g' ? { 'data-first': '' } : { 'data-c': c }))));
+  const close = () => { off(); osk.remove(); input.focus(); };
+  const done = () => { close(); if (input.matches('textarea')) return; input.form ? input.form.requestSubmit() : input.dispatchEvent(new CustomEvent('done')); };
+  const osk = h('div', { class: document.querySelector('.ytbar') ? 'osk side-osk' : 'osk', role: 'dialog', 'aria-label': 'Keyboard' }, shown, rows,
+    h('div', {}, key('Shift', () => { shift = !shift; for (const b of osk.querySelectorAll('button')) if (b.textContent.length === 1) b.textContent = shift ? b.textContent.toUpperCase() : b.textContent.toLowerCase(); }), ...['@', '.', '-', '_', '/', ':'].map(c => key(c, () => set(input.value + c))), key('Space', () => set(input.value + ' ')), key('Delete', () => set(input.value.slice(0, -1))), key('Done', done)),
+    h('div', { class: 'hint' }, 'X deletes, Y adds a space, B closes'));
+  const off = onAction(a => {
+    if (a === 'x') set(input.value.slice(0, -1)); else if (a === 'search') set(input.value + ' '); else if (a === 'back') close(); else if (a === 'start') done(); else return ['lb', 'rb', 'lt', 'rt'].includes(a);
+    return true;
+  });
+  document.body.append(osk); show(); focusFirst(osk);
+}
