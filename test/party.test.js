@@ -1,0 +1,42 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert'), http = require('http'), dgram = require('dgram'), net = require('net');
+const { Party } = require('../src/party'), invite = require('../src/core/invite'), { Door } = require('../src/upnp');
+const wait = ms => new Promise(r => setTimeout(r, ms)); const until = async (f, ms = 9000) => { for (let t = 0; t < ms; t += 50) { if (await f()) return; await wait(50); } throw new Error('never happened: ' + f); };
+const film = { kind: 'title', item: { type: 'movie', name: 'Tide', year: 2020, ids: [{ type: 'movie', id: 'tt0000001' }], imdb: 'tt0000001' }, video: null }, keyOf = c => c.kind === 'youtube' ? c.video.id : c.item.imdb;
+// A pretend player that really runs
+function player() { const p = { t: 0, at: Date.now(), paused: true, rate: 1, content: null, loading: false, now() { return p.paused || p.loading ? p.t : p.t + (Date.now() - p.at) / 1000 * p.rate; }, set(o) { p.t = p.now(); p.at = Date.now(); Object.assign(p, o); if (o.seek !== undefined) p.t = o.seek; } }; return p; }
+function person(name, router) {
+  const p = player(), said = [], met = []; const x = new Party({ emit() { }, me: () => ({ fid: name.padEnd(10, '0'), name }), local: () => '127.0.0.1', router: router || { ms: 50, port: 1, group: '127.0.0.1' }, port: () => 20000 + Math.floor(Math.random() * 20000), met: f => met.push(f.name), say: t => said.push(t),
+    read: async () => p.content ? { key: keyOf(p.content), content: p.content, paused: p.paused, time: p.now(), loading: p.loading } : null, apply: d => p.set({ ...(d.seek !== undefined && { seek: d.seek }), ...(d.pause && { paused: true }), ...(d.play && { paused: false }), ...(d.rate && { rate: d.rate }) }), openContent: (c, at) => p.set({ content: c, seek: at, paused: false }) }); return { p, x, said, met };
+}
+test('a party keeps everyone together, whoever acts', { timeout: 60000 }, async () => {
+  const a = person('Brandon'), b = person('Kim'), c = person('Lee'); a.p.set({ content: film, seek: 100, paused: false }); await a.x.host({}); await until(() => a.x.lead.s.key && a.x.reach === 'home');
+  const link = invite.read(a.x.link()); assert.equal(link.host, 'Brandon'); await b.x.join(link); await c.x.join(link); const near = () => Math.abs(b.p.now() - a.p.now()) < 0.6 && Math.abs(c.p.now() - a.p.now()) < 0.6; await until(near); assert.equal(a.x.state().members.length, 3); assert.deepEqual(a.met, ['Kim', 'Lee']); assert.deepEqual(b.met, ['Brandon']);
+  await wait(1600); b.p.set({ paused: true }); await until(() => a.p.paused && c.p.paused); assert.ok(near(), 'same spot when paused'); assert.ok(c.said.includes('Kim paused'), c.said.join());
+  await wait(1600); c.p.set({ paused: false }); await until(() => !a.p.paused && !b.p.paused); await wait(1600); a.p.set({ seek: 900 }); await until(() => b.p.now() > 895 && c.p.now() > 895 && near());
+  // Skips pressed quickly after each other all count
+  await wait(1600); for (let i = 0; i < 5; i++) { b.p.set({ seek: b.p.now() + 10 }); await wait(250); } const aim = b.p.now(); await until(near); assert.ok(b.p.now() > 940 && Math.abs(b.p.now() - aim) < 4, `${b.p.now()}`);
+  await wait(1600); for (let i = 0; i < 4; i++) { a.p.set({ seek: a.p.now() + 10 }); await wait(350); } await until(near); assert.ok(c.p.now() > 980, `${c.p.now()}`);
+  await wait(1600); c.p.set({ loading: true }); await until(() => a.p.paused && b.p.paused); assert.deepEqual(a.x.lead.s.hold, ['Lee']); c.p.set({ loading: false }); await until(() => !a.p.paused && !b.p.paused && near());
+  await wait(1600); b.p.set({ seek: b.p.now() + 1.2 }); await until(near, 25000); // small drift is evened out gently
+  a.x.control(true); await until(() => b.x.onlyHost); await wait(1500); b.p.set({ paused: true }); await until(() => !b.p.paused); assert.ok(!a.p.paused);
+  a.p.set({ content: { kind: 'youtube', video: { id: 'abcdefghijk', title: 'Clip' } }, seek: 5, paused: false }); await until(() => b.p.content.kind === 'youtube' && c.p.content.kind === 'youtube');
+  await c.x.leave(); await until(() => a.x.state().members.length === 2); await a.x.end(); await until(() => !b.x.on); assert.ok(!b.p.paused, 'keeps playing'); assert.ok(b.said.at(-1).includes('keeps playing'));
+  await assert.rejects(b.x.join(link), /Could not reach Brandon/); assert.equal(b.x.on, false);
+});
+test('nobody gets in, or reads anything, without the key', async () => {
+  const a = person('Brandon'), b = person('Eve'); a.p.set({ content: film, paused: false }); await a.x.host({}); await until(() => a.x.lead.s.key); const l = invite.read(a.x.link());
+  await assert.rejects(b.x.join({ ...l, key: Buffer.alloc(32, 7).toString('base64') }), /Could not reach/); assert.equal(a.x.guests.size, 0);
+  const s = net.connect(l.port, '127.0.0.1'); let got = ''; s.on('error', () => { }); s.on('data', d => { got += d; }); s.write('{"act":"pause","time":1}\nGET / HTTP/1.1\r\n\r\n'); await new Promise(r => s.on('close', r)); assert.match(got, /^\{"couchside":1,"n":"[0-9a-f]{32}"\}\n$/); assert.ok(!a.p.paused); await a.x.end();
+});
+test('invites carry only what they should, and bad ones are refused', () => {
+  const l = invite.share('Brandon', { ...film, item: { ...film.item, sources: ['http://127.0.0.1/secret'], description: 'x' } }), r = invite.read(l); assert.equal(r.kind, 'share'); assert.equal(r.content.item.name, 'Tide'); assert.ok(!Buffer.from(l.split('#')[1], 'base64').toString().includes('secret'));
+  assert.equal(invite.read(l.replace(invite.SITE, 'couchside://open')).content.item.name, 'Tide');
+  for (const bad of ['', 'hello', 'https://example.com', invite.SITE + '#' + Buffer.from('{"v":1,"t":"p","a":["evil.com"],"o":80}').toString('base64url'), invite.SITE + '#' + Buffer.from('{"v":1,"t":"s","c":{"kind":"youtube","video":{"id":"../x"}}}').toString('base64url')]) assert.throws(() => invite.read(bad), /link|damaged/);
+});
+test('the router is asked to open one port, and to close it again', async () => {
+  const calls = [], h = http.createServer((q, s) => { if (q.url === '/d.xml') return s.end('<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/c</controlURL></service></root>'); let t = ''; q.on('data', d => t += d).on('end', () => { calls.push(/#(\w+)/.exec(q.headers.soapaction)[1]); if (/AddPort/.test(t) && /<NewLeaseDuration>7200/.test(t)) { s.statusCode = 500; return s.end('<errorCode>725</errorCode>'); } s.end(`<NewExternalIPAddress>${h.ext}</NewExternalIPAddress>`); }); }); h.ext = '203.0.113.9'; await new Promise(r => h.listen(0, '127.0.0.1', r));
+  const u = dgram.createSocket('udp4'); u.on('message', (m, f) => u.send(`HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:${h.address().port}/d.xml\r\n\r\n`, f.port, f.address)); await new Promise(r => u.bind(0, '127.0.0.1', r)); const how = { ms: 200, port: u.address().port, group: '127.0.0.1' };
+  const d = new Door(); assert.deepEqual(await d.open(47820, '127.0.0.1', how), { address: '203.0.113.9' }); await d.close(); assert.deepEqual(calls, ['AddPortMapping', 'AddPortMapping', 'GetExternalIPAddress', 'DeletePortMapping']);
+  h.ext = '100.70.1.2'; await assert.rejects(new Door().open(47820, '127.0.0.1', how), /provider-blocks/); assert.equal(calls.at(-1), 'DeletePortMapping'); u.close(); h.close();
+});

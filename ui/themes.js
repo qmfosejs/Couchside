@@ -5,6 +5,8 @@ export const THEMES = [
   { id: 'classic', name: 'Classic', about: 'Dark, with your profile color', dots: ['#15101d', '#241b31', '#ffb52e'], bar: '#0f0b16', bg: '#15101d', text: '#b5a9c2' },
   { id: 'bookshop', name: 'Cozy bookshop', about: 'Bottle green, walnut shelves and lamplight', dots: ['#12302a', '#5d3820', '#e9b04e'], accent: '#e9b04e', bar: '#0a1a17', bg: '#10251f', text: '#cbbf9c', posters: 'travel' },
 ];
+// Only for kid profiles
+const KID = [{ id: 'kids', bar: '#8fd0ef', bg: '#a9def8', text: '#15324c', accent: '#ffc93c' }, { id: 'kidspace', bar: '#141238', bg: '#1c1a4a', text: '#c9c5f2', accent: '#ffd04d' }];
 // How shows and movies are pictured, chosen apart from the theme. To add a style: draw(item) gives its poster, still(item) the wide picture,
 // and look(sample) a small one for Settings. A theme can name the style that suits it best, used by people who leave it on “Match my theme”.
 export const POSTERS = [
@@ -19,7 +21,7 @@ export function posterChoices(me) { // what Settings offers, each with a small p
 }
 let now = THEMES[0], style = POSTERS[0];
 export function applyTheme(me) {
-  now = THEMES.find(t => t.id === me?.theme) || THEMES[0]; style = POSTERS.find(p => p.id === me?.posters) || suits(now); const d = document.documentElement;
+  now = [...THEMES, ...KID].find(t => t.id === me?.theme) || THEMES[0]; style = POSTERS.find(p => p.id === me?.posters) || suits(now); const d = document.documentElement;
   if (now.id === 'classic') delete d.dataset.theme; else d.dataset.theme = now.id;
   if (me) d.style.setProperty('--accent', now.accent || me.color); else d.style.removeProperty('--accent');
   call('look', { bar: now.bar, bg: now.bg, text: now.text }).catch(() => { });

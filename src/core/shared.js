@@ -5,7 +5,7 @@ const addons = require('./addons'), { TitleIndex, group, normTitle } = require('
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when');
+const checkup = require('./checkup'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
 const { store, emit } = d; let index = new TitleIndex(), current = null; const plays = new Map();
 // ---- shaping data for the interface ----
@@ -25,7 +25,8 @@ async function facts(item) { // genres, cast and story for one title
   if (f.genres.length) factCache.set(item.ref, f); return f;
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
-const publicProfile = p => ({ id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false, pip: p.pip !== false, votes: p.votes !== false, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
+const publicProfile = p => ({ id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -58,7 +59,7 @@ function account(p) {
 }
 const dropGoogle = (p, keepClient) => { const s = unseal(p.google); p.google = keepClient && s ? seal({ client: s.client }) : null; accounts.delete(p.id); store.save(); };
 const needAccount = () => { const a = account(profile()); if (!a) throw new Error('Connect this profile’s YouTube account in Settings first.'); return a; };
-function resetTitles() { index = new TitleIndex(); }
+function resetTitles() { index = new TitleIndex(); kids?.resetPools(); }
 function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessionKey = key; email = null; }
 let sessionKey = null;
 const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
@@ -112,10 +113,11 @@ async function addDefault() { try { store.data.addons.push(await addons.loadMani
 const api = {
   // profiles
   profiles: () => ({ profiles: store.data.profiles.map(publicProfile), colors: COLORS }),
-  createProfile: p => publicProfile(store.createProfile(p)),
-  updateProfile: (id, patch) => publicProfile(store.updateProfile(id, patch)),
-  async deleteProfile(id) { const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); if (current === id) current = null; await d.forgetProfile(id); },
-  selectProfile(id) { if (!store.profile(id)) throw new Error('That profile no longer exists.'); d.onProfile(id); current = id; return publicProfile(store.profile(id)); },
+  createProfile: p => { kids.mayChange(null, null); return publicProfile(store.createProfile(p)); },
+  updateProfile: (id, patch) => { kids.mayChange(id, patch); return publicProfile(store.updateProfile(id, patch)); },
+  async deleteProfile(id) { kids.mayChange(id, null); const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); if (current === id) current = null; await d.forgetProfile(id); },
+  leaveProfile() { if (kids.isKid(current)) { d.onProfile(current); current = null; } },
+  selectProfile(id, code) { if (!store.profile(id)) throw new Error('That profile no longer exists.'); kids.open(id, code); d.onProfile(id); current = id; return publicProfile(store.profile(id)); },
 
   // browsing. Rows arrive as events, in order, with every title shown once per page.
   async browse(token, type, group) {
@@ -324,7 +326,7 @@ const api = {
   // What the bell shows for this profile
   notices() {
     const p = profile(), gone = new Set(p.dismissed || []), all = Object.values(p.reminders || {});
-    return { out: all.map(r => calendar.due(r)).filter(n => n && !gone.has(n.key)).map(n => ({ ...n, read: gone.has('read:' + n.key) })).sort((a, b) => a.day < b.day ? 1 : -1), soon: all.map(r => ({ item: r.item, next: calendar.next(r) })).sort((a, b) => (a.next?.day || '9') < (b.next?.day || '9') ? -1 : 1), gone: [...gone].filter(k => /^(read:)?(update|setup):/.test(k)), history: !!p.ytSeen };
+    return { out: all.map(r => calendar.due(r)).filter(n => n && !gone.has(n.key)).map(n => ({ ...n, read: gone.has('read:' + n.key) })).sort((a, b) => a.day < b.day ? 1 : -1), soon: all.map(r => ({ item: r.item, next: calendar.next(r) })).sort((a, b) => (a.next?.day || '9') < (b.next?.day || '9') ? -1 : 1), gone: [...gone].filter(k => /^(read:)?(update|setup|party|shared):/.test(k)), history: !!p.ytSeen };
   },
   noticesRead: keys => { for (const k of (Array.isArray(keys) ? keys : []).slice(0, 60)) if (!(profile().dismissed || []).includes('read:' + k)) store.dismissAlert(profile().id, 'read:' + String(k).slice(0, 200)); },
   dismissAlert: key => store.dismissAlert(profile().id, String(key)),
@@ -444,5 +446,6 @@ function applySnap(s) {
   if (JSON.stringify(store.data.addons) !== before) resetTitles(); if (current && !store.profile(current)) current = null; emit('synced', { profile: current ? publicProfile(store.profile(current)) : null });
 }
 const rev = async s => link.b64(await link.hash(JSON.stringify(s || snap())));
-return { takeHistory(id, list) { const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
+Object.assign(api, kids.api, { ratingsKeySet: () => !!(d.ratingsKey?.() || store.data.tmdb), ratingsKeySave(k) { k = String(k || '').trim(); if (kids.isKid(current)) return; if (!k) { delete store.data.tmdb; } else { if (!/^[\w.-]{20,400}$/.test(k)) throw new Error('That does not look like a key from The Movie Database.'); store.data.tmdb = seal(k); } store.save(); return !!store.data.tmdb; } });
+return { kids, takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
 };

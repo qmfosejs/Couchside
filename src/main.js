@@ -1,11 +1,11 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu, clipboard } = require('electron');
 const http = require('http'), fs = require('fs'), path = require('path');
 globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts }); // follows Windows proxy and certificate settings
 const createShared = require('./core/shared');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
-const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame');
+const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app');
 
 if (process.env.COUCHSIDE_DATA) app.setPath('userData', process.env.COUCHSIDE_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -55,7 +55,7 @@ async function speed(url, headers) {
 }
 // The Firefox add-on may ask who there is and hand over YouTube history. Nothing else
 function fromBrowser(m) {
-  if (m?.do === 'profiles') return store.data.profiles.map(p => ({ id: p.id, name: p.name }));
+  if (m?.do === 'profiles') return store.data.profiles.filter(p => !p.kid).map(p => ({ id: p.id, name: p.name }));
   if (m?.do === 'youtube') { if (!store.profile(m.profile)) throw new Error('That profile is no longer in Couchside. Choose the account again.'); const n = shared.takeHistory(m.profile, m.list); if (n && shared.current === m.profile) emit('yt-account', n); return n; }
   throw new Error('This add-on cannot do that.');
 }
@@ -89,13 +89,23 @@ const fromPhone = {
 };
 // ---- stop timer ----
 let stopAt = 0, stopTick = null;
+// ---- watching with friends ----
+let parties = null, openedWith = null; const linkIn = args => args.find(a => /^couchside:\/\//i.test(a)) || null;
+async function nowForParty() {
+  if (yt.view) { const v = await inPage(yt.view, `(()=>{const v=${VIDEO};return v?{time:v.currentTime,duration:isFinite(v.duration)?v.duration:0,paused:v.paused,ended:v.ended,loading:!v.paused&&!v.ended&&(v.seeking||v.readyState<3)||v.readyState<1}:{loading:true,time:0}})()`); return yt.video && !yt.video.trailer ? { ...(v || { loading: true, time: 0 }), content: { kind: 'youtube', video: yt.video }, art: yt.video.thumb } : null; }
+  if (!stage || !stageParams?.item) return null; const n = await inPage(stage, 'window.couchsideNow?window.couchsideNow():null'); if (!n) return null; return { ...n, loading: n.loading || n.busy, content: n.live ? null : { kind: 'title', item: stageParams.item, video: n.video || null } };
+}
+function controlForParty(x) {
+  if (yt.view) return void inPage(yt.view, `(()=>{const v=${VIDEO};if(!v)return;${x.rate ? `v.playbackRate=${Number(x.rate)};` : ''}${x.seek !== undefined ? `if(Math.abs(v.currentTime-${Number(x.seek)})>0.3)v.currentTime=${Number(x.seek)};` : ''}${x.pause ? 'v.pause();' : x.play ? 'v.play().catch(()=>{});' : ''}})()`);
+  if (stage) inPage(stage, `window.couchsideDo&&window.couchsideDo('party',${JSON.stringify(x)});0`);
+}
 function setStop(minutes) {
   clearInterval(stopTick); stopAt = minutes > 0 ? Date.now() + minutes * 60e3 : 0; emit('timer', stopAt);
   if (stopAt) stopTick = setInterval(() => { if (Date.now() >= stopAt) { clearInterval(stopTick); stopAt = 0; stopEverything(); } }, 1000);
 }
-async function stopEverything() {
-  emit('timer', 0); if (win.isMinimized()) win.restore(); win.show(); win.focus();
-  await closeStage(); yt.close(); emit('yt-gone'); api.keepAwake(false); ui.webContents.focus(); emit('time-up');
+async function stopEverything(kid) {
+  if (!kid) emit('timer', 0); if (win.isMinimized()) win.restore(); win.show(); win.focus();
+  await closeStage(); yt.close(); emit('yt-gone'); api.keepAwake(false); ui.webContents.focus(); emit(kid ? 'kid-time-up' : 'time-up');
 }
 async function pickFile(title, name, ext) {
   choosing = true; const r = await dialog.showOpenDialog(win, { title, defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name, extensions: [].concat(ext) }] }).finally(() => { choosing = false; });
@@ -141,6 +151,18 @@ const buildApi = () => ({
   keepAwake(on) { if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; } },
   setStopTimer(m) { m = Number(m); if (!(m >= 0 && m <= 720)) throw new Error('Pick a time up to 12 hours.'); setStop(m); return stopAt; },
   stopTimer: () => stopAt,
+  ...parties.api,
+  partyMenu() {
+    const s = parties.state(), safe = f => () => Promise.resolve().then(f).catch(e => { emit('party-say', e.message); yt.view?.webContents.send('say', e.message); }), tell = t => { emit('party-say', t); yt.view?.webContents.send('say', t); }, items = [];
+    if (!s) items.push({ label: 'Start a watch party and copy the invite', click: safe(async () => { await parties.api.partyHost(null); for (let i = 0; i < 24 && parties.state()?.reach === 'checking'; i++) await new Promise(r => setTimeout(r, 250)); parties.api.partyCopy(); tell(parties.state()?.problem || 'Party started. The invite is copied, so paste it to your friends.'); }) });
+    else {
+      items.push(...s.members.map(m => ({ label: m.name + (m.host ? ' (host)' : m.away ? ' (not watching this)' : ''), enabled: false })), { type: 'separator' });
+      if (s.role === 'host') items.push({ label: 'Copy the invite', click: safe(() => { parties.api.partyCopy(); tell('Invite copied'); }) }, { label: 'Only I can pause and skip', type: 'checkbox', checked: s.onlyHost, click: safe(() => parties.api.partyControl(!s.onlyHost)) }); else if (s.away) items.push({ label: 'Go back to what the party is watching', click: safe(() => parties.api.partyRejoin()) });
+      items.push({ label: s.role === 'host' ? 'End the party' : 'Leave the party', click: safe(() => parties.end()) });
+    }
+    items.push({ type: 'separator' }, { label: 'Copy a link to share this', click: safe(async () => { const n = await nowForParty(); parties.api.shareCopy(n?.content); tell('Link copied. Paste it in a message to your friend.'); }) });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  },
   // The player and YouTube cover the interface, so there the choices come as a normal Windows menu
   stopTimerMenu() {
     const items = [15, 30, 45, 60, 90, 120].map(n => ({ label: `Stop in ${n < 60 ? `${n} minutes` : n === 60 ? '1 hour' : `${n / 60} hours`}`, click: () => setStop(n) }));
@@ -223,7 +245,7 @@ const buildApi = () => ({
     if (profile().pip === false || !await mini.open(true, true)) { if (where) emit('goto', where); return false; }
     ui.webContents.focus(); if (where) emit('goto', where); return true;
   },
-  openYouTube: async (video, start) => { await closeStage(); return yt.open(profile().id, video, start, origin + '/'); },
+  openYouTube: async (video, start) => { await closeStage(); return yt.open(profile().id, video, start, origin + '/', !!profile().kid); },
   closeYouTube: () => { yt.close(); ui.webContents.focus(); },
   youtubeFullPage: () => yt.fullPage(true),
   youtubeImmersive: on => yt.setImmersive(on),
@@ -248,28 +270,30 @@ const buildApi = () => ({
 
 ipcMain.handle('api', async (e, method, args) => {
   if (e.senderFrame?.origin !== origin || (e.sender !== ui?.webContents && e.sender !== stage?.webContents) || !api || !Object.hasOwn(api, method)) return { error: 'Not allowed' };
-  try { return { value: await api[method](...args) }; }
+  try { return { value: await shared.kids.guard(method, args, () => api[method](...args)) }; }
   catch (err) { return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : err.message }; }
 });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); win.setFullScreen(on); } });
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const l = linkIn(args); if (l) parties ? parties.opened(l) : openedWith = l; });
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => { store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
+let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
 
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
   shared = createShared({
-    store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, country: app.getLocaleCountryCode() || 'US', toVtt: player.toVtt,
+    store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
     async youtubePage(id, url) {
       const ses = partition(id); await protect(ses); const r = await ses.fetch(url, { credentials: 'include', signal: AbortSignal.timeout(20000), headers: { 'accept-language': 'en-US,en;q=0.9' } });
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
     },
     async prepare(s, o) { streamHeaders = null; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
-    onProfile(id) { yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, forgetProfile: id => partition(id).clearStorageData(), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
+    onProfile(id) { parties?.profileChanged(id); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, forgetProfile: id => partition(id).clearStorageData(), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
-  remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
+  remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
+  const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(test && { local: () => '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
+  openedWith ||= linkIn(process.argv); if (app.isPackaged && process.platform === 'win32' && !process.env.COUCHSIDE_DATA) app.setAsDefaultProtocolClient('couchside');
   api = buildApi(); origin = await serve();
   const own = session.defaultSession;
   own.setPermissionRequestHandler((_w, p, cb) => cb(p === 'fullscreen'));
@@ -299,8 +323,10 @@ app.whenReady().then(async () => {
   if (!store.data.addons.length) await Promise.race([shared.addDefault(), new Promise(r => setTimeout(r, 5000))]);
   win.on('page-title-updated', e => e.preventDefault());
   win.loadURL(origin + '/titlebar.html').catch(() => { });
-  await ui.webContents.loadURL(origin + '/'); win.show(); ui.webContents.focus();
+  await ui.webContents.loadURL(origin + '/'); win.show(); ui.webContents.focus(); if (openedWith) parties.opened(openedWith);
   if (remote.phones.length) remote.start().catch(() => { });
   if (store.data.startFirefox) firefox.quietly();
   shared.autoSync(0); setInterval(() => shared.autoSync(60e3), 10 * 60e3);
+  // A kid profile's TV time, by the clock or for the day
+  let upFor = null; setInterval(() => { const id = shared.current, p = store.profile(id); if (!p?.kid) { upFor = null; return; } if (shared.kids.isUp(p)) { if (upFor !== id) { upFor = id; stopEverything(true); } } else upFor = null; }, 2000);
 });

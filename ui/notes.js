@@ -11,7 +11,7 @@ const extra = () => {
   const gone = new Set(state.gone), u = ctx.update(), out = [];
   if (u && !gone.has(`update:${u.version}`)) out.push({ key: `update:${u.version}`, icon: 'fresh', title: `Couchside ${u.version} is ready`, text: 'Press to see what is new and update.', act: ctx.updateForm });
   if (ctx.offer() && !state.history && !gone.has('setup:firefox')) out.push({ key: 'setup:firefox', icon: 'clock', title: 'Bring in your YouTube history', text: 'Carry on videos you started on your phone or TV. We’ll walk you through it.', act: ctx.guide });
-  return out.map(n => ({ ...n, read: gone.has('read:' + n.key) }));
+  out.push(...(ctx.more?.() || []).filter(n => !gone.has(n.key))); return out.map(n => ({ ...n, read: gone.has('read:' + n.key) }));
 };
 const draw = () => { const n = [...extra(), ...state.out].filter(x => !x.read).length; count.textContent = n > 9 ? '9+' : n || ''; bell.classList.toggle('on', n > 0); bell.setAttribute('aria-label', n ? `Notifications, ${n} new` : 'Notifications'); };
 const line = n => n.movie ? `Released ${shortDay(n.day)}. New movies are often only in theaters at first.` : `${n.text === 'New show' ? 'The new show is out' : n.text.replace(/ starts$/, ' is out')}, ${shortDay(n.day)}`;

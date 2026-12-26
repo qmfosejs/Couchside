@@ -46,7 +46,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       playBtn, h('button', { class: 'icon', 'aria-label': 'Back 10 seconds', onclick: () => skip(-10) }, icon('rew')), h('button', { class: 'icon', 'aria-label': 'Forward 10 seconds', onclick: () => skip(10) }, icon('fwd')),
       time, h('span', { class: 'gap' }), h('button', { class: 'txt', onclick: () => { resumeAt = pos(); attempt(at + 1, true); } }, 'Try another version'), epBtn, nextBtn, subBtn, icon('vol'), vol,
       castBtn, h('button', { class: 'icon pip', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')),
-      h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')),
+      h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')),
       h('button', { class: 'icon', 'aria-label': 'Full screen', onclick: () => call('fullscreen') }, icon('full')))));
   const root = h('div', { class: 'player' }, el, onTv, hud, status);
   const skipBox = h('div', { class: 'skipbox' }); root.append(skipBox);
@@ -338,8 +338,9 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (!box.contains(document.activeElement)) box.querySelector('button')?.focus();
   }
 
-  let idle; function wake() { root.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if (!dragging && playing && !remote && !el.paused && !root.querySelector('.subs,.eplist')) root.classList.add('idle'); }, 3500); }
-  if (!phone) root.addEventListener('mousemove', wake);
+  let idle; function wake() { root.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if (!dragging && playing && !remote && !el.paused && !root.querySelector('.subs,.eplist')) root.classList.add('idle'); }, 2800); }
+  // Chromium also reports a “move” when only the page under the pointer changed, which would keep the pointer showing for ever
+  let mx = -1, my = -1; if (!phone) root.addEventListener('mousemove', e => { if (e.screenX === mx && e.screenY === my) return; mx = e.screenX; my = e.screenY; wake(); });
 
   const off = onAction(a => {
     if (document.body.classList.contains('docked')) return false;
@@ -360,8 +361,8 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   // While something is playing, going back keeps it going in the small window
   async function goBack(where) { save(); if (await leave(where).catch(() => false)) return; close(); }
   // For a phone acting as the remote
-  window.couchsideNow = () => closed ? null : { title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : live ? 'Live' : '', time: pos() || 0, duration: isFinite(dur()) ? dur() || 0 : 0, paused: playing ? halted() : false, loading: !playing, volume: vol.value / 100, art: item.background || item.poster || null, next: !!following(), live, tv: remote?.name || null };
-  window.couchsideDo = (op, v) => { if (op === 'toggle') toggle(); else if (op === 'skip') skip(v); else if (op === 'seek' && dur()) seekTo(Math.min(dur() - 1, Math.max(0, v))); else if (op === 'volume') { vol.value = Math.min(100, Math.max(0, v * 100)); vol.oninput(); } else if (op === 'next') next(); else if (op === 'stop') close(); wake(); };
+  window.couchsideNow = () => closed ? null : { title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : live ? 'Live' : '', time: pos() || 0, duration: isFinite(dur()) ? dur() || 0 : 0, paused: playing ? halted() : false, loading: !playing, volume: vol.value / 100, art: item.background || item.poster || null, next: !!following(), live, tv: remote?.name || null, video: video && { id: video.id, season: video.season, episode: video.episode, name: video.name || '' }, ended: el.ended, busy: !remote && !el.paused && !el.ended && (el.seeking || el.readyState < 3) };
+  window.couchsideDo = (op, v) => { if (op === 'party') { if (remote || !playing) return; if (v.rate) el.playbackRate = v.rate; if (v.seek !== undefined && Math.abs(pos() - v.seek) > 0.3 && dur()) seekTo(Math.min(dur() - 0.5, Math.max(0, v.seek))); if (v.pause && !halted() || v.play && halted()) toggle(); return; } if (op === 'toggle') toggle(); else if (op === 'skip') skip(v); else if (op === 'seek' && dur()) seekTo(Math.min(dur() - 1, Math.max(0, v))); else if (op === 'volume') { vol.value = Math.min(100, Math.max(0, v * 100)); vol.oninput(); } else if (op === 'next') next(); else if (op === 'stop') close(); wake(); };
   register(close, onCast); show();
   function close() { if (closed) return; save(); closed = true; clearInterval(ticker); if (remote) call('castStop'); run++; stop(); clearSubs(); clearTimeout(idle); off(); call('keepAwake', false); onClose?.(); }
   begin();

@@ -29,6 +29,9 @@ if (window === window.top) {
   }
   ipcRenderer.on('skips', (_e, list, m) => { segs = list; mode = m; done.clear(); hide(); });
 
+  // What friends in a watch party do
+  let said = null, saidTimer; ipcRenderer.on('say', (_e, t) => { said?.remove(); clearTimeout(saidTimer); said = document.createElement('div'); said.textContent = String(t).slice(0, 160); said.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:24px;z-index:2147483647;background:#241b31;color:#f6f1fa;font:600 16px "Segoe UI",sans-serif;padding:12px 18px;border-radius:8px;box-shadow:0 10px 30px #0008;pointer-events:none;max-width:80vw'; (document.fullscreenElement || document.documentElement).append(said); saidTimer = setTimeout(() => said?.remove(), 4000); });
+
   // ---- controller ----
   const act = {
     0: () => { if (offer) { const s = offer; hide(); jump(s); return; } const v = video(); if (v) v.paused ? v.play() : v.pause(); },
@@ -37,6 +40,10 @@ if (window === window.top) {
     12: () => { const v = video(); if (v) v.volume = Math.min(1, v.volume + 0.1); }, 13: () => { const v = video(); if (v) v.volume = Math.max(0, v.volume - 0.1); },
   };
   ipcRenderer.on('act', (_e, i) => act[i]?.());
+  // The mouse pointer hides when it has not moved for a while, unless the video is paused
+  let still = null; const css = document.createElement('style'); css.textContent = 'html.cs-still,html.cs-still *{cursor:none!important}'; const showMouse = () => document.documentElement?.classList.remove('cs-still');
+  const moved = e => { if (e && e.type === 'mousemove' && !e.movementX && !e.movementY) return; if (!css.isConnected) document.documentElement?.append(css); showMouse(); clearTimeout(still); still = setTimeout(() => { const v = video(); if (v && !v.paused) document.documentElement.classList.add('cs-still'); else moved(); }, 2500); };
+  for (const t of ['mousemove', 'mousedown', 'wheel']) addEventListener(t, moved, { capture: true, passive: true }); addEventListener('DOMContentLoaded', () => moved());
   const held = new Set(); let first = true, active = true, away = false;
   ipcRenderer.on('away', (_e, on) => { away = on; });
   ipcRenderer.on('pad', (_e, on) => { active = on; });

@@ -1,8 +1,8 @@
 // Shows and movies play on a page of their own, so the menus stay usable while the video floats in the small window.
-import { call } from './lib.js';
+import { call, toast } from './lib.js';
 import { openPlayer } from './player.js';
 import { setAway, act } from './input.js';
-window.couchside.on((name, data) => { if (name === 'away') setAway(data); if (name === 'mini') document.body.classList.toggle('mini', data.on && !data.youtube); });
+window.couchside.on((name, data) => { if (name === 'away') setAway(data); if (name === 'party-say') toast(data); if (name === 'mini') document.body.classList.toggle('mini', data.on && !data.youtube); });
 let onCast = null; window.couchside.on((name, data) => { if (name === 'cast-status') onCast?.(data); if (name === 'remote-act') { document.body.classList.add('pad'); act(data); } });
 const p = await call('stageParams');
 if (p) openPlayer({

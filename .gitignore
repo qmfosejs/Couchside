@@ -5,3 +5,4 @@ firefox/out/
 *.keystore
 *.jks
 password.txt
+src/keys.json
