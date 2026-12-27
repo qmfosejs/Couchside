@@ -40,7 +40,7 @@ class Store {
     if (patch.name?.trim()) p.name = patch.name.trim().slice(0, 24);
     if (COLORS.includes(patch.color)) p.color = patch.color;
     if ([0, 720, 1080, 2160].includes(patch.maxResolution)) p.maxResolution = patch.maxResolution;
-    if (['auto', 'ask', 'off'].includes(patch.skip)) p.skip = patch.skip;
+    if (['auto', 'ask', 'off'].includes(patch.skip)) p.skip = patch.skip; if (typeof patch.noFiller === 'boolean') { p.noFiller = patch.noFiller; delete p.filler; } // the same for every anime again
     if (typeof patch.pip === 'boolean') p.pip = patch.pip;
     if (patch.pic === null) delete p.pic; else if (goodPic(patch.pic)) p.pic = patch.pic;
     if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;

@@ -1,7 +1,18 @@
 [
  {
+  "v": "1.27",
+  "on": "2026-12-27T08:23:37Z",
+  "notes": [
+   "Smarter skipping, no filler, HDR and free review summaries.",
+   "Intros nobody has listed: Couchside learns a show's intro by its music from two episodes, then skips it. Or press the flag in the player and mark it once yourself",
+   "Anime: hide filler episodes for one show or for all of them. \"Next episode\" skips them too",
+   "HDR: when it is on for your screen, HDR copies are picked and the player shows an HDR label. Dolby Vision copies that would look green or purple come last",
+   "Review summaries now work with a free Google Gemini key. Settings, under Watching, shows the three steps"
+  ]
+ },
+ {
   "v": "1.26.1",
-  "on": "2026-12-27T07:28:58Z",
+  "on": "2026-12-27T07:53:17Z",
   "notes": [
    "A quick fix for getting stuck in full screen.",
    "When a video ends, closes or moves to the small window, full screen ends with it and the top bar comes back",

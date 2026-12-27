@@ -22,6 +22,7 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 // ---- local page server: gives the interface a real web address, which YouTube's player needs ----
 const UI = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
+const { Ears } = require('./core/ears');
 const CSP = "default-src 'self'; img-src 'self' https: http: data:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
@@ -304,7 +305,7 @@ let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { b
 
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
-  shared = createShared({
+  shared = createShared({ ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
     async youtubePage(id, url) {
@@ -322,9 +323,11 @@ app.whenReady().then(async () => {
   api = buildApi(); origin = await serve();
   const own = session.defaultSession;
   own.setPermissionRequestHandler((_w, p, cb) => cb(p === 'fullscreen'));
-  own.webRequest.onBeforeSendHeaders((d, cb) => { const h = headerRules.size && headerRules.get(new URL(d.url).origin) || streamHeaders && stage && d.webContentsId === stage.webContents.id && !d.url.startsWith(origin) && !/^http:\/\/127\.0\.0\.1:11470\//.test(d.url) && streamHeaders; cb({ requestHeaders: h ? { ...d.requestHeaders, ...h } : d.requestHeaders }); });
+  // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
+  const plain = (d, h) => { if (d.resourceType === 'media') for (const k of Object.keys(h)) if (/^origin$/i.test(k)) delete h[k]; return h; };
+  own.webRequest.onBeforeSendHeaders((d, cb) => { const h = headerRules.size && headerRules.get(new URL(d.url).origin) || streamHeaders && stage && d.webContentsId === stage.webContents.id && !d.url.startsWith(origin) && !/^http:\/\/127\.0\.0\.1:11470\//.test(d.url) && streamHeaders; cb({ requestHeaders: plain(d, h ? { ...d.requestHeaders, ...h } : d.requestHeaders) }); });
   own.webRequest.onHeadersReceived((d, cb) => {
-    if (d.resourceType !== 'xhr' || d.url.startsWith(origin)) return cb({});
+    if (!['xhr', 'media'].includes(d.resourceType) || d.url.startsWith(origin)) return cb({});
     const headers = Object.fromEntries(Object.entries(d.responseHeaders || {}).filter(([k]) => !/^access-control-allow-origin$/i.test(k)));
     cb({ responseHeaders: { ...headers, 'Access-Control-Allow-Origin': ['*'] } });
   });

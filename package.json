@@ -1,12 +1,12 @@
 {
   "name": "couchside",
-  "version": "1.26.1",
+  "version": "1.27.0",
   "updates": "qmfosejs/couchside",
   "description": "Stremio add-ons and YouTube in one place, with profiles",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/party.test.js"
+    "test": "node --test test/core.test.js test/party.test.js test/filler.test.js"
   },
   "author": "Brandon",
   "license": "UNLICENSED",

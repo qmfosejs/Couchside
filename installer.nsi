@@ -1,6 +1,6 @@
 Unicode true
 !include MUI2.nsh
-Name "Couchside 1.26.1"
+Name "Couchside 1.27"
 OutFile "dist\Couchside-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Couchside"
 RequestExecutionLevel user
@@ -30,7 +30,7 @@ Section
   CreateShortcut "$DESKTOP\Couchside.lnk" "$INSTDIR\Couchside.exe"
   CreateShortcut "$SMPROGRAMS\Couchside.lnk" "$INSTDIR\Couchside.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Couchside"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.26.1"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.27.0"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Couchside.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall Couchside.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1

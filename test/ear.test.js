@@ -1,0 +1,11 @@
+const t = require('node:test'), a = require('node:assert/strict'), fs = require('fs'), { execFileSync } = require('child_process');
+const { HZ, music, talk, join } = require('./made');
+function through(x, codec, rate, vol) { const d = fs.mkdtempSync('/tmp/ear-'), f = d + '/x.' + (codec === 'libopus' ? 'webm' : 'mp4'); fs.writeFileSync(d + '/i', Buffer.from(x.buffer)); execFileSync('ffmpeg', ['-v', 'error', '-f', 'f32le', '-ar', HZ, '-ac', 1, '-i', d + '/i', '-af', `volume=${vol}`, '-ar', 48000, '-c:a', codec, '-b:a', rate, f]); const o = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'f32le', '-ar', HZ, '-ac', 1, '-'], { maxBuffer: 1e9 }); fs.rmSync(d, { recursive: true }); return new Float32Array(o.buffer.slice(o.byteOffset, o.byteOffset + (o.length & ~3))); }
+t('intros are found by their music, across copies, and not where there is none', async () => {
+  const E = await import('../ui/ear.js'), print = x => { const l = E.listener(), o = []; for (let i = 0; i + E.HOP <= x.length; i += E.HOP) o.push(l.hear(x.subarray(i, i + E.HOP))); return o; };
+  const song = music(38, 7), one = print(through(join(talk(61, 3), song, talk(90, 4)), 'aac', '96k', .5)), two = print(through(join(talk(143.06, 5), song, talk(70, 6)), 'aac', '192k', 1)), three = print(through(join(talk(20.4, 8), song, talk(40, 9)), 'aac', '64k', .8)), none = print(through(join(talk(100, 10), music(40, 99), talk(60, 11)), 'aac', '128k', 1));
+  const s = await E.shared(one, two); a.ok(s, 'nothing found'); console.log('found', s.a / 8, s.b / 8, s.n / 8); a.ok(Math.abs(s.a / 8 - 61) < 1.3 && Math.abs((s.a + s.n) / 8 - 99) < 1.3, JSON.stringify(s)); a.ok(Math.abs((s.b + s.n) / 8 - 181.06) < 1.3);
+  a.equal(await E.shared(one, none), null); const learned = E.unpack(E.pack(one.slice(s.a, s.a + s.n))); a.equal(learned.length, s.n);
+  let hit = null; for (let i = 32; i < three.length && !hit; i++) { const k = E.inSong(three.slice(i - 32, i), learned); if (k >= 0) hit = { at: i / 8, end: (i + learned.length - k) / 8 }; } console.log('live', hit); a.ok(hit && hit.at < 28 && Math.abs(hit.end - 58.4) < 1.5, JSON.stringify(hit));
+  for (let i = 32; i < none.length; i++) a.equal(E.inSong(none.slice(i - 32, i), learned), -1, 'false hit at ' + i / 8);
+});

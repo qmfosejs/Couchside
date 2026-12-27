@@ -415,3 +415,16 @@ t('new uploads: when a channel’s feed does not answer, its own page is read, n
   const page = { contents: [V('aaaaaaaaaa1', 'Old one', '2 weeks ago'), V('aaaaaaaaaa2', 'New one', '4 hours ago'), V('aaaaaaaaaa3', 'A short', '1 hour ago', { navigationEndpoint: { reelWatchEndpoint: {} } })] }, yt = new YouTube(async u => { asked.push(u); if (/feeds/.test(u)) throw new Error('404'); return `<script>var ytInitialData = ${JSON.stringify(page)};</script>`; });
   const r = await newest(yt, [{ id: 'UCfallback', name: 'Garage' }]); a.deepEqual(r.videos.map(v => [v.title, v.channel]), [['New one', 'Garage'], ['Old one', 'Garage']]); a.equal(r.failed, 0); a.equal(asked.length, 2);
 });
+
+t('HDR: read from the name, wanted only where it can be seen, Dolby Vision alone comes last', () => {
+  const a = require('node:assert/strict'), { hdrOf } = require('../src/core/streams'), S = (n, i) => describe({ name: n, url: `https://x.com/${i}` }, 'A'), first = (hdr, ...l) => rank(l.map(S), 0, 'english', null, hdr)[0].url.at(-1);
+  a.deepEqual(['Film 2160p HDR10+ HEVC', 'Film 2160p WEB-DL DV HDR', 'Film.2160p.DV.WEB-DL', 'Film 2160p BluRay REMUX DoVi', 'Film 2160p WEB', 'Film HDRip 1080p', 'Film 2160p HDR', 'Dolby Vision 4K', 'DVDRip'].map(hdrOf), ['hdr', 'hdr', 'dv', 'hdr', null, null, 'hdr', 'dv', null]);
+  a.equal(first(true, '2160p', '2160p HDR'), '1'); a.equal(first(false, '2160p HDR', '2160p'), '1'); a.equal(first(true, '1080p HDR', '2160p'), '1'); a.equal(first(false, '2160p HDR', '1080p'), '0'); a.equal(first(true, '2160p DV', '1080p'), '1'); a.equal(first(true, '2160p DV'), '0');
+});
+
+t('Gemini: models, the right parts of an article, answers with their sources', () => {
+  const a = require('node:assert/strict'), G = require('../src/core/gemini'), M = n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] });
+  a.deepEqual(G.pick(['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'].map(M)), ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+  a.equal(G.reception('Intro\n== Plot ==\nEnd\n== Reception ==\nTop\n=== Critical response ===\nGood\n==== Season 2 ====\nBetter\n=== Accolades ===\nPrize\n=== Audience response ===\nLoud\n== Legacy ==\nNo\n== Critical reception ==\nMore'), 'Top\nGood\nBetter\nLoud\nMore');
+  a.ok(G.allowed('US')); a.ok(!G.allowed('GB')); a.ok(!G.allowed('de')); a.deepEqual(G.shape('nonsense', []).sections, []); a.deepEqual(G.shape('{"overall":{"text":"","sources":[]},"like":[],"complaints":[],"fit":{"text":"x","sources":[]}}', [{ url: 'u', title: 't' }]).sections, []);
+});

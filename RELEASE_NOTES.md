@@ -1,7 +1,8 @@
-Couchside 1.26.1
+Couchside 1.27
 
-A quick fix for getting stuck in full screen.
+Smarter skipping, no filler, HDR and free review summaries.
 
-- When a video ends, closes or moves to the small window, full screen ends with it and the top bar comes back
-- In full screen, touch the top edge of the screen with the mouse and the bar slides down, with minimize, restore and close
-- Escape in the menus leaves full screen. F11 still switches it on and off
+- Intros nobody has listed: Couchside learns a show's intro by its music from two episodes, then skips it. Or press the flag in the player and mark it once yourself
+- Anime: hide filler episodes for one show or for all of them. "Next episode" skips them too
+- HDR: when it is on for your screen, HDR copies are picked and the player shows an HDR label. Dolby Vision copies that would look green or purple come last
+- Review summaries now work with a free Google Gemini key. Settings, under Watching, shows the three steps

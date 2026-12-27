@@ -1,6 +1,7 @@
 import { h, icon, call, clock, toast } from './lib.js';
 import { onAction, focusFirst, move } from './input.js';
 import { episodePanel } from './episodes.js';
+import { listen, listener, inSong, pack, unpack, RATE } from './ear.js';
 
 function capabilities() {
   const v = document.createElement('video'), can = t => v.canPlayType(t) !== '';
@@ -31,12 +32,14 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   const seek = h('input', { type: 'range', min: '0', max: '1000', value: '0', 'aria-label': 'Position', tabindex: '0' });
   const peekPic = h('div', { class: 'peek-pic' }), peekTime = h('span', {}), peek = h('div', { class: 'peek', hidden: true }, peekPic, peekTime);
   const time = h('span', { class: 'clock' }, '0:00');
+  const hdrTag = h('span', { class: 'hdr-tag', hidden: true, title: 'This version has brighter highlights and more colors, and your screen shows them' }, 'HDR');
   const playBtn = h('button', { class: 'icon', 'aria-label': 'Play or pause', 'data-first': '', onclick: toggle }, icon('pause'));
   let volWait; const vol = h('input', { type: 'range', min: '0', max: '100', value: '100', 'aria-label': 'Volume', oninput: () => { if (remote) { clearTimeout(volWait); volWait = setTimeout(() => call('castCommand', 'volume', vol.value / 100), 120); } else el.volume = vol.value / 100; vol.style.setProperty('--p', vol.value + '%'); } });
   vol.style.setProperty('--p', '100%');
   const subBtn = h('button', { class: 'txt', onclick: () => showSubs() }, 'Audio and subtitles');
   const epBtn = h('button', { class: 'txt', onclick: () => showEpisodes() }, 'Episodes');
   const nextBtn = h('button', { class: 'txt', onclick: () => next() }, 'Next episode'); let ahead = null; // ahead: the episode being loaded early
+  const markBtn = h('button', { class: 'icon grown', 'aria-label': 'Mark the intro', title: 'Mark the intro', hidden: true, onclick: () => markIntro() }, icon('mark'));
   const title = h('h2'), castBtn = h('button', { class: 'icon', 'aria-label': 'Play on a TV', title: 'Play on a TV', onclick: () => showTvs() }, icon('cast'));
   const onTv = h('div', { class: 'on-tv', hidden: true });
   const hud = h('div', { class: 'hud', onclick: e => { if (e.target !== hud) return; if (!phone) return toggle(); if (hiddenAt) { hiddenAt = false; wake(); } else if (playing) { root.classList.add('idle'); clearTimeout(idle); } }, onpointerdown: () => { hiddenAt = root.classList.contains('idle'); }, ondblclick: e => { if (e.target === hud) call('fullscreen'); } },
@@ -44,7 +47,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: close }, icon('x'))),
     h('footer', {}, h('div', { class: 'seekwrap' }, peek, seek), h('div', { class: 'controls' },
       playBtn, h('button', { class: 'icon', 'aria-label': 'Back 10 seconds', onclick: () => skip(-10) }, icon('rew')), h('button', { class: 'icon', 'aria-label': 'Forward 10 seconds', onclick: () => skip(10) }, icon('fwd')),
-      time, h('span', { class: 'gap' }), h('button', { class: 'txt', onclick: () => { resumeAt = pos(); attempt(at + 1, true); } }, 'Try another version'), epBtn, nextBtn, subBtn, icon('vol'), vol,
+      time, hdrTag, h('span', { class: 'gap' }), h('button', { class: 'txt', onclick: () => { resumeAt = pos(); attempt(at + 1, true); } }, 'Try another version'), markBtn, epBtn, nextBtn, subBtn, icon('vol'), vol,
       castBtn, h('button', { class: 'icon pip', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')),
       h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')),
       h('button', { class: 'icon', 'aria-label': 'Full screen', onclick: () => call('fullscreen') }, icon('full')))));
@@ -139,6 +142,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   // After a switch: what happened and where it carried on
   function sayMoved() { const m = moved; if (!m) return; const from = resumeAt > 5 ? `Carried on from ${clock(resumeAt)}` : ''; healthBox.replaceChildren(h('b', {}, m.why ? `Switched to another copy, because ${m.why}` : 'Switched to another copy'), h('span', {}, from)); healthBox.hidden = false; setTimeout(() => { if (moved === m) { moved = null; quietHealth(); } }, 6000); }
 
+  const deaf = new Set(); // addresses that do not open the way that lets Couchside listen
   async function attempt(i, byHand = false) {
     if (remote) return castAttempt(i);
     const mine = ++run;
@@ -164,7 +168,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (p.mode === 'needs-pc') { needsPc = true; return attempt(i + 1); }
     if (p.mode === 'needs-stremio') { needsStremio = true; return attempt(i + 1); }
     if (p.mode === 'youtube') { close(); return openYouTube({ id: p.id, title: label(), channel: '', thumb: item.background }); }
-    if (p.resolution) status.querySelector('.note').textContent = `Starting in ${quality(p.resolution)}${p.from && p.from !== 'the torrent' ? ` from ${p.from}` : ''}`;
+    hdrTag.hidden = !p.hdr || p.mode === 'hls'; if (p.resolution) status.querySelector('.note').textContent = `Starting in ${quality(p.resolution)}${p.from && p.from !== 'the torrent' ? ` from ${p.from}` : ''}`;
 
     const limit = setTimeout(() => fail('it took too long to start'), p.torrent ? 100000 : 35000);
     let stalled = 0;
@@ -185,7 +189,11 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => { if (hls && !onSub?.built) hls.subtitleTrack = -1; });
       hls.on(Hls.Events.ERROR, (_e, d) => { if (d.fatal) fail(); });
       hls.loadSource(p.url); hls.attachMedia(el);
-    } else el.src = p.url;
+    } else {
+      const ask = video && !live && !phone && !deaf.has(p.url); el.toggleAttribute('crossorigin', !!ask); // this way the sound can be listened to
+      if (ask) { el.onerror = e => { if (mine !== run || closed) return; if (playing) return fail(e); deaf.add(p.url); el.onerror = fail; el.removeAttribute('crossorigin'); el.src = p.url; el.play().catch(e => { if (e.name === 'NotSupportedError') fail(); }); }; el.src = p.url; return void el.play().catch(() => { }); }
+      el.src = p.url;
+    }
     el.play().catch(e => { if (e.name === 'NotSupportedError') fail(); });
   }
   // ---- which language is heard, and whether English subtitles are needed ----
@@ -277,6 +285,38 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     segs = []; used = new Set(); clearSkip();
     if (!video || live) return; if (!(dur() > 0) || !isFinite(dur())) { setTimeout(() => { if (mine === run && !closed) loadSkips(mine); }, 5000); return; } // the length can come in later
     try { const r = await call('episodeSkips', { imdb: item.imdb, season: video.season, episode: video.episode, duration: dur() }); if (mine === run) { segs = r.list; skipMode = r.mode; if (skipMode !== 'off' && dur() > 300 && !segs.some(x => x.kind === 'outro')) segs.push({ kind: 'outro', start: dur() - Math.min(45, Math.max(20, dur() * 0.02)), end: dur() + 9, sure: false }); } } catch { /* nothing to skip */ }
+    if (mine === run && skipMode !== 'off' && !phone && !remote) hearIntro(mine).catch(e => console.warn('intro', e));
+  }
+  // ---- intros nobody has listed ----
+  // Listens for the music that opens every episode. Two episodes teach it, or one that was marked by hand; after that it is skipped as it begins
+  let earOff = null, prints = [], marking = null; const hasIntro = () => segs.some(x => x.kind === 'intro');
+  async function hearIntro(mine) {
+    markBtn.hidden = hasIntro(); if (hasIntro()) return; const ref = item.ref, v = video, d = await call('earGet', ref).catch(() => null) || { heard: [], songs: [], marks: {} }; if (mine !== run || closed) return;
+    const own = d.marks[v.id]; if (own) { segs.push({ kind: 'intro', start: own.start, end: own.end, sure: true }); markBtn.hidden = true; return; }
+    const near = Object.values(d.marks).filter(m => m.season === v.season).at(-1); if (near && !d.songs.length) segs.push({ kind: 'intro', start: near.start, end: near.end, sure: false }); // no music known: a button at the same time
+    const songs = d.songs.map(x => ({ ...x, p: unpack(x.f) })), ear = listener(), MOST = 16 * 60; let i = -99, off = null, over = false; prints = [];
+    const learn = () => { // the prints go to the core at once, which compares them with the episodes before, even if this window closes now
+      if (over || songs.length || prints.filter(Boolean).length < 60 * RATE) return; over = true; const from = prints.findIndex(x => x !== undefined); call('earHeard', ref, { id: v.id, from, f: pack(Array.from(prints, x => x || 0).slice(from)) }).catch(() => { });
+    };
+    const heardOne = (hop, t) => {
+      if (mine !== run || closed) return; if (el.paused || el.seeking || el.playbackRate !== 1) { i = -99; ear.reset(); return; } if (t > MOST) { learn(); return earOff?.(); }
+      const want = Math.round(t * RATE); if (Math.abs(want - i - 1) > 4) { i = want; ear.reset(); } else i++; prints[i] = ear.hear(hop);
+      if (songs.length && i % 2 === 0 && !segs.some(x => x.kind === 'intro' && x.song)) for (const s of songs) { const k = inSong(Array.from({ length: 32 }, (_, j) => prints[i - 31 + j] || 0), s.p); if (k < 0) continue; segs = segs.filter(x => x.kind !== 'intro'); segs.push({ kind: 'intro', start: Math.max(0, (i - k) / RATE), end: (i + s.p.length - k) / RATE - .4, sure: !s.ask, song: s }); markBtn.hidden = true; break; }
+    };
+    off = await listen(el, heardOne); if (!off) return; if (mine !== run || closed) return off(); earOff = () => { earOff = null; off(); }; earOff.learn = learn;
+  }
+  function hush() { const e = earOff; markBtn.hidden = true; marking = null; if (e) { e.learn(); e(); } }
+  // Someone went back after a skip: from now on this one only gets a button
+  function wrongSong(s) { if (!s.song) return; s.sure = false; const f = s.song.f, ref = item.ref; call('earGet', ref).then(d => { const x = d.songs.find(x => x.f === f); if (x) { x.ask = true; return call('earSet', ref, d); } }).catch(() => { }); }
+  function markIntro() {
+    if (!video || !playing || marking) return; const stopIt = () => { marking = null; clearSkip(); }, v = video, ref = item.ref;
+    clearSkip(); marking = { start: null }; const text = h('span', {}, 'Press when the intro starts'), btn = h('button', { class: 'btn main', onclick: async () => {
+      if (marking?.start === null) { marking.start = pos(); text.textContent = 'Now press when it is over'; btn.textContent = 'It is over'; return; }
+      const start = marking.start, end = pos(); stopIt(); if (end - start < 3 || end - start > 400) return toast('That was too short or too long for an intro. Try it once more.');
+      const heard = Array.from({ length: Math.round((end - start) * RATE) }, (_, j) => prints[Math.round(start * RATE) + j] || 0), d = await call('earGet', ref), good = heard.length >= 10 * RATE && heard.filter(Boolean).length > heard.length * .85;
+      d.marks[v.id] = { start, end, season: v.season }; if (good) d.songs = [...d.songs, { f: pack(heard) }]; await call('earSet', ref, d); markBtn.hidden = true; segs = segs.filter(x => x.kind !== 'intro'); const seg = { kind: 'intro', start, end, sure: true }; segs.push(seg); used.add(seg);
+      toast(good ? 'Saved. Couchside knows this intro now and skips it in the other episodes too.' : 'Saved. Other episodes in this season get a skip button at the same time.');
+    } }, 'It starts now'); skipBox.append(text, btn, h('button', { class: 'btn', onclick: stopIt }, 'Cancel')); wake(); btn.focus();
   }
   function offer(text, action, fn, ms) { clearSkip(); skipBox.append(...[text && h('span', {}, text), h('button', { class: 'btn main', onclick: () => { clearSkip(); fn(); } }, action)].filter(Boolean)); if (ms) skipTimer = setTimeout(clearSkip, ms); }
   // Loads the next episode early, once this one is comfortably ahead of itself
@@ -286,7 +326,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   }
   let lastStuck = Date.now(), holding = false; const holdAhead = on => { if (ahead && on !== holding) { holding = on; call('preloadHold', on).catch(() => { }); } };
   function checkSkips() {
-    if (!playing || el.seeking || halted()) return;
+    if (!playing || el.seeking || halted() || marking) return;
     const t = pos(), s = segs.find(x => !used.has(x) && t >= x.start && t < x.end - 1);
     if (!s) { if (offered) clearSkip(); return; }
     if (offered === s) return;
@@ -299,14 +339,15 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       } else { offer('', 'Next episode', () => next(true)); offered = s; }
       return;
     }
-    if (skipMode === 'auto' && s.sure) { used.add(s); seekTo(s.end); offer(`Skipped ${s.kind}`, 'Undo', () => { seekTo(s.start); }, 6000); }
+    if (skipMode === 'auto' && s.sure) { used.add(s); seekTo(s.end); offer(`Skipped ${s.kind}`, 'Undo', () => { wrongSong(s); seekTo(s.start); }, 6000); }
     else { offer('', `Skip ${s.kind}`, () => { used.add(s); seekTo(s.end); }); offered = s; }
   }
   let cleanup = () => { };
-  function stop() { dropScout(); segs = []; clearSkip(); cleanup(); cleanup = () => { }; hls?.destroy(); hls = null; el.onerror = el.onplaying = el.onloadedmetadata = null; el.removeAttribute('src'); el.load(); }
+  function stop() { hush(); dropScout(); segs = []; clearSkip(); cleanup(); cleanup = () => { }; hls?.destroy(); hls = null; el.onerror = el.onplaying = el.onloadedmetadata = null; el.removeAttribute('src'); el.load(); }
 
   // progress
-  const following = () => { if (!video) return null; const i = episodes.findIndex(e => e.id === video.id); const n = episodes[i + 1]; return n && (n.season || 0) > 0 && !(n.released && new Date(n.released) > new Date()) ? n : null; };
+  const following = () => { if (!video) return null; const i = episodes.findIndex(e => e.id === video.id), n = i < 0 ? episodes.find(e => e.season > video.season || e.season === video.season && e.episode > video.episode) : episodes[i + 1]; // not in the list: an episode that is hidden there
+    return n && (n.season || 0) > 0 && !(n.released && new Date(n.released) > new Date()) ? n : null; };
   const snap = () => { const { ref, type, metaType, name, year, imdb, ids, sources, poster, background, logo, defaultVideoId } = item; return { ref, type, metaType, name, year: typeof year === 'number' ? year : parseInt(year) || null, imdb, ids, sources, poster, background, logo, defaultVideoId }; };
   function save(finish = false) {
     if (!playing || !dur() && !(remote && live)) return; saved = Date.now();

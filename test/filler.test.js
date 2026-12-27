@@ -1,0 +1,13 @@
+const t = require('node:test'), a = require('node:assert/strict'), F = require('../src/core/filler'); F.gap = 0;
+const iso = (from, i) => new Date(Date.parse(from) + i * 7 * 864e5).toISOString();
+t('filler: found across seasons cut differently, by day, name and count', async () => {
+  // 30 weekly episodes; the add-on has them as two seasons, one day later because of the time zone
+  const eps = Array.from({ length: 30 }, (_, i) => ({ id: `tt1:${i < 12 ? 1 : 2}:${i < 12 ? i + 1 : i - 11}`, season: i < 12 ? 1 : 2, episode: i < 12 ? i + 1 : i - 11, name: `Title ${i + 1}`, released: new Date(Date.parse(iso('2002-10-03', i)) + 6 * 36e5).toISOString() })), mal = Array.from({ length: 30 }, (_, i) => ({ mal_id: i + 1, title: `Other ${i + 1}`, aired: iso('2002-10-03', i), filler: [13, 14, 29].includes(i) }));
+  const asked = [], get = async u => { asked.push(u); if (u.includes('anime?q=')) return { data: [{ mal_id: 20, type: 'TV', title: 'Shinobi', aired: { from: '2002-10-03T00:00:00Z' } }, { mal_id: 21, type: 'TV', title: 'Shinobi: Later Years', aired: { from: '2015-02-15T00:00:00Z' } }, { mal_id: 22, type: 'Movie', title: 'Shinobi the Movie', aired: { from: '2003-02-15T00:00:00Z' } }] }; const p = +/page=(\d+)/.exec(u)[1]; return { data: mal.slice((p - 1) * 20, p * 20), pagination: { has_next_page: p < 2 } }; };
+  const r = await F.find({ name: 'Shinobi', year: '2002-2004', videos: [...eps, { id: 's', season: 0, episode: 1, released: iso('2002-10-03', 13) }] }, get); a.deepEqual(r.ids, ['tt1:2:2', 'tt1:2:3', 'tt1:2:18']); a.equal(asked.length, 3);
+  // Without days it goes by name, and by counting only when both lists are the same length
+  const bare = eps.map(({ released, ...e }) => e), list = mal.map(e => ({ n: e.mal_id, title: e.title, aired: null, filler: e.filler })); a.deepEqual([...F.match(list, bare)], ['tt1:2:2', 'tt1:2:3', 'tt1:2:18']); a.deepEqual([...F.match(list, bare.slice(0, 25))], []); a.deepEqual([...F.match([{ n: 5, title: 'title 3!', filler: true }], bare)], ['tt1:1:3']);
+  // Two episodes on one evening
+  const two = [{ id: 'x1', season: 1, episode: 1, name: 'A', released: '2005-01-05T10:00:00Z' }, { id: 'x2', season: 1, episode: 2, name: 'B', released: '2005-01-05T10:00:00Z' }, { id: 'x3', season: 1, episode: 3, name: 'C', released: '2005-01-12T10:00:00Z' }]; a.deepEqual([...F.match([{ n: 1, aired: '2005-01-05', title: 'q' }, { n: 2, aired: '2005-01-05', title: 'w', filler: true }], two)], ['x2']);
+  a.ok(F.isAnime({ genres: ['Animation', 'Action'], country: 'Japan' })); a.ok(!F.isAnime({ genres: ['Animation'], country: 'United States' }));
+});
