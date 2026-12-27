@@ -5,7 +5,7 @@ const addons = require('./addons'), { TitleIndex, group, normTitle } = require('
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), featured = require('./featured'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
+const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
 const { store, emit } = d; let index = new TitleIndex(), current = null; const plays = new Map();
 // ---- shaping data for the interface ----
@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, shopHour: p.shopHour || 'auto', shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -151,8 +151,14 @@ const api = {
     return { rows: rows.length, failed };
   },
   async sports() { const r = await addons.sports(store.data.addons, index); return { ...r, rows: r.rows.map(x => ({ label: x.sport, items: x.items.map(view) })) }; },
-  services: () => services.SERVICES,
-  async serviceTitles(id) { const r = await services.catalog(id, index); return { partial: r.partial, rows: r.rows.map(x => ({ label: x.label, items: x.items.map(view) })) }; },
+  services: () => services.SERVICES.map(({ is, jw, ...s }) => s),
+  serviceCountries: () => services.COUNTRIES,
+  // Marvel's own order, for the Disney+ page
+  marvelOrder: () => marvel.list(profile(), index, view),
+  marvelSeen(id, on) { const p = profile(); if (!/^tt\d+$/.test(id || '')) return; (p.marvel ||= {})[id] = on ? 1 : 0; store.save(); return api.marvelOrder(); },
+  async serviceTitles(id) { const r = await services.catalog(id, index); return { partial: r.partial, whole: r.whole, totals: r.totals || null, rows: r.rows.map(x => ({ label: x.label, items: x.items.map(view) })) }; },
+  async serviceMore(id, type, offset) { const r = await services.more(id, type, Number(offset) || 0, index); return { ...r, items: r.items.map(view) }; },
+  serviceSearch: async (id, q) => (await services.search(id, q, index)).map(view),
   sportTitles: async () => (await smart.aboutSport(store.data.addons, index)).map(view),
   liveGroups: () => ({ groups: addons.liveGroups(store.data.addons), any: addons.liveCatalogs(store.data.addons).length > 0 }),
   search: async q => (await addons.searchTitles(store.data.addons, q, index)).map(view),
@@ -244,9 +250,11 @@ const api = {
   async notInterested(kind, item, page) { store.rate(profile().id, { key: item.ref, kind: 'title', item }, -1); return api.featured(kind, page); },
   // ---- the live weather theme: the place is kept on this PC, for everyone who uses it ----
   placeFind: name => weather.find(name),
-  placeGet: () => store.data.place ? { ...store.data.place, auto: store.data.place.lat == null ? 'woods' : weather.sceneFor(store.data.place) } : null,
+  // auto: the landscape of that part of the world. near: the park that goes with the town. park: the one to show, unless a landscape was chosen
+  placeGet() { const p = store.data.place; if (!p) return null; const near = parks.parkFor(p), own = /^park:/.test(p.scene || '') ? parks.parkById(p.scene.slice(5)) : null; return { ...p, auto: p.lat == null ? 'woods' : weather.sceneFor(p), near, park: own || (p.scene ? null : near) }; },
+  parkList: () => [...parks.PARKS, ...parks.WORLD].map(p => ({ id: p.id, name: p.name, country: p.country || 'US' })).sort((a, b) => a.name.localeCompare(b.name)),
   placeSet(p) { if (!p) { delete store.data.place; } else { const lat = Number(p.lat), lon = Number(p.lon); if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('That place could not be used. Pick another one.'); const t = (x, n) => String(x || '').slice(0, n); store.data.place = { name: t(p.name, 60), region: t(p.region, 60), land: t(p.land, 60), country: t(p.country, 2), lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, scene: store.data.place?.scene || null }; } store.save(); emit('place'); return api.placeGet(); },
-  placeScene(id) { if (!store.data.place) store.data.place = { name: '', region: '', land: '', country: '', lat: null, lon: null }; store.data.place.scene = ['pnw', 'hills', 'desert', 'rockies', 'plains', 'woods', 'coast', 'tropics'].includes(id) ? id : null; store.save(); emit('place'); return api.placeGet(); },
+  placeScene(id) { if (!store.data.place) store.data.place = { name: '', region: '', land: '', country: '', lat: null, lon: null }; store.data.place.scene = ['pnw', 'hills', 'desert', 'rockies', 'plains', 'woods', 'coast', 'tropics'].includes(id) || /^park:/.test(id || '') && parks.parkById(id.slice(5)) ? id : null; store.save(); emit('place'); return api.placeGet(); },
   weatherNow: () => store.data.place?.lat != null ? weather.now(store.data.place) : null,
   // ---- finding out what is slow ----
   // While a video loads or stalls: what is going on, and how long this copy still gets
@@ -465,10 +473,12 @@ const api = {
     for (const a of [...(official.value || []), ...(community.value || [])]) {
       const m = a.manifest, h = m?.behaviorHints || {}; if (!m?.id || !m.name || h.adult || seen.has(m.id) || !/^https?:\/\/.+\/manifest\.json(\?|$)/.test(a.transportUrl || '')) continue;
       seen.add(m.id); const base = a.transportUrl.replace(/\/manifest\.json.*$/, '');
-      out.push({ url: a.transportUrl, name: m.name, description: m.description || '', logo: m.logo || null, official: a.kind === 'official', added: have.has(m.id), p2p: !!h.p2p, setup: h.configurationRequired ? (/^https?:/.test(m.configurationUrl || '') ? m.configurationUrl : base + '/configure') : null });
+      out.push({ url: a.transportUrl, id: m.id, manifest: { name: m.name, description: m.description, behaviorHints: h }, name: m.name, description: m.description || '', logo: m.logo || null, official: a.kind === 'official', added: have.has(m.id), p2p: !!h.p2p, setup: h.configurationRequired ? (/^https?:/.test(m.configurationUrl || '') ? m.configurationUrl : base + '/configure') : null });
     }
     return out;
   },
+  // The version of an add-on that is safe to give away
+  async addonShare(url) { const a = store.data.addons.find(x => x.url === url); if (!a) throw new Error('That add-on is no longer here.'); const list = await api.addonDirectory().catch(() => []); return require('./addon-share').share(a, { list, load: u => addons.getJson(u, { timeout: 10000 }) }); },
   removeAddon(url) { store.data.addons = store.data.addons.filter(a => a.url !== url); store.save(); resetTitles(); return publicAddons(); },
   enableAddon(url, on) { const a = store.data.addons.find(x => x.url === url); if (a) a.enabled = !!on; store.save(); resetTitles(); return publicAddons(); },
 };
@@ -480,5 +490,5 @@ function applySnap(s) {
 }
 const rev = async s => link.b64(await link.hash(JSON.stringify(s || snap())));
 Object.assign(api, kids.api, { ratingsKeySet: () => !!(d.ratingsKey?.() || store.data.tmdb), ratingsKeySave(k) { k = String(k || '').trim(); if (kids.isKid(current)) return; if (!k) { delete store.data.tmdb; } else { if (!/^[\w.-]{20,400}$/.test(k)) throw new Error('That does not look like a key from The Movie Database.'); store.data.tmdb = seal(k); } store.save(); return !!store.data.tmdb; } });
-return { kids, preloadStop: () => ahead.stop(), takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
+return { kids, preloadStop: () => ahead.stop(), takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, publicProfile, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
 };

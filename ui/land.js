@@ -1,5 +1,6 @@
 // Draws a landscape the way old park posters were printed: flat layers of a few inks, crisp edges, light and shadow as shapes.
 // Every scene is original. The same layers are printed again as the light, season and weather change.
+import { parkScenes } from './park-scenes.js';
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), css = (c, a = 1) => `rgba(${c.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(',')},${a})`, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = t => t * t * (3 - 2 * t);
 const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const noise = seed => { const r = rng(seed * 7919 + 13), v = Array.from({ length: 512 }, r); return x => { x = ((x % 512) + 512) % 512; const i = Math.floor(x), f = ease(x - i); return v[i] * (1 - f) + v[(i + 1) % 512] * f; }; };
@@ -127,9 +128,13 @@ export function land(g, W, H, env, back) { // drawn over a copy of the sky, whic
   if (env.fog) for (let i = 0; i < 6; i++) { const y = H * (.5 + i * .055), d = q.createLinearGradient(0, y - H * .05, 0, y + H * .05); d.addColorStop(0, css(L.rim, 0)); d.addColorStop(.5, css(mix(L.rim, L.lower, .4), env.fog * .42)); d.addColorStop(1, css(L.rim, 0)); q.fillStyle = d; q.fillRect(0, y - H * .05, W, H * .1); }
   g.drawImage(c, 0, 0); return L;
 }
+// Lettering straight on the sky: dark or cream, whichever stands out more there
+const lum = c => { const [r, g, b] = c.map(v => { v = clamp(v, 0, 255) / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const ink = (s, to) => { const l = lum(s), cream = 1.0 / (l + .05) * .93, dark = (l + .05) / .062; return cream > dark * .8 ? { ink: '#fdf6e3', halo: to(mix(s, [8, 24, 48], .72)) } : { ink: '#12263c', halo: to(mix(s, [255, 255, 255], .7)) }; };
 // The page takes its colors from the scene: bright paper by day, deep ink by night
 export function page(L) {
   const day = L.day > .62, bg = day ? mix(mix(L.rim, [250, 247, 236], .72), L.lower, .08) : mix(mix(L.top, [12, 16, 34], .45), [10, 14, 30], .25), to = c => '#' + c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
-  return { day, bg: to(bg), raise: to(day ? mix(bg, [255, 255, 255], .6) : mix(bg, [120, 140, 190], .16)), line: to(day ? mix(bg, [40, 60, 80], .22) : mix(bg, [150, 170, 210], .3)), text: day ? '#1d2b36' : '#f5f1e4', dim: day ? '#374852' : '#c4ccde', bar: to(day ? mix(bg, L.lower, .4) : mix(bg, [0, 0, 0], .25)), tint: day ? '#17303f' : '#ffffff', sky: to(L.upper) };
+  return { day, bg: to(bg), raise: to(day ? mix(bg, [255, 255, 255], .6) : mix(bg, [120, 140, 190], .16)), line: to(day ? mix(bg, [40, 60, 80], .22) : mix(bg, [150, 170, 210], .3)), text: day ? '#1d2b36' : '#f5f1e4', dim: day ? '#374852' : '#c4ccde', bar: to(day ? mix(bg, L.lower, .4) : mix(bg, [0, 0, 0], .25)), tint: day ? '#17303f' : '#ffffff', sky: to(L.upper), ...ink(mix(L.top, L.upper, .6), to) };
 }
-export const PLACE_IDS = Object.keys(PLACES);
+export const PLACE_IDS = Object.keys(PLACES); // the landscapes, before the parks join them
+Object.assign(PLACES, parkScenes({ hex, css, mix, clamp, rng, noise, fbm, ridge, topAt, fill, conifer, round, pear, saguaro, blades, water, leaf, GRASS, palm }));

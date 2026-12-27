@@ -40,3 +40,13 @@ test('the router is asked to open one port, and to close it again', async () => 
   const d = new Door(); assert.deepEqual(await d.open(47820, '127.0.0.1', how), { address: '203.0.113.9' }); await d.close(); assert.deepEqual(calls, ['AddPortMapping', 'AddPortMapping', 'GetExternalIPAddress', 'DeletePortMapping']);
   h.ext = '100.70.1.2'; await assert.rejects(new Door().open(47820, '127.0.0.1', how), /provider-blocks/); assert.equal(calls.at(-1), 'DeletePortMapping'); u.close(); h.close();
 });
+
+require('node:test')('a TV in the party: pausing on it pauses everyone, and it is left alone when only a little behind', () => {
+  const a = require('node:assert/strict'), { Follow, Lead } = require('../src/core/party-sync'), f = new Follow(), l = new Lead(); let now = 1e6; const s = l.load('k', 0, now), at = (time, paused = false) => ({ key: 'k', time, paused, tv: true }); f.take(s, now);
+  for (let i = 0; i < 30; i++) { now += 300; a.deepEqual(f.step(at((now - 1e6) / 1000 - 1.8), s, now), {}); } // a steady 1.8 seconds behind
+  const t = (now - 1e6) / 1000; now += 300; f.step(at(t, true), s, now); now += 300; const r = f.step(at(t, true), s, now); a.equal(r.say.act, 'pause'); l.act(r.say, now); a.equal(l.s.paused, true); f.answered(r.say.n);
+  // someone else presses play: the TV is told, once
+  l.act({ act: 'play', time: t }, now += 3000); a.equal(f.take(l.s, now).play, true); for (let i = 0; i < 6; i++) a.deepEqual(f.step(at(t, true), l.s, now += 300), {}); a.deepEqual(f.step(at(t + 1.8), l.s, now += 300), {});
+  // far behind: moved, but not again and again
+  now += 20e3; f.step(at(t + 3), l.s, now); now += 6000; const m = [0, 1, 2, 3].map(i => f.step(at(t + 9 + i * .3), l.s, now += 300)).filter(x => x.do); a.ok(m.length <= 1);
+});

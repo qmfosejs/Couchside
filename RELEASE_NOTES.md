@@ -1,7 +1,10 @@
-Couchside 1.23
+Couchside 1.24
 
-- Bookshop theme repainted: a painted shopfront, a sleepy cat, vases of flowers that fill up as you watch, visiting bees, and handwritten lettering
-- New Live weather theme: a park poster of your part of the world that follows the real sun, season and weather. Set your town in Settings
-- The featured spot now has five titles that change every day. "Not interested" teaches your recommendations, and picks from friends say who sent them
-- Search no longer hides titles. Spaces, accents and punctuation don't matter
-- Streaming service buttons show each logo, with the name centered
+- National park theme (was Live weather): the best known park near you, in the US and many other countries. Look up your ZIP code or pick any park. No gray box, no blur
+- Bookshop: sunrise, day, sunset, night, and your real weather
+- Friends: swap codes, then send messages, shows, add-ons and party invites. Your account keys are never sent
+- Streaming services list everything they have, with a country picker. Marvel in story order on Disney+
+- Discord status, linked to your own Discord for each profile
+- Drag a row to the edge and the list scrolls
+- Pausing on the TV pauses your watch party
+- New logo, and a picture button in Settings

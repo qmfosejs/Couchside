@@ -6,6 +6,7 @@ const DAY = 864e5, today = () => { const d = new Date(); return `${d.getFullYear
 const LISTS = [['movie', 'Animation', 0], ['movie', 'Animation', 50], ['movie', 'Family', 0], ['movie', 'Family', 50], ['movie', 'Family', 100], ['series', 'Animation', 0], ['series', 'Animation', 50], ['series', 'Family', 0], ['series', 'Family', 50], ['series', 'Documentary', 0], ['movie', 'Documentary', 0]];
 
 // s: { store, emit, current(), entry(item), view(entry), refOf(entry), index(), meta(entry), search(q), youtube(profileId), seal, unseal, key() }
+const plain = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 module.exports = function createKidApi(s) {
   const { store, emit } = s, data = store.data; data.rated ||= {}; data.kidSafe ||= {}; const tries = new locks.Tries(data, () => store.save());
   const R = new Ratings({ all: data.rated, save: () => store.soon(), meta: i => s.meta(s.entry(i)), key: () => s.key() }), served = new Map(), pools = new Map(); let session = 0;
@@ -52,7 +53,7 @@ module.exports = function createKidApi(s) {
     add('More to watch', good, 1, 'more'); return { rows, checking: rating ? rating.left : 0 };
   }
   async function find(q, k = now()) {
-    q = String(q || '').trim().slice(0, 80); if (!q) return []; let l = (await s.search(q)).filter(e => e.type !== 'tv').slice(0, 24); if (!k.more && k.services.length) { const own = new Set((await pool(k)).filter(x => x.on.size).map(x => x.e)); l = l.filter(e => own.has(e)); }
+    q = String(q || '').trim().slice(0, 80); if (!q) return []; let l = (await s.search(q)).filter(e => e.type !== 'tv').slice(0, 24); if (!k.more && k.services.length) { const own = new Set((await pool(k)).filter(x => x.on.size).map(x => x.e)); for (const g of await Promise.allSettled(k.services.map(id => services.search(id, q, s.index())))) if (g.status === 'fulfilled') g.value.forEach(e => own.add(e)); l = [...new Set([...l, ...own].filter(e => own.has(e) && plain(e.name).includes(plain(q)) || l.includes(e) && own.has(e)))].slice(0, 24); }
     await settle(R.many(l.map(s.view)), 9000); return l.filter(e => allowed(e, k)).map(e => ({ ...s.view(e), rated: R.of(s.view(e)).r }));
   }
 
@@ -112,7 +113,7 @@ module.exports = function createKidApi(s) {
   // ---- the gate ----
   const ASK = 'Ask a grown-up to do this from their own profile.';
   const FREE = new Set(['profiles', 'selectProfile', 'leaveProfile', 'parentState', 'parentCheck', 'parentForgot', 'kidHome', 'kidTopics', 'kidSearch', 'kidVideos', 'kidTime', 'kidMore', 'kidTimer', 'saveProgress', 'forgetProgress', 'continueCheck', 'watchStats', 'ratings', 'rate', 'look', 'keepAwake', 'stopTimer', 'stageParams', 'stageClosed', 'attempt', 'attemptState', 'placeGet', 'weatherNow', 'streamHealth', 'streamDead', 'warmOther', 'preloadHold', 'preloadStop', 'subtitles', 'subtitleText', 'chooseLanguage', 'episodeProgress', 'episodeSkips', 'fullscreen', 'popOut', 'popOutIfAway', 'browseWhilePlaying', 'closeYouTube', 'youtubeFocus', 'youtubeImmersive', 'titleRating', 'version', 'quit', 'castDevices', 'castAddress', 'castConnect', 'castLoad', 'castCommand', 'castStop', 'castShow', 'judge', 'setupDone']);
-  const EMPTY = { customRows: [], alerts: [], reminders: [], recommend: [], services: [], updateCheck: null, youtubeVotes: null, follow: false, notices: { out: [], soon: [], gone: [], history: true }, comesOut: { over: true }, partyState: null, youtubeState: { signedIn: false, follows: [], later: [] }, firefoxState: { installed: true, signed: false, connected: false, history: true, start: false }, calendar: { events: [], waiting: [], missing: [], today: '', from: '', to: '' }, youtubeSide: null, youtubeSideOnce: null };
+  const EMPTY = { customRows: [], alerts: [], reminders: [], recommend: [], services: [], updateCheck: null, youtubeVotes: null, follow: false, notices: { out: [], soon: [], gone: [], history: true }, comesOut: { over: true }, partyState: null, postState: null, youtubeState: { signedIn: false, follows: [], later: [] }, firefoxState: { installed: true, signed: false, connected: false, history: true, start: false }, calendar: { events: [], waiting: [], missing: [], today: '', from: '', to: '' }, youtubeSide: null, youtubeSideOnce: null };
   const TITLE = { play: a => a[0], preloadNext: a => a[0]?.item, details: a => a[0], openStage: a => a[0]?.item };
   async function guard(method, args, run) {
     const p = store.profile(s.current()), k = p?.kid; if (!k) return run();

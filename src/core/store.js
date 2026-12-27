@@ -44,6 +44,7 @@ class Store {
     if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
     if (['classic', 'live', 'bookshop', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
     if (['theme', 'original', 'travel'].includes(patch.posters)) p.posters = patch.posters;
+    if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather;
     if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length) delete p.rows[patch.rows.page]; }
     if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
     if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }
@@ -117,7 +118,7 @@ class Store {
   saveCustomRow(id, { id: rowId, name, words, kind = 'youtube', page = 'youtube' }) {
     const p = this.profile(id), rows = p.customRows ||= []; words = String(words || '').replace(/\s+/g, ' ').trim().slice(0, 200); name = String(name || '').trim().slice(0, 40);
     if (!['youtube', 'titles', 'service'].includes(kind) || !['home', 'series', 'movie', 'youtube'].includes(page) || page === 'youtube' && kind !== 'youtube') throw new Error('That row cannot go there.');
-    if (kind === 'service') { const s = require('./services').SERVICES.find(x => x.id === words); if (!s) throw new Error('Choose a streaming service.'); name ||= `Trending on ${s.name}`; }
+    if (kind === 'service') { const S = require('./services'), [sid, c] = words.split('@'), s = S.SERVICES.find(x => x.id === sid); if (!s) throw new Error('Choose a streaming service.'); words = c && c !== 'US' && S.COUNTRIES.includes(c) ? `${sid}@${c}` : sid; name ||= words === sid ? `Trending on ${s.name}` : `${s.name}, ${new Intl.DisplayNames(['en'], { type: 'region' }).of(c)}`; }
     if (!/[\p{L}\p{N}]/u.test(words)) throw new Error('Type at least one keyword.');
     name ||= words[0].toUpperCase() + words.slice(1, 60);
     let row = rows.find(r => r.id === rowId); if (row) Object.assign(row, { name, words, kind, page });

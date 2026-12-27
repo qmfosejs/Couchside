@@ -13,6 +13,7 @@ function sceneFor({ lat, lon, country, region }) {
 async function find(name) {
   name = String(name || '').trim().slice(0, 80); if (name.length < 2) return []; const [town, ...rest] = name.split(',').map(x => x.trim()), r = await getJson('https://geocoding-api.open-meteo.com/v1/search?' + new URLSearchParams({ name: town, count: 20, language: 'en', format: 'json' }), { ttl: 36e5, timeout: 12000 });
   const want = rest.join(' ').toLowerCase(), full = Object.fromEntries(Object.entries(STATES).map(([k, v]) => [v.toLowerCase(), k.toLowerCase()])), l = (r.results || []).map(x => ({ name: x.name, region: x.admin1 || '', land: x.country || '', country: x.country_code || '', lat: x.latitude, lon: x.longitude, zone: x.timezone || null }));
+  if (/\d/.test(town)) l.sort((a, b) => /^\d{5}$/.test(town) ? (b.country === 'US') - (a.country === 'US') : 0); // five digits are most likely a ZIP code
   return (want ? l.filter(x => [x.region, x.land, x.country].some(y => y.toLowerCase().startsWith(full[want] || want))) : l).slice(0, 6);
 }
 // WMO weather codes, as inks and motion

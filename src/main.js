@@ -5,7 +5,7 @@ globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts 
 const createShared = require('./core/shared');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
-const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app');
+const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord');
 
 if (process.env.COUCHSIDE_DATA) app.setPath('userData', process.env.COUCHSIDE_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -98,7 +98,7 @@ async function watchUpdates() {
 // ---- stop timer ----
 let stopAt = 0, stopTick = null;
 // ---- watching with friends ----
-let parties = null, openedWith = null; const linkIn = args => args.find(a => /^couchside:\/\//i.test(a)) || null;
+let parties, post = null, discord = null, openedWith = null; const linkIn = args => args.find(a => /^couchside:\/\//i.test(a)) || null;
 async function nowForParty() {
   if (yt.view) { const v = await inPage(yt.view, `(()=>{const v=${VIDEO};return v?{time:v.currentTime,duration:isFinite(v.duration)?v.duration:0,paused:v.paused,ended:v.ended,loading:!v.paused&&!v.ended&&(v.seeking||v.readyState<3)||v.readyState<1}:{loading:true,time:0}})()`); return yt.video && !yt.video.trailer ? { ...(v || { loading: true, time: 0 }), content: { kind: 'youtube', video: yt.video }, art: yt.video.thumb } : null; }
   if (!stage || !stageParams?.item) return null; const n = await inPage(stage, 'window.couchsideNow?window.couchsideNow():null'); if (!n) return null; return { ...n, loading: n.loading || n.busy, content: n.live ? null : { kind: 'title', item: stageParams.item, video: n.video || null } };
@@ -159,7 +159,18 @@ const buildApi = () => ({
   keepAwake(on) { if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; } },
   setStopTimer(m) { m = Number(m); if (!(m >= 0 && m <= 720)) throw new Error('Pick a time up to 12 hours.'); setStop(m); return stopAt; },
   stopTimer: () => stopAt,
-  ...parties.api,
+  ...parties.api, ...post.api,
+  // An invite to the party that is on now, straight to one friend
+  async postParty(key) { if (!parties.state()) await parties.api.partyHost(null); for (let i = 0; i < 24 && parties.state()?.reach === 'checking'; i++) await new Promise(r => setTimeout(r, 250)); if (parties.state()?.role !== 'host') throw new Error('Only the host can send invites.'); return post.api.postSend(key, { link: parties.party.link(0) }); },
+  discordReady: () => !!discord?.has(),
+  // Ties this profile to the Discord account signed in on this PC. One account belongs to one profile
+  async discordLink() {
+    const p = store.profile(shared.current); if (!p || p.kid) throw new Error('Choose a profile first.'); const u = await discord.whoIs(), taken = store.data.profiles.find(x => x.id !== p.id && x.discordUser?.id === u.id);
+    if (taken) throw new Error(`Discord on this PC is signed in as ${u.name}, and that account belongs to ${taken.name}’s profile. Sign in to your own Discord first, then try again.`); p.discordUser = u; if (!p.discord) p.discord = 'title'; store.save(); return shared.publicProfile(p);
+  },
+  discordUnlink() { const p = store.profile(shared.current); if (!p) return null; delete p.discordUser; p.discord = null; store.save(); return shared.publicProfile(p); },
+  postAddon: async (key, url, text) => post.api.postSend(key, { addon: await shared.api.addonShare(url), text }),
+  postCopy: () => { const c = post.api.postCode(); clipboard.writeText(c); return c; },
   partyMenu() {
     const s = parties.state(), safe = f => () => Promise.resolve().then(f).catch(e => { emit('party-say', e.message); yt.view?.webContents.send('say', e.message); }), tell = t => { emit('party-say', t); yt.view?.webContents.send('say', t); }, items = [];
     if (!s) items.push({ label: 'Start a watch party and copy the invite', click: safe(async () => { await parties.api.partyHost(null); for (let i = 0; i < 24 && parties.state()?.reach === 'checking'; i++) await new Promise(r => setTimeout(r, 250)); parties.api.partyCopy(); tell(parties.state()?.problem || 'Party started. The invite is copied, so paste it to your friends.'); }) });
@@ -285,7 +296,7 @@ ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (wha
 
 app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const l = linkIn(args); if (l) parties ? parties.opened(l) : openedWith = l; });
 app.on('window-all-closed', () => app.quit());
-let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
+let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } post?.stop(); discord?.stop(); store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
 
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
@@ -297,10 +308,12 @@ app.whenReady().then(async () => {
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
     },
     async prepare(s, o) { streamHeaders = null; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
-    onProfile(id) { parties?.profileChanged(id); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, forgetProfile: id => partition(id).clearStorageData(), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
+    onProfile(id) { parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, forgetProfile: id => partition(id).clearStorageData(), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
   const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(test && { local: () => '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
+  post = createPost({ store, emit, profile: () => store.profile(shared.current), seal: k => shared.seal(k), unseal: k => shared.unseal(k) });
+  discord = createDiscord({ profile: () => store.profile(shared.current), now: nowForParty });
   openedWith ||= linkIn(process.argv); if (app.isPackaged && process.platform === 'win32' && !process.env.COUCHSIDE_DATA) app.setAsDefaultProtocolClient('couchside');
   api = buildApi(); origin = await serve();
   const own = session.defaultSession;

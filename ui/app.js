@@ -5,10 +5,10 @@ import * as party from './party.js';
 import { firefoxGuide } from './firefox-guide.js';
 import { board, arrange } from './rows.js';
 import { spill } from './spill.js';
-import { order } from './search-order.js';
+import { order, plain } from './search-order.js';
 import { away as liveAway, words as liveWords, onLive, tryLive, placeChanged } from './live.js';
-import { liveSettings } from './live-settings.js';
-import { applyTheme, THEMES, posterChoices, posterArt, stillArt, shopFront } from './themes.js';
+import { liveSettings, shopSettings } from './live-settings.js';
+import { applyTheme, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
 import { walkthrough } from './welcome.js';
 import { couchTime } from './couch.js';
@@ -107,7 +107,7 @@ async function whoPage(manage = false) {
   const r = await call('profiles'); colors = r.colors; if (!r.profiles.length && !bySelf) return welcome();
   const face = p => h('button', { class: 'face', style: { '--c': p.color }, onclick: () => !manage ? enter(p) : p.kid ? kidEdit(p.id) : profileForm(p) }, h('span', { class: 'disc' }, faceOf(p)), p.lock && h('span', { class: 'lock', title: 'Needs a code' }, icon('lock')), p.name);
   app.replaceChildren(h('div', { class: 'who' },
-    h('h1', {}, !r.profiles.length ? 'Who is this for?' : manage ? 'Choose a profile to edit' : "Who's watching?"),
+    h('img', { src: 'logo-big.svg', alt: 'Couchside', class: 'logo-big' }), h('h1', {}, !r.profiles.length ? 'Who is this for?' : manage ? 'Choose a profile to edit' : "Who's watching?"),
     h('div', { class: 'faces' }, r.profiles.map(face), r.profiles.length < 6 && h('button', { class: 'face', onclick: () => profileForm() }, h('span', { class: 'disc add' }, icon('plus')), 'Add a profile')),
     r.profiles.length > 0 && h('button', { class: 'btn quiet', onclick: guard(async () => { if (!manage && r.profiles.some(p => p.kid) && !await withParent(modal, async () => { const s = await call('parentState'); if (s.set && !s.ok) throw new Error('PARENT'); return true; })) return; if (manage) call('parentDone'); whoPage(!manage); }) }, manage ? 'Done' : 'Edit profiles')));
   focusFirst();
@@ -119,13 +119,13 @@ function modal(...kids) {
   const close = () => { off(); box.remove(); if (before?.isConnected) before.focus(); };
   document.body.append(box); focusFirst(box); return close;
 }
-function profileForm(p) {
+function profileForm(p, after = whoPage) {
   let color = p?.color || null;
   const name = h('input', { class: 'field', value: p?.name || '', placeholder: 'Name', maxlength: '24', 'aria-label': 'Name', 'data-first': '' });
   const err = h('p', { class: 'err' }), photo = pictureField(p, () => name.value, t => { err.textContent = t; });
   name.oninput = () => photo.letter();
   const sw = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' }, colors.map(c => h('button', { type: 'button', style: { '--c': c }, 'aria-label': `Color ${colors.indexOf(c) + 1}`, 'aria-pressed': String(c === color), onclick: e => { color = c; photo.el.style.setProperty('--c', c); for (const b of sw.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } })));
-  const form = h('form', { onsubmit: async e => { e.preventDefault(); try { p ? await withParent(modal, () => call('updateProfile', p.id, { name: name.value, color, ...photo.value() })) : await withParent(modal, () => call('createProfile', { name: name.value, color, fresh: !bySelf, ...photo.value() })); close(); whoPage(); } catch (x) { err.textContent = x.message; } } },
+  const form = h('form', { onsubmit: async e => { e.preventDefault(); try { p ? await withParent(modal, () => call('updateProfile', p.id, { name: name.value, color, ...photo.value() })) : await withParent(modal, () => call('createProfile', { name: name.value, color, fresh: !bySelf, ...photo.value() })); close(); after(); } catch (x) { err.textContent = x.message; } } },
     photo.el, name, sw, err, h('div', { class: 'actions' }, h('button', { class: 'btn main' }, p ? 'Save' : 'Add profile'), h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Cancel'),
       p && h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); confirmBox(`Delete ${p.name}?`, 'This removes their list, watch progress and YouTube sign-in from this PC.', 'Delete profile', async () => { await withParent(modal, () => call('deleteProfile', p.id)); whoPage(); }); } }, 'Delete')));
   const close = modal(h('h2', {}, p ? `Edit ${p.name}` : 'Add a profile'), form);
@@ -168,7 +168,7 @@ async function kidStart() {
 function shell() {
   kid = null;
   main = h('main', { onscroll: () => { top.classList.toggle('solid', main.scrollTop > 40); document.documentElement.style.setProperty('--deep', String(Math.min(.9, Math.max(0, main.scrollTop - 120) / 480).toFixed(2))); } });
-  const top = h('div', { class: 'top' }, h('span', { class: 'mark' }, 'Couchside'),
+  const top = h('div', { class: 'top' }, h('span', { class: 'mark' }, h('img', { src: 'logo.svg', alt: '', class: 'logo-mark' }), 'Couchside'),
     h('nav', { 'aria-label': 'Main' }, tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label))),
     phone && remoteBtn, h('button', { class: 'icon', 'data-tab': 'search', 'aria-label': 'Search', onclick: () => go('search') }, icon('search')), stopTimer.button, tvBtn, updateBtn,
     h('button', { class: 'icon', 'data-tab': 'calendar', 'aria-label': 'Calendar', title: 'Calendar', onclick: () => go('calendar') }, icon('calendar')), !phone && party.friendsBtn, notes.bell,
@@ -262,7 +262,7 @@ function continueCard(r, refresh) {
   const remove = guard(async () => { await call('forgetProgress', r.key); refresh(); });
   const pct = r.duration ? r.time / r.duration * 100 : 0;
   if (r.kind === 'youtube') return videoCard({ ...r.video, resume: r.time, watched: 0 }, { progress: pct, onRemove: remove });
-  const pic = stillArt(r.video?.thumb || r.item.background || r.item.poster, r.item); if (pct) pic.append(bar(pct));
+  const pic = art(r.video?.thumb || r.item.background || r.item.poster, r.item.name); // always the real picture, whatever the poster style if (pct) pic.append(bar(pct));
   const line = r.video ? `Season ${r.video.season}, episode ${r.video.episode}` : r.duration ? `${clock(r.duration - r.time)} left` : '';
   return h('div', { class: 'clipcard' }, h('button', { onclick: guard(async () => { const full = r.video ? await call('details', r.item) : r.item; play(full, r.video, full.videos || [], r.time); }) }, pic,
     h('div', { class: 'under' }, h('b', {}, r.item.name), h('span', {}, r.next || (r.video && r.time <= 20) ? `Up next: ${line.toLowerCase()}` : line), titleStars(r.item))),
@@ -313,13 +313,13 @@ function customRow(r, where, took) {
   return one;
 }
 function customRowForm(r, where) {
-  const kinds = [where !== 'youtube' && ['titles', 'Shows and movies'], where !== 'youtube' && ['service', 'A streaming service'], ['home', 'youtube'].includes(where) && ['youtube', 'YouTube']].filter(Boolean); let kind = r?.kind || kinds[0][0], pick = r?.kind === 'service' ? r.words : null;
-  const words = h('input', { class: 'field', value: r && r.kind !== 'service' ? r.words : '', maxlength: '200', 'aria-label': 'Keywords', 'data-first': '' }), about = h('p', { class: 'note' }), list = h('div', { class: 'choices', role: 'group', 'aria-label': 'Streaming service' });
+  const kinds = [where !== 'youtube' && ['titles', 'Shows and movies'], where !== 'youtube' && ['service', 'A streaming service'], ['home', 'youtube'].includes(where) && ['youtube', 'YouTube']].filter(Boolean); let kind = r?.kind || kinds[0][0], [pick, land] = r?.kind === 'service' ? [r.words.split('@')[0], r.words.split('@')[1] || 'US'] : [null, 'US'];
+  const words = h('input', { class: 'field', value: r && r.kind !== 'service' ? r.words : '', maxlength: '200', 'aria-label': 'Keywords', 'data-first': '' }), about = h('p', { class: 'note' }), list = h('div', { class: 'choices', role: 'group', 'aria-label': 'Streaming service' }), where2 = h('div', { class: 'line land-line' }, h('span', { class: 'note' }, 'Country'), countryPick(() => land, c => { land = c; }));
   const name = h('input', { class: 'field', value: r?.name || '', placeholder: 'Row name (optional)', maxlength: '40', 'aria-label': 'Row name' }), err = h('p', { class: 'err' }), done = () => { if (page === where) go(where); };
   const tabs = kinds.length > 1 && h('div', { class: 'choices', role: 'group', 'aria-label': 'Kind of row' }, kinds.map(([k, l]) => h('button', { type: 'button', 'data-k': k, onclick: () => { kind = k; draw(); } }, l)));
-  const draw = () => { for (const b of tabs?.children || []) b.setAttribute('aria-pressed', String(b.dataset.k === kind)); for (const b of list.children) b.setAttribute('aria-pressed', String(b.dataset.s === pick)); words.hidden = kind === 'service'; list.hidden = kind !== 'service'; words.placeholder = kind === 'youtube' ? 'Keywords, such as motorcycle camping, van builds' : 'An idea, such as funny 90s movies or space horror'; about.textContent = kind === 'youtube' ? 'Put commas between topics to mix several in one row. Your likes and dislikes shape it too.' : kind === 'service' ? 'Shows what is trending on the service you choose.' : 'Describe it by genre, mood, decade or story.'; };
+  const draw = () => { for (const b of tabs?.children || []) b.setAttribute('aria-pressed', String(b.dataset.k === kind)); for (const b of list.children) b.setAttribute('aria-pressed', String(b.dataset.s === pick)); words.hidden = kind === 'service'; list.hidden = where2.hidden = kind !== 'service'; words.placeholder = kind === 'youtube' ? 'Keywords, such as motorcycle camping, van builds' : 'An idea, such as funny 90s movies or space horror'; about.textContent = kind === 'youtube' ? 'Put commas between topics to mix several in one row. Your likes and dislikes shape it too.' : kind === 'service' ? 'Shows what is trending on the service you choose.' : 'Describe it by genre, mood, decade or story.'; };
   allServices().then(l => { list.append(...l.map(s => h('button', { type: 'button', 'data-s': s.id, onclick: () => { pick = s.id; draw(); } }, s.name))); draw(); });
-  const form = h('form', { onsubmit: async e => { e.preventDefault(); try { await call('saveCustomRow', { id: r?.id, words: kind === 'service' ? pick : words.value, name: name.value, kind, page: where }); close(); done(); } catch (x) { err.textContent = x.message; } } }, tabs, about, words, list, name, err,
+  const form = h('form', { onsubmit: async e => { e.preventDefault(); try { await call('saveCustomRow', { id: r?.id, words: kind === 'service' ? pick && `${pick}@${land}` : words.value, name: name.value, kind, page: where }); close(); done(); } catch (x) { err.textContent = x.message; } } }, tabs, about, words, list, where2, name, err,
     h('div', { class: 'actions' }, h('button', { class: 'btn main' }, r ? 'Save' : 'Add row'), h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Cancel'), r && h('button', { class: 'btn quiet', type: 'button', onclick: guard(async () => { await call('removeCustomRow', r.id); close(); done(); }) }, 'Delete row'))); draw();
   const close = modal(h('h2', {}, r ? 'Edit row' : 'Add your own row'), form);
 }
@@ -384,9 +384,9 @@ function rowControls(b, id) {
 async function browsePage(type) {
   const id = type || 'home', token = ++browseToken, b = board(id, me), heroSlot = h('div', { class: 'hero-slot', style: { 'min-height': '74vh' } }), recommended = new Set(), loading = row('Loading', ghosts()), slots = [];
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
-  main.append(editRows(b, id), b.el, loading); const news = h('div', { id: 'news' }), picks = h('div', { class: 'recs' });
-  if (!type && me.theme === 'live') { const chip = h('button', { class: 'live-chip', title: 'Live weather settings', onclick: () => { go('settings'); setTimeout(() => document.querySelector('#live-settings')?.scrollIntoView({ block: 'start' }), 400); } }), draw = () => { if (chip.isConnected || !chip.dataset.on) { chip.dataset.on = '1'; const w = liveWords(); chip.replaceChildren(...w ? [h('b', {}, w.temp), h('span', {}, w.text), h('small', {}, w.town)] : [h('span', {}, 'Set your town')]); } else off(); }, off = onLive(draw); draw(); main.append(chip); }
-  if (!type) { slot('couch', 'Couch time', 0, () => couchTime(shopFront, span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); }
+  const front = !type && homeFront(); if (front) main.append(front); main.append(editRows(b, id), b.el, loading); const news = h('div', { id: 'news' }), picks = h('div', { class: 'recs' });
+  if (!type && me.theme === 'live') { const chip = h('button', { class: 'live-chip', title: 'Town and park settings', onclick: () => { go('settings'); setTimeout(() => document.querySelector('#live-settings')?.scrollIntoView({ block: 'start' }), 400); } }), draw = () => { if (chip.isConnected || !chip.dataset.on) { chip.dataset.on = '1'; const w = liveWords(); chip.replaceChildren(...w ? [h('b', {}, w.temp), h('span', {}, w.text), h('small', {}, w.town)] : [h('span', {}, 'Set your town')]); } else off(); }, off = onLive(draw); draw(); main.append(chip); }
+  if (!type) { slot('couch', 'Couch time', 0, () => couchTime(span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); }
   b.add('hero', 'Featured title', 2, () => heroSlot); if (!type) b.add('news', 'New seasons and sequels', 3, () => news);
   slot('continue', 'Continue watching', 4, () => continueRow(type || 'titles')); if (!type) { slot('continue-yt', 'Continue watching on YouTube', 5, () => continueRow('youtube')); b.add('uploads', 'New from channels you follow', 6, () => uploadsRow()); b.add('picks', 'Recommended', 7, () => picks); }
   main.cont = slots; const cats = () => [...b.el.querySelectorAll('[data-row^="cat:"],[data-row^="mine:"]')];
@@ -486,20 +486,42 @@ function servicePicker(then) {
 // A poster that fills in when the title comes out, a few at a time and only once it is on screen
 let asking = 0; const line = [], ask = () => { while (asking < 3 && line.length) { const [el, i, put] = line.shift(); if (!el.isConnected) continue; asking++; call('comesOut', i).then(n => { if (n && !n.over) put(n); }, () => { }).finally(() => { asking--; ask(); }); } };
 const soonCard = i => { const c = posterCard(i), t = h('span', { class: 'news soon' }); c.querySelector('.under b').after(t); new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { o.disconnect(); line.push([c, i, n => { t.textContent = whenLine(n); }]); ask(); } }).observe(c); return c; };
-async function servicePage() {
-  const s = service, token = ++browseToken, rows = h('div', {}, row('Loading', ghosts())), chips = h('div', { class: 'seasons groups', role: 'group', 'aria-label': 'Browse' }), bar = searchBar(`Search ${s.name}`, q => show('', q));
-  main.append(h('div', { class: 'page service-page', style: { '--s': s.color } }, h('h1', {}, s.name), bar, chips, rows, h('p', { class: 'note fine' }, `What is on each service comes from Streaming Catalogs, a free Stremio add-on that uses JustWatch.${s.from ? ` For ${s.name} it follows the ${s.from} lineup, so a few titles may differ in the US.` : ''}`)));
-  let r; try { r = await call('serviceTitles', s.id); } catch (e) { r = { rows: [], error: e.message }; } if (token !== browseToken) return;
-  if (!r.rows.length) { chips.remove(); bar.remove(); return rows.replaceChildren(h('div', { class: 'empty', style: { padding: '30px 0' } }, h('p', { class: 'note' }, r.error || `Nothing is listed for ${s.name} right now.`), h('button', { class: 'btn main', onclick: () => openService(s) }, 'Try again'))); }
-  const grid = (label, items, card = posterCard) => h('section', { class: 'row' }, h('header', {}, h('h2', {}, label)), h('div', { class: 'grid' }, items.map(card)));
-  function show(label, q) {
-    if (!r) return; for (const b of chips.children) b.setAttribute('aria-pressed', String(!q && b.dataset.g === label));
-    if (q) { const seen = new Set(), hit = r.rows.flatMap(x => x.items).filter(i => i.name.toLowerCase().includes(q.toLowerCase()) && !seen.has(i.ref) && seen.add(i.ref)); return rows.replaceChildren(hit.length ? grid(`On ${s.name}`, hit) : h('p', { class: 'note', style: { padding: '20px 0' } }, `Nothing in the ${s.name} lists matches “${q}”.`)); }
-    const one = r.rows.find(x => x.label === label); if (one) return rows.replaceChildren(grid(one.label, one.items, label === 'Coming soon' ? soonCard : posterCard));
-    const used = new Set(); // together, every title appears once
-    rows.replaceChildren(...r.rows.map(x => { const items = x.items.filter(i => !used.has(i.ref)).slice(0, 20); items.forEach(i => used.add(i.ref)); return items.length >= 3 || x.label === 'Coming soon' && items.length ? row(x.label, items.map(x.label === 'Coming soon' ? soonCard : posterCard)) : null; }).filter(Boolean));
+const landName = c => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c); } catch { return c; } };
+function countryPick(get, set) { // the United States first, then everywhere else by name
+  const sel = h('select', { class: 'field land', 'aria-label': 'Country', onchange: () => set(sel.value) }); call('serviceCountries').then(l => { sel.append(...l.map(c => [c, landName(c)]).sort((a, b) => (b[0] === 'US') - (a[0] === 'US') || a[1].localeCompare(b[1])).map(([c, n]) => h('option', { value: c }, n))); sel.value = get(); }, () => { }); return sel;
+}
+const inLand = c => c === 'US' ? 'the United States' : ['GB', 'NL', 'AE', 'CZ', 'DO', 'PH', 'BS'].includes(c) ? `the ${landName(c)}` : landName(c);
+// A card in the order, with its number, when it is set and a tick for watched
+function marvelCard(x, redraw) {
+  const c = posterCard(x.item), tick = h('button', { class: `tool seen${x.done ? ' on' : ''}`, 'aria-pressed': String(x.done), title: x.done ? 'Watched. Press to undo' : 'Mark as watched', 'aria-label': `${x.item.name}: ${x.done ? 'watched' : 'not watched'}`, onclick: guard(async e => { e.stopPropagation(); redraw(await call('marvelSeen', x.item.imdb, !x.done)); }) }, icon('check')); c.querySelector('.under span').textContent = x.set === 'New' ? 'New' : `Set: ${x.set}`; c.querySelector('.art').append(h('span', { class: 'order-no' }, String(x.n)));
+  return h('div', { class: `ordered${x.done ? ' done' : ''}${x.next ? ' next' : ''}`, 'data-n': x.n }, c, tick, x.next && h('span', { class: 'news' }, 'Watch next'));
+}
+async function servicePage(country = 'US') {
+  const s = { ...service, id: country === 'US' ? service.id : `${service.id}@${country}` }, token = ++browseToken, rows = h('div', {}, row('Loading', ghosts())), chips = h('div', { class: 'seasons groups', role: 'group', 'aria-label': 'Browse' }), bar = searchBar(`Search everything on ${s.name}`, (q, fresh) => show('', q, fresh)), about = h('p', { class: 'note fine' });
+  main.append(h('div', { class: 'page service-page', style: { '--s': s.color } }, h('div', { class: 'line service-head' }, h('h1', {}, s.name), countryPick(() => country, c => { main.replaceChildren(); servicePage(c); }), h('button', { class: 'btn small', onclick: guard(async () => { await call('saveCustomRow', { kind: 'service', page: 'home', words: s.id, name: `${s.name}, ${landName(country)}` }); toast(`${s.name}, ${landName(country)} is now a row on Home`); }) }, icon('plus'), 'Add to Home')), bar, chips, rows, about));
+  let r, run = 0; try { r = await call('serviceTitles', s.id); } catch (e) { r = { rows: [], error: e.message }; } if (token !== browseToken) return;
+  about.textContent = r.whole ? `What is on ${s.name} in ${inLand(country)} comes from JustWatch.` : `The full list from JustWatch is not answering, so this is a shorter one from Streaming Catalogs, a free Stremio add-on.${s.from ? ` For ${s.name} it follows the ${s.from} lineup.` : ''}`;
+  if (!r.rows.length) { chips.remove(); bar.remove(); about.remove(); return rows.replaceChildren(h('div', { class: 'empty', style: { padding: '30px 0' } }, h('p', { class: 'note' }, r.error || `Nothing is listed for ${s.name} right now.`), h('button', { class: 'btn main', onclick: () => { main.replaceChildren(); servicePage(country); } }, 'Try again'))); }
+  const grid = (label, items, card = posterCard) => h('section', { class: 'row' }, h('header', {}, h('h2', {}, label)), h('div', { class: 'grid' }, items.map(card))), every = { 'All shows': 'series', 'All movies': 'movie' }, ORDER = 'Marvel in story order'; let marvel = service.id === 'dnp' ? await call('marvelOrder').catch(() => null) : null; if (token !== browseToken) return;
+  const marvelRow = () => { const slot = h('div'), draw = l => { marvel = l; const old = slot.querySelector('.strip')?.scrollLeft, w = row(ORDER, l.map(x => marvelCard(x, draw))); slot.replaceChildren(w); const strip = w.querySelector('.strip'); requestAnimationFrame(() => { const n = w.querySelector('.next'); strip.scrollLeft = old ?? Math.max(0, (n?.offsetLeft || 0) - 60); }); }; draw(marvel); return slot; }, marvelGrid = () => { const draw = l => { marvel = l; const top = main.scrollTop; rows.replaceChildren(grid(ORDER, l, x => marvelCard(x, draw)), h('p', { class: 'note fine' }, 'By when each story mostly takes place. Fans disagree about a few of them.')); main.scrollTop = top; }; draw(marvel); };
+  // Everything of one kind, a hundred at a time as the end comes near
+  function all(label, mine) {
+    const sec = grid(`${label} (${r.totals[every[label]].toLocaleString('en-US')})`, []), box = sec.lastChild, end = h('div', { class: 'more-end' }), seen = new Set(); let next = 0, busy = false, watch = null;
+    const load = async () => { if (busy || next === null || mine !== run) return; busy = true; end.replaceChildren(h('div', { class: 'spin small' })); try { const x = await call('serviceMore', s.id, every[label], next); if (mine !== run || token !== browseToken) return; next = x.next; box.append(...x.items.filter(i => !seen.has(i.ref) && seen.add(i.ref)).map(posterCard)); end.replaceChildren(); if (next === null) { watch.disconnect(); end.remove(); } else { watch.unobserve(end); watch.observe(end); } } catch { end.replaceChildren(h('button', { class: 'btn', onclick: () => load() }, 'Show more')); } finally { busy = false; } };
+    watch = new IntersectionObserver(es => es.some(e => e.isIntersecting) && load(), { root: main, rootMargin: '900px' }); sec.append(end); rows.replaceChildren(sec); load();
   }
-  chips.append(...['', ...r.rows.map(x => x.label)].map(l => h('button', { 'data-g': l, onclick: () => show(l) }, l || 'All'))); show('');
+  async function show(label, q, fresh = () => true) {
+    if (!r) return; const mine = ++run; for (const b of chips.children) b.setAttribute('aria-pressed', String(!q && b.dataset.g === label)); chips.style.display = q ? 'none' : '';
+    if (q) { // the lists already here first, then all of the service
+      const words = plain(q), seen = new Set(), here = r.rows.flatMap(x => x.items).filter(i => plain(i.name).includes(words) && !seen.has(i.ref) && seen.add(i.ref)), put = (l, note) => rows.replaceChildren(l.length ? grid(`On ${s.name}`, l) : h('p', { class: 'note', style: { padding: '20px 0' } }, note)); put(here, `Looking through ${s.name}`);
+      const found = r.whole ? await call('serviceSearch', s.id, q).catch(() => null) : null; if (mine !== run || token !== browseToken || !fresh()) return; const l = found ? found.concat(here.filter(i => !found.some(f => f.ref === i.ref))) : here; if (l.length) return put(l);
+      return rows.replaceChildren(h('div', { style: { padding: '20px 0' } }, h('p', { class: 'note' }, r.whole && found ? `${s.name} does not have “${q}” in ${inLand(country)}.` : `Nothing in the ${s.name} list matches “${q}”.`), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { go('search'); const f = document.querySelector('.searchbar input'); if (f) { f.value = q; f.dispatchEvent(new Event('input', { bubbles: true })); } } }, 'Search everywhere'))));
+    }
+    if (every[label]) return all(label, mine); if (label === ORDER) return marvelGrid(); const one = r.rows.find(x => x.label === label); if (one) return rows.replaceChildren(grid(one.label, one.items, label === 'Coming soon' ? soonCard : posterCard));
+    const used = new Set(); // together, every title appears once
+    rows.replaceChildren(...r.rows.map(x => { const items = x.items.filter(i => !used.has(i.ref)).slice(0, 20); items.forEach(i => used.add(i.ref)); return items.length >= 3 || x.label === 'Coming soon' && items.length ? row(x.label, items.map(x.label === 'Coming soon' ? soonCard : posterCard)) : null; }).filter(Boolean)); if (marvel) rows.insertBefore(marvelRow(), rows.children[1] || null);
+  }
+  chips.append(...['', ...marvel ? [ORDER] : [], ...Object.keys(every).filter(k => r.whole && r.totals?.[every[k]]), ...r.rows.map(x => x.label)].map(l => h('button', { 'data-g': l, onclick: () => show(l) }, l || 'All'))); show('');
   if (!document.activeElement || document.activeElement === document.body) chips.firstChild.focus({ preventScroll: true });
 }
 // ---------- live ----------
@@ -749,10 +771,11 @@ function youtubeSection() {
 }
 async function settingsPage() {
   const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap));
-  let state = await call('addons'), aiOn = (await call('reviewState', '')).ready, version = await call('version');
+  let state = await call('addons'), aiOn = (await call('reviewState', '')).ready, version = await call('version'); const discordOn = !phone && await call('discordReady').catch(() => false);
   const mine = h('div'), directory = addonBrowser(r => { state.addons = r; drawMine(); });
   const drawMine = () => mine.replaceChildren(...state.addons.map(a => h('div', { class: 'addon' }, a.logo ? h('img', { src: a.logo, alt: '', onerror: e => e.target.replaceWith(h('div', { class: 'ph' })) }) : h('div', { class: 'ph' }), h('div', {}, h('b', {}, a.name), h('small', {}, a.description), a.gives && h('small', { class: 'gives' }, a.gives)),
         h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(a.enabled), 'aria-label': `Use ${a.name}`, onclick: guard(async e => { const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true'; state.addons = await call('enableAddon', a.url, on); b.setAttribute('aria-checked', String(on)); a.enabled = on; }) }),
+        !phone && !me.kid ? h('button', { class: 'icon', 'aria-label': `Send ${a.name} to a friend`, title: 'Send to a friend', onclick: () => party.sendAddon(a) }, icon('friends')) : h('span'),
         a.fromAccount ? h('span') : h('button', { class: 'icon', 'aria-label': `Remove ${a.name}`, onclick: guard(async () => { state.addons = await call('removeAddon', a.url); draw(); }) }, icon('x')))));
   const draw = () => {
     drawMine();
@@ -762,6 +785,7 @@ async function settingsPage() {
     const run = (fn, box, done) => async e => { e?.preventDefault(); const b = e?.submitter || e?.currentTarget; if (b) b.disabled = true; box.textContent = ''; try { const r = await fn(); if (r) { state = { addons: r, ...await call('addons') }; toast(typeof done === 'function' ? done() : done); draw(); } } catch (x) { box.textContent = x.message; } finally { if (b) b.disabled = false; } };
     const q = [[0, 'Best available'], [2160, 'Up to 4K'], [1080, 'Up to 1080p'], [720, 'Up to 720p']];
     wrap.replaceChildren(
+      h('section', { id: 'my-settings' }, h('h2', {}, 'Your profile'), h('div', { class: 'my-face', style: { '--c': me.color } }, h('span', { class: 'disc' }, faceOf(me)), h('div', {}, h('b', {}, me.name), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => profileForm(me, async () => { me = (await call('profiles')).profiles.find(p => p.id === me.id) || me; applyTheme(me); shell(); go('settings'); }) }, 'Change picture, name or color'))))),
       setupGuide(state),
       h('section', { id: 'stremio-settings' }, h('h2', {}, 'Stremio'), state.connected
         ? [h('p', { class: 'note' }, state.syncProblem || `Your Stremio account is connected. Add-ons you add or remove in Stremio show up here by themselves when you come back to Couchside.${state.syncedAt ? ` Last checked ${new Date(state.syncedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : ''}`), h('p', { class: 'note' }, 'Missing one? Check that the Stremio app is signed in to ', whose(), '. Add-ons installed while Stremio is signed out, or signed in to a different account, stay there and cannot reach Couchside.'), state.skipped?.length ? h('p', { class: 'note' }, `Not usable here, made for older versions of Stremio: ${state.skipped.join(', ')}.`) : '', err, h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: run(async () => { const was = new Set(state.addons.map(x => x.url)), r = await call('stremioSync'), fresh = r.filter(x => !was.has(x.url)).map(x => x.name), who = await call('stremioEmail'); found = fresh.length ? `Added ${fresh.join(', ')}` : `Nothing new in ${who || 'this Stremio account'}`; return r; }, err, () => found) }, 'Refresh add-ons'), h('button', { class: 'btn', onclick: run(() => call('stremioLogout'), err, 'Stremio disconnected') }, 'Disconnect'))]
@@ -778,7 +802,10 @@ async function settingsPage() {
       kidSection({ modal, colors, pictureField, face: faceOf, me, confirmBox, changed: () => { } }),
       h('section', { id: 'theme-settings' }, h('h2', {}, `Theme for ${me.name}`), h('div', { class: 'themes', role: 'group' }, THEMES.map(t => h('button', { class: 'theme-card', 'aria-pressed': String(me.theme === t.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { theme: t.id }); applyTheme(me); draw(); }) }, h('i', {}, t.dots.map(c => h('b', { style: { background: c } }))), h('span', {}, h('b', {}, t.name), h('small', {}, t.about))))),
         h('h3', {}, 'Posters'), h('p', { class: 'note' }, 'For shows and movies, with any theme. YouTube thumbnails always stay as they are.'), h('div', { class: 'themes', id: 'poster-styles', role: 'group', 'aria-label': 'Posters' }, posterChoices(me).map(c => h('button', { class: 'theme-card', 'data-style': c.id, 'aria-pressed': String(me.posters === c.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { posters: c.id }); applyTheme(me); draw(); }) }, h('div', { class: 'samples', 'aria-hidden': 'true' }, c.pics), h('span', {}, h('b', {}, c.name), h('small', {}, c.about)))))),
-      ...me.theme === 'live' ? [liveSettings()] : [],
+      ...me.theme === 'live' ? [liveSettings()] : me.theme === 'bookshop' ? [shopSettings(me, guard(async patch => { me = await call('updateProfile', me.id, patch); applyTheme(me); }))] : [],
+      ...!discordOn ? [] : [h('section', { id: 'discord-settings' }, h('h2', {}, `Discord status for ${me.name}`), h('p', { class: 'note' }, me.discordName ? `Linked to ${me.discordName}. It only shows there while this profile is watching. If someone else is signed in to Discord on this PC, nothing is shown.` : 'Shows your Discord friends what you are watching, the way it shows a game. Each profile links to its own Discord account, so nobody else’s watching shows on yours. Open the Discord app on this PC, signed in as you, then link it.'),
+        me.discordName ? [h('div', { class: 'choices', role: 'group', 'aria-label': 'Discord status' }, [['off', 'Off'], ['app', 'Only “Watching Couchside”'], ['title', 'What I’m watching']].map(([v, l]) => h('button', { 'aria-pressed': String(me.discord === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { discord: v }); draw(); }) }, l))), h('button', { class: 'btn quiet', onclick: guard(async () => { me = await call('discordUnlink'); draw(); }) }, 'Unlink Discord')]
+          : h('button', { class: 'btn', onclick: guard(async e => { const b = e.currentTarget; b.disabled = true; try { me = await call('discordLink'); toast(`Linked to ${me.discordName} on Discord`); draw(); } finally { b.disabled = false; } }) }, 'Link my Discord'))],
       h('section', { id: 'tab-settings' }, h('h2', {}, `Tabs for ${me.name}`), h('p', { class: 'note' }, 'Choose which tabs show at the top. Press one to turn it off or on. Home always stays, and nothing you saved is lost.'), h('div', { class: 'choices', role: 'group' }, TABS.slice(1).map(([id, label]) => h('button', { 'aria-pressed': String(!me.hidden.includes(id)), onclick: guard(async e => {
         const b = e.currentTarget, off = me.hidden.includes(id) ? me.hidden.filter(x => x !== id) : [...me.hidden, id]; me = await call('updateProfile', me.id, { hidden: off }); b.setAttribute('aria-pressed', String(!off.includes(id))); drawTabs(); }) }, label)))),
       h('section', { id: 'service-settings' }, h('h2', {}, `Streaming services for ${me.name}`), h('p', { class: 'note' }, 'Choose which buttons show on your Home page. You can open any of them from search too.'), servicePicker()),

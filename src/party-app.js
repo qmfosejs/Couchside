@@ -12,10 +12,10 @@ module.exports = function createParties(d) {
     me, local: d.local || lan, router: d.router, port: d.port, emit: () => changed(), say: t => { d.emit('party-say', t); d.overVideo(t); }, openContent: async (c, at) => { const l = await read(); if (l?.key === keyOf(c) && !l.loading) { if (party.s) d.control(party.me.take(party.s, party.now())); return; } d.emit('party-open', { content: c, at }); }, apply: x => d.control(x),
     met: f => { const p = store.profile(mine); if (!p || f.fid === p.fid) return; const l = p.friends, old = l.find(x => x.fid === f.fid) || l.find(x => !x.fid && plain(x.name) === plain(f.name)); if (old) Object.assign(old, f, { at: Date.now() }); else l.unshift({ ...f, at: Date.now() }); p.friends = l.slice(0, 60); store.soon(); }, read });
   async function read() {
-    const n = await d.now(); if (!n?.content || n.tv) return null; const c = invite.content(n.content); if (!c) return null; const s = party.state();
+    const n = await d.now(); if (!n?.content) return null; const c = invite.content(n.content); if (!c) return null; const s = party.state();
     // Every profile already saves its own place. This remembers the group's, with who was there
     if (s && Date.now() - last > 4000 && !n.loading && n.time > 5) { const p = store.profile(mine), others = s.members.map(m => m.name).filter(x => x !== p?.name); if (p && others.length) { last = Date.now(); const k = groupKey(c), was = p.together.find(x => x.key === k); p.together = [{ key: k, content: { ...c, art: n.art || null }, time: n.time, duration: n.duration || 0, with: [...new Set([...others, ...(was && Date.now() - was.at < 12 * 3600e3 ? was.with : [])])].slice(0, 9), at: Date.now() }, ...p.together.filter(x => x.key !== k)].slice(0, 20); store.soon(); } }
-    return { key: keyOf(c), content: c, paused: !!n.paused, time: n.time || 0, loading: !!n.loading, ended: !!n.ended };
+    return { key: keyOf(c), content: c, paused: !!n.paused, time: n.time || 0, loading: !!n.loading, ended: !!n.ended, tv: !!n.tv };
   }
   const state = () => { const s = party.state(); if (!s) return null; const stale = s.role === 'host' && plan && s.reach === 'open' && party.address && !plan.addresses.includes(party.address); return { ...s, away: !!party.away, started: !!(party.role === 'host' ? party.lead.s.key : party.s?.key), stale }; };
   function changed() { d.emit('party', state()); }
