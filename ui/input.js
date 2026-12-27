@@ -1,6 +1,6 @@
 // Arrow-key and Xbox controller navigation, plus an on-screen keyboard.
 import { h } from './lib.js';
-const LAYERS = '.osk,.modal,.menu,.eplist,.player,.ytbar,.sheet,.shell,.who';
+const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.sheet,.shell,.who';
 const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
 const targets = root => [...root.querySelectorAll('button,input,textarea,select,a[href]')].filter(usable);

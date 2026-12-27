@@ -87,7 +87,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (i >= count || i >= 6) return say(`This would not play on ${tv.name}`, 'None of the versions worked on that TV.', h('button', { class: 'btn main', 'data-first': '', onclick: () => playHere() }, 'Watch on this PC'), backBtn());
     at = i; say(label(), `Sending it to ${tv.name}`);
     try {
-      const s = await call('castLoad', token, i, { title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : '', poster: item.background || item.poster, time: resumeAt > 5 ? resumeAt : 0, lang: want(), live, subs: subPick !== undefined ? subPick : heard === 'en' && mode === 'english' ? null : undefined });
+      const s = await call('castLoad', token, i, { ref: item.ref, title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : '', poster: item.background || item.poster, time: resumeAt > 5 ? resumeAt : 0, lang: want(), live, subs: subPick !== undefined ? subPick : heard === 'en' && mode === 'english' ? null : undefined });
       if (mine !== run || remote !== tv) return; onSub = s.subs ? { built: false, n: -1, lang: 'en' } : null; Object.assign(tv, { done: false, time: s.time || resumeAt, at: Date.now(), duration: s.duration || 0, playing: true }); vol.value = s.volume * 100; vol.style.setProperty('--p', vol.value + '%');
       playing = true; status.style.display = 'none'; call('keepAwake', true); show(); wake(); playBtn.focus(); loadSkips(mine); offerBack();
     } catch (e) { if (mine === run && remote === tv) castAttempt(i + 1); }
@@ -348,6 +348,14 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     const vtt = await call('subtitleText', token, s.n); if (mine !== run || onSub !== s) return;
     subsUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })); const t = h('track', { kind: 'subtitles', src: subsUrl, srclang: s.lang }); t.onload = () => { for (const c of t.track.cues || []) { c.snapToLines = false; c.line = 80; c.lineAlign = 'end'; } }; el.append(t); t.track.mode = 'showing';
   }
+  // Subtitles that come too late or too early for this version: moved by hand, and remembered for this show or movie
+  let shift = 0; call('subShift', item.ref).then(v => { shift = Number(v) || 0; }).catch(() => { }); const late = v => !v ? 'On time' : `${Math.abs(v)} s ${v < 0 ? 'earlier' : 'later'}`;
+  const moveCues = () => { for (const t of el.textTracks) if (t.mode === 'showing' && t.cues) for (const c of [...t.cues]) { if (c.was === undefined) { if (!shift) continue; c.was = [c.startTime, c.endTime]; c.moved = 0; } if (c.moved === shift) continue; c.moved = shift; const a = Math.max(0, c.was[0] + shift), b = Math.max(.01, c.was[1] + shift); if (a >= c.endTime) { c.endTime = b; c.startTime = a; } else { c.startTime = a; c.endTime = b; } } };
+  const cueTimer = setInterval(() => { if (closed) return clearInterval(cueTimer); if (onSub) moveCues(); }, 400);
+  function timing() {
+    const now = h('b', { 'aria-live': 'polite' }, late(shift)), set = d => () => { shift = d ? Math.max(-60, Math.min(60, Math.round((shift + d) * 4) / 4)) : 0; now.textContent = late(shift); moveCues(); call('subShift', item.ref, shift).catch(() => { }); };
+    return h('div', { class: 'sub-timing' }, h('span', { class: 'sub-head' }, 'Timing'), h('div', {}, h('button', { onclick: set(-.5), title: 'The words come too late' }, 'Earlier'), now, h('button', { onclick: set(.5), title: 'The words come too soon' }, 'Later')), h('span', { class: 'note' }, 'Words too late? Press Earlier. It is remembered for this title.'));
+  }
   async function turnOnSubs(lang, tell) {
     const mine = run, list = (await subList()).filter(s => (code(s.lang) || s.lang) === lang && !s.partial); if (mine !== run || closed) return;
     for (const s of list.slice(0, 3)) try { await useSub(s); return; } catch { /* try the next one */ }
@@ -364,7 +372,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       head('Subtitles'), subsPart);
     root.append(box); wake(); (box.querySelector('[aria-pressed=true]') || box.querySelector('button'))?.focus();
     const list = await subList(); if (!box.isConnected) return;
-    subsPart.replaceChildren(...list.length ? [h('button', { 'aria-pressed': String(!onSub), onclick: () => pick(null) }, 'Off'), ...list.map(s => h('button', { 'aria-pressed': String(onSub === s || !!onSub && !onSub.built && !s.built && onSub.n === s.n), onclick: () => pick(s) }, langName(s.lang) + (s.partial ? ' (signs and songs)' : '')))] : [h('span', { class: 'note' }, 'No subtitles found for this one')]);
+    subsPart.replaceChildren(...list.length ? [h('button', { 'aria-pressed': String(!onSub), onclick: () => pick(null) }, 'Off'), ...list.map(s => h('button', { 'aria-pressed': String(onSub === s || !!onSub && !onSub.built && !s.built && onSub.n === s.n), onclick: () => pick(s) }, langName(s.lang) + (s.partial ? ' (signs and songs)' : ''))), onSub && !remote && timing()].filter(Boolean) : [h('span', { class: 'note' }, 'No subtitles found for this one')]);
     if (!box.contains(document.activeElement)) box.querySelector('button')?.focus();
   }
 

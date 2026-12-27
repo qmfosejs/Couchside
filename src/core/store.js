@@ -44,7 +44,7 @@ class Store {
     if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
     if (['classic', 'live', 'bookshop', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
     if (['theme', 'original', 'travel'].includes(patch.posters)) p.posters = patch.posters;
-    if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather;
+    if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
     if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length) delete p.rows[patch.rows.page]; }
     if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
     if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }

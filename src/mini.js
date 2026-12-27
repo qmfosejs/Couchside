@@ -18,16 +18,21 @@ class Mini {
   build() {
     const s = this.store.data.mini || {};
     const w = this.box = new BrowserWindow({ width: s.width || 480, height: s.height || 270, minWidth: 320, minHeight: 180, show: false, frame: false, resizable: true, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#000000', title: 'Couchside player' });
-    w.setAspectRatio(16 / 9); w.setAlwaysOnTop(true, 'screen-saver');
+    w.setAlwaysOnTop(true, 'screen-saver');
     this.controls = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'mini-preload.js'), sandbox: true, contextIsolation: true, backgroundThrottling: false } });
     this.controls.setBackgroundColor('#00000000'); this.controls.webContents.loadURL(this.origin + '/mini.html');
     w.contentView.addChildView(this.controls);
-    // Windows rounds sizes on scaled screens, so only a resize done by hand is remembered
-    this.size = { width: s.width || 480, height: s.height || 270 }; w.on('will-resize', (_e, b) => { this.size = { width: b.width, height: b.height }; });
-    w.on('resize', () => this.layout());
+    // The window always has the shape of the video. Only its width is remembered, and only after a resize done by hand: Windows rounds sizes on
+    // scaled screens, and what it announces before a resize does not have the right shape yet, which used to leave black bars after a move
+    this.ratio = 16 / 9; this.size = { width: Math.max(320, s.width || 480) }; this.shape(16 / 9); w.on('will-resize', () => { this.byHand = Date.now(); });
+    w.on('resize', () => { if (Date.now() - (this.byHand || 0) < 1000 && !this.dragging) { this.byHand = Date.now(); this.setWidth(this.box.getBounds().width); } this.layout(); });
     w.on('close', e => { if (!this.quitting) { e.preventDefault(); this.command('close'); } });
   }
   layout() { const { width, height } = this.box.getContentBounds(), b = { x: 0, y: 0, width, height }; this.view?.setBounds(b); this.controls.setBounds(b); }
+  setWidth(w) { this.size = { width: w, height: Math.round(w / this.ratio) }; }
+  shape(ratio) { this.ratio = Math.max(1, Math.min(2.6, ratio)); this.setWidth(this.size.width); this.box.setMinimumSize(320, Math.round(320 / this.ratio)); this.box.setAspectRatio(this.ratio); }
+  // Another video, or one with another shape: keeps the corner it sits in
+  reshape(s) { if (!(s.w > 0 && s.h > 0) || this.dragging || Date.now() - (this.byHand || 0) < 1000) return; const want = Math.max(1, Math.min(2.6, s.w / s.h)); if (Math.abs(want - this.ratio) < 0.01) return; const b = this.box.getBounds(), a = screen.getDisplayMatching(b).workArea; this.shape(want); const { width, height } = this.size; this.box.setBounds({ x: b.x, y: b.y + b.height / 2 > a.y + a.height / 2 ? b.y + b.height - height : b.y, width, height }); this.layout(); }
   target() { return this.getYouTube() || this.getStage(); }
   run(code) { if (!this.target()) return Promise.resolve(null); return this.target().webContents.executeJavaScript(`(()=>{const v=${VIDEO};${code}})()`, true).catch(e => { this.log('run failed', e.message); return null; }); }
 
@@ -43,13 +48,13 @@ class Mini {
     if (this.view || this.opening) return false;
     this.opening = true;
     try {
-      const state = await this.run('return v?{ready:v.readyState,paused:v.paused}:null');
+      const state = await this.run('return v?{ready:v.readyState,paused:v.paused,w:v.videoWidth,h:v.videoHeight}:null');
       this.log('open', stay ? 'browse' : byHand ? 'button' : 'auto', JSON.stringify(state));
       if (!state || state.ready < 1 || (state.paused && (!byHand || stay)) || this.view) return false;
       if (!byHand && this.win.isFocused() && !this.win.isMinimized()) return false; // came straight back
       this.stay = stay;
       const view = this.view = this.target(); this.isYouTube = view === this.getYouTube();
-      this.box.contentView.addChildView(view, 0); this.layout(); this.place();
+      if (state.w > 0 && state.h > 0) this.shape(state.w / state.h); this.box.contentView.addChildView(view, 0); this.place(); this.layout();
       if (this.isYouTube) this.css = await view.webContents.insertCSS(FILL).catch(() => null);
       this.emit('mini', { on: true, youtube: this.isYouTube, stay }); this.onMove();
       this.box.showInactive(); this.box.setAlwaysOnTop(true, 'screen-saver');
@@ -59,7 +64,7 @@ class Mini {
       return true;
     } catch (e) { this.log('open failed', e.stack); return false; } finally { this.opening = false; }
   }
-  async tick() { const s = await this.run('return v?{paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0}:{gone:true}'); if (!this.view || !s) return; if (s.gone) return; this.controls.webContents.send('state', s); }
+  async tick() { const s = await this.run('return v?{w:v.videoWidth,h:v.videoHeight,paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0}:{gone:true}'); if (!this.view || !s) return; if (s.gone) return; this.reshape(s); this.controls.webContents.send('state', s); }
   // Puts the video back in the main window
   close() {
     if (!this.view) return;

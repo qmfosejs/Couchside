@@ -98,6 +98,7 @@ async function watchUpdates() {
 // ---- stop timer ----
 let stopAt = 0, stopTick = null;
 // ---- watching with friends ----
+let meet = null; const meeting = () => meet ||= new (require('./relay').Pool)(process.env.COUCHSIDE_MEET?.split(',')); // where Couchsides find each other
 let parties, post = null, discord = null, openedWith = null; const linkIn = args => args.find(a => /^couchside:\/\//i.test(a)) || null;
 async function nowForParty() {
   if (yt.view) { const v = await inPage(yt.view, `(()=>{const v=${VIDEO};return v?{time:v.currentTime,duration:isFinite(v.duration)?v.duration:0,paused:v.paused,ended:v.ended,loading:!v.paused&&!v.ended&&(v.seeking||v.readyState<3)||v.readyState<1}:{loading:true,time:0}})()`); return yt.video && !yt.video.trailer ? { ...(v || { loading: true, time: 0 }), content: { kind: 'youtube', video: yt.video }, art: yt.video.thumb } : null; }
@@ -122,6 +123,8 @@ async function pickFile(title, name, ext) {
   return fs.readFileSync(r.filePaths[0], 'utf8');
 }
 
+// Subtitles for a TV, with every time moved by so many seconds
+const moved = (vtt, by) => !by || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => { const s = Math.max(0, t.split(':').reduce((n, x) => n * 60 + Number(x), 0) + by); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`; }; return f(a) + m + f(b); });
 // ---- picture in picture ----
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
@@ -253,7 +256,7 @@ const buildApi = () => ({
     if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
     const out = await player.prepare(s, { episode: p.episode, caps: caster.caps(), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
     const foreign = p.original && p.original !== 'en', want = info.subs !== undefined ? info.subs : foreign && (p.mode === 'original' || s.fit < 2) ? 'en' : null; let vtt = null;
-    if (want) { await api.subtitles(token, i); for (const [n, x] of p.subs.entries()) if (new RegExp(want === 'en' ? '^en' : `^${want}`, 'i').test(x.lang)) try { vtt = await api.subtitleText(token, n); break; } catch { /* try the next one */ } }
+    if (want) { await api.subtitles(token, i); for (const [n, x] of p.subs.entries()) if (new RegExp(want === 'en' ? '^en' : `^${want}`, 'i').test(x.lang)) try { vtt = moved(await api.subtitleText(token, n), shared.api.subShift(p.item?.ref || info.ref || '')); break; } catch { /* try the next one */ } }
     return { ...await caster.play(out, s.headers, { ...info, vtt }), subs: !!vtt };
   },
   castCommand: (what, v) => caster.command(what, v),
@@ -311,8 +314,8 @@ app.whenReady().then(async () => {
     onProfile(id) { parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, forgetProfile: id => partition(id).clearStorageData(), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
-  const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(test && { local: () => '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
-  post = createPost({ store, emit, profile: () => store.profile(shared.current), seal: k => shared.seal(k), unseal: k => shared.unseal(k) });
+  const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(!test || process.env.COUCHSIDE_MEET ? { relay: meeting() } : {}), ...(test && { local: () => process.env.COUCHSIDE_MEET ? null : '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
+  post = createPost({ store, meet: process.env.COUCHSIDE_DATA && !process.env.COUCHSIDE_MEET ? null : meeting(), emit: (n, x) => n !== 'post-new' ? emit(n, x) : nowForParty().catch(() => null).then(v => { const quiet = !!v && !v.paused && !v.ended; emit(n, { ...x, quiet }); if (quiet && x.kind !== 'ask') yt?.view?.webContents.send('say', x.title ? `${x.name} sent you ${x.title}` : x.kind === 'party' ? `${x.name} invited you to a watch party` : `${x.name}: ${x.text}`); }), profile: () => store.profile(shared.current), seal: k => shared.seal(k), unseal: k => shared.unseal(k) });
   discord = createDiscord({ profile: () => store.profile(shared.current), now: nowForParty });
   openedWith ||= linkIn(process.argv); if (app.isPackaged && process.platform === 'win32' && !process.env.COUCHSIDE_DATA) app.setAsDefaultProtocolClient('couchside');
   api = buildApi(); origin = await serve();
@@ -336,9 +339,11 @@ app.whenReady().then(async () => {
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
   layoutUi(); win.on('resize', layoutUi);
-  win.on('blur', () => { mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { mini.log('minimize'); popOutIfAway(); });
-  win.on('focus', () => { shared.autoSync(10e3); mini.log('focus'); updatePads(); if (!mini.stay) mini.close(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
-  win.on('restore', () => { if (!mini.stay) mini.close(); });
+  // Coming back to Couchside leaves the little video floating, over menus that can be used. Only its own button, a double-click on it, or opening a minimized Couchside makes it big again
+  let small = false; const settle = () => { const was = small; small = false; if (!mini.view || mini.stay) return; if (was) return mini.close(); mini.stay = true; emit('mini', { on: true, youtube: mini.isYouTube, stay: true }); updatePads(); };
+  win.on('blur', () => { mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { small = true; mini.log('minimize'); popOutIfAway(); });
+  win.on('focus', () => { shared.autoSync(10e3); mini.log('focus'); updatePads(); settle(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
+  win.on('restore', () => { if (small && !mini.stay) mini.close(); small = false; });
   win.on('close', () => mini.quit());
   win.on('enter-full-screen', () => emit('fullscreen', true)); win.on('leave-full-screen', () => emit('fullscreen', false));
   if (!store.data.addons.length) await Promise.race([shared.addDefault(), new Promise(r => setTimeout(r, 5000))]);

@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, shopHour: p.shopHour || 'auto', shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, chime: p.chime !== false, shopHour: p.shopHour || 'auto', shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -283,6 +283,8 @@ const api = {
     p.subs = all.filter(s => /^https?:/.test(s.url || '') && s.lang && !seen.has(s.lang) && seen.add(s.lang)).slice(0, 60);
     return p.subs.map((s, n) => ({ n, lang: s.lang }));
   },
+  // How much later (or earlier, below zero) the subtitles of a title should come, for this profile
+  subShift(ref, v) { const p = profile(), l = p.subShift || {}; if (v === undefined) return l[ref] || 0; const n = Math.max(-60, Math.min(60, Number(v) || 0)); delete l[ref]; if (n && /^[\w:|.-]{3,120}$/.test(ref)) l[ref] = n; p.subShift = Object.fromEntries(Object.entries(l).slice(-300)); store.soon(); return n; },
   async subtitleText(token, n) { const s = plays.get(token)?.subs?.[n]; if (!s) return null; const r = await fetch(s.url, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('Those subtitles could not be loaded. Pick another language.'); return d.toVtt(await r.text()); },
 
   // progress and lists

@@ -1,10 +1,9 @@
-Couchside 1.24
+Couchside 1.25
 
-- National park theme (was Live weather): the best known park near you, in the US and many other countries. Look up your ZIP code or pick any park. No gray box, no blur
-- Bookshop: sunrise, day, sunset, night, and your real weather
-- Friends: swap codes, then send messages, shows, add-ons and party invites. Your account keys are never sent
-- Streaming services list everything they have, with a country picker. Marvel in story order on Disney+
-- Discord status, linked to your own Discord for each profile
-- Drag a row to the edge and the list scrolls
-- Pausing on the TV pauses your watch party
-- New logo, and a picture button in Settings
+- Watch parties work with any internet provider. Anyone can host, and invites no longer carry your home's internet address. Everyone in a party needs 1.25
+- Messages button at the top right. Read and reply without leaving the page
+- Shrink a chat into a floating bubble you can drag, or close it
+- Sent, Received and Read under your messages, and a soft chime for new ones. Both can be turned off in Settings
+- Subtitles too late or too early? Shift them in the subtitles menu. It's remembered for each title
+- The floating video always fits, with no black bars, and clicking Couchside no longer makes it jump to full size
+- Skipping ahead in a watch party no longer gets undone while a video loads

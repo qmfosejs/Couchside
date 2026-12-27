@@ -16,6 +16,8 @@ class Follow {
     const tv = this.tv = !!local?.tv; if (this.guess && (now > this.guess.until || this.guess.key !== s.key)) this.guess = null; if (this.guess) s = this.guess;
     const p = this.prev, out = {}; if (!local || local.key !== s.key) { this.prev = null; this.off = 0; return { away: true }; }
     this.prev = { time: local.time, now, paused: local.paused };
+    // A skip to a part that still has to load: the skip is told first, or it would be undone once it has loaded
+    if (local.loading && p && !this.guess && mayControl && s.key) { const jump = local.time - p.time - (p.paused ? 0 : (now - p.now) / 1000 * this.rate); if (Math.abs(jump) > (tv ? 4 : 1.6) && Math.abs(local.time - where(s, now)) > (tv ? 4 : 1.6) && Math.abs(p.time - where(s, p.now)) < 1.6) { this.slow ||= now; return this.own('seek', local, s, now); } }
     if (local.loading) { this.slow ||= now; if (!this.waiting && now - this.slow > 900) { this.waiting = true; out.say = { wait: true }; } return out; }
     this.slow = 0; if (this.waiting) { this.waiting = false; this.quiet = now + 1200; this.prev = null; const paused = s.paused; return { say: { wait: false }, do: { seek: where(s, now), pause: paused || !!s.hold?.length, play: !(paused || s.hold?.length) } }; }
     const want = where(s, now), held = !!s.hold?.length, paused = s.paused || held; if (local.ended) return out;
@@ -23,7 +25,7 @@ class Follow {
    
     if (local.paused !== paused) { if (++this.off < 2) return out; this.off = 0; if (held || !mayControl) return { do: this.take(s, now), refused: !held }; return this.own(local.paused ? 'pause' : 'play', local, s, now); }
     this.off = 0; const moved = p ? local.time - p.time - (paused ? 0 : (now - p.now) / 1000 * this.rate) : 0, far = local.time - want;
-    if (p && Math.abs(moved) > (tv ? 4 : 1.6) && Math.abs(far) > (tv ? 4 : 1.6)) { if (!mayControl || held) return { do: this.take(s, now), refused: !held }; return this.own('seek', local, s, now); }
+    if (p && Math.abs(moved) > (tv ? 4 : 1.6) && Math.abs(far) > (tv ? 4 : 1.6)) { if (!mayControl) return { do: this.take(s, now), refused: true }; return this.own('seek', local, s, now); }
     if (paused) return out; if (Math.abs(far) > (tv ? 5 : 2.5)) { if (tv && now < this.fixed) return out; this.fixed = now + 20e3; return { do: this.take(s, now) }; } if (tv) return out;
     const rate = Math.abs(far) < (this.rate === 1 ? 0.35 : 0.08) ? 1 : 1 - Math.sign(far) * Math.min(0.08, 0.03 + Math.abs(far) * 0.03); if (Math.abs(rate - this.rate) > 0.004) { this.rate = rate; out.do = { rate }; } return out;
   }

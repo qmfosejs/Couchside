@@ -9,7 +9,7 @@ module.exports = function createParties(d) {
   let mine = null, waiting = null, plan = null, last = 0; // the profile the party belongs to; a link that was opened; the plan being hosted
   const me = () => { const p = store.profile(mine) || who(); return { fid: p.fid, name: p.name }; };
   const party = new Party({
-    me, local: d.local || lan, router: d.router, port: d.port, emit: () => changed(), say: t => { d.emit('party-say', t); d.overVideo(t); }, openContent: async (c, at) => { const l = await read(); if (l?.key === keyOf(c) && !l.loading) { if (party.s) d.control(party.me.take(party.s, party.now())); return; } d.emit('party-open', { content: c, at }); }, apply: x => d.control(x),
+    me, local: d.local || lan, router: d.router, port: d.port, relay: d.relay, emit: () => changed(), say: t => { d.emit('party-say', t); d.overVideo(t); }, openContent: async (c, at) => { const l = await read(); if (l?.key === keyOf(c) && !l.loading) { if (party.s) d.control(party.me.take(party.s, party.now())); return; } d.emit('party-open', { content: c, at }); }, apply: x => d.control(x),
     met: f => { const p = store.profile(mine); if (!p || f.fid === p.fid) return; const l = p.friends, old = l.find(x => x.fid === f.fid) || l.find(x => !x.fid && plain(x.name) === plain(f.name)); if (old) Object.assign(old, f, { at: Date.now() }); else l.unshift({ ...f, at: Date.now() }); p.friends = l.slice(0, 60); store.soon(); }, read });
   async function read() {
     const n = await d.now(); if (!n?.content) return null; const c = invite.content(n.content); if (!c) return null; const s = party.state();
@@ -17,14 +17,14 @@ module.exports = function createParties(d) {
     if (s && Date.now() - last > 4000 && !n.loading && n.time > 5) { const p = store.profile(mine), others = s.members.map(m => m.name).filter(x => x !== p?.name); if (p && others.length) { last = Date.now(); const k = groupKey(c), was = p.together.find(x => x.key === k); p.together = [{ key: k, content: { ...c, art: n.art || null }, time: n.time, duration: n.duration || 0, with: [...new Set([...others, ...(was && Date.now() - was.at < 12 * 3600e3 ? was.with : [])])].slice(0, 9), at: Date.now() }, ...p.together.filter(x => x.key !== k)].slice(0, 20); store.soon(); } }
     return { key: keyOf(c), content: c, paused: !!n.paused, time: n.time || 0, loading: !!n.loading, ended: !!n.ended, tv: !!n.tv };
   }
-  const state = () => { const s = party.state(); if (!s) return null; const stale = s.role === 'host' && plan && s.reach === 'open' && party.address && !plan.addresses.includes(party.address); return { ...s, away: !!party.away, started: !!(party.role === 'host' ? party.lead.s.key : party.s?.key), stale }; };
+  const state = () => { const s = party.state(); if (!s) return null; const stale = s.role === 'host' && plan && s.reach === 'open' && party.address && !plan.meet && !plan.addresses.includes(party.address); return { ...s, away: !!party.away, started: !!(party.role === 'host' ? party.lead.s.key : party.s?.key), stale }; };
   function changed() { d.emit('party', state()); }
   const clean = p => { p.plans = p.plans.filter(x => x.when > Date.now() - 12 * 3600e3); return p.plans; };
   const lists = () => { const p = who(); return { party: state(), name: p.name, friends: p.friends, plans: clean(p).map(({ key, ...x }) => x).sort((a, b) => a.when - b.when), inbox: p.inbox, together: p.together }; };
   const end = async () => { plan = null; await party.end(); mine = null; changed(); };
   async function host(content, from) { const p = who(); if (party.role === 'guest') party.leave(); mine = p.id; plan = from || null; const s = await party.host({ ...(from && { id: from.id, key: from.key, port: from.port }), content: content ? { ...invite.content(content) } : null }); return state() || s; }
   async function join(l) { const p = who(); if (party.role === 'host') await end(); mine = p.id; plan = null; await party.join(l); return state(); }
-  const asInvite = x => ({ kind: 'party', host: x.host, fid: x.fid, id: x.id, key: x.key, addresses: x.addresses, port: x.port, when: x.when, content: x.content });
+  const asInvite = x => ({ kind: 'party', host: x.host, fid: x.fid, id: x.id, key: x.key, addresses: x.addresses, meet: !!x.meet, port: x.port, when: x.when, content: x.content });
   // The router's answer is needed before the link can be sent, so it is asked for the address and let go again
   async function outside(port) { const door = new Door(); try { const r = await door.open(port, (d.local || lan)(), d.router); await door.close(); return { address: r.address }; } catch (e) { return { problem: party.why(e.message) }; } }
   const api = {
@@ -46,8 +46,8 @@ module.exports = function createParties(d) {
     friendAdd: name => { const p = who(), n = invite.str(name, 24); if (!n) throw new Error('Type a name first.'); if (p.friends.some(f => plain(f.name) === plain(n))) throw new Error(`${n} is already on your list.`); p.friends.unshift({ fid: null, name: n, at: 0 }); p.friends = p.friends.slice(0, 60); store.save(); return lists(); },
     friendRemove: i => { const p = who(); p.friends = p.friends.filter((f, n) => i.fid ? f.fid !== i.fid : f.name !== i.name); store.save(); return lists(); },
     async planMake(c, when) {
-      const p = who(); when = Number(when); if (!(when > Date.now() + 60e3)) throw new Error('Pick a time that is still to come.'); if (when > Date.now() + 366 * 864e5) throw new Error('Pick a time within the next year.'); const port = d.port?.() || PORT, o = party.role === 'host' ? { address: party.address, problem: party.problem } : await outside(port);
-      const x = { id: crypto.randomUUID(), key: crypto.randomBytes(32).toString('base64'), host: p.name, fid: p.fid, port, addresses: [...new Set([o.address, (d.local || lan)()].filter(Boolean))], when, content: c ? invite.content(c) : null, mine: true }; clean(p).push(x); store.save(); d.copy(invite.party(x)); changed(); return { when, problem: o.problem || null };
+      const p = who(); when = Number(when); if (!(when > Date.now() + 60e3)) throw new Error('Pick a time that is still to come.'); if (when > Date.now() + 366 * 864e5) throw new Error('Pick a time within the next year.'); const port = d.port?.() || PORT, o = party.role === 'host' ? { address: party.address, problem: party.problem } : d.relay ? {} : await outside(port);
+      const x = { id: crypto.randomUUID(), key: crypto.randomBytes(32).toString('base64'), host: p.name, fid: p.fid, port, meet: !!d.relay, addresses: [...new Set([o.address, (d.local || lan)()].filter(Boolean))], when, content: c ? invite.content(c) : null, mine: true }; clean(p).push(x); store.save(); d.copy(invite.party(x)); changed(); return { when, problem: o.problem || null };
     },
     planCopy: id => { const x = who().plans.find(x => x.id === id && x.mine); if (!x) throw new Error('That plan is gone.'); d.copy(invite.party({ ...x, host: who().name })); },
     planRemove: id => { const p = who(); p.plans = p.plans.filter(x => x.id !== id); store.save(); changed(); return lists(); },

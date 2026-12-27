@@ -5,8 +5,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms)); const until = async (f, 
 const film = { kind: 'title', item: { type: 'movie', name: 'Tide', year: 2020, ids: [{ type: 'movie', id: 'tt0000001' }], imdb: 'tt0000001' }, video: null }, keyOf = c => c.kind === 'youtube' ? c.video.id : c.item.imdb;
 // A pretend player that really runs
 function player() { const p = { t: 0, at: Date.now(), paused: true, rate: 1, content: null, loading: false, now() { return p.paused || p.loading ? p.t : p.t + (Date.now() - p.at) / 1000 * p.rate; }, set(o) { p.t = p.now(); p.at = Date.now(); Object.assign(p, o); if (o.seek !== undefined) p.t = o.seek; } }; return p; }
-function person(name, router) {
-  const p = player(), said = [], met = []; const x = new Party({ emit() { }, me: () => ({ fid: name.padEnd(10, '0'), name }), local: () => '127.0.0.1', router: router || { ms: 50, port: 1, group: '127.0.0.1' }, port: () => 20000 + Math.floor(Math.random() * 20000), met: f => met.push(f.name), say: t => said.push(t),
+function person(name, router, relay) {
+  const p = player(), said = [], met = []; const x = new Party({ emit() { }, me: () => ({ fid: name.padEnd(10, '0'), name }), local: () => relay ? null : '127.0.0.1', relay, router: router || { ms: 50, port: 1, group: '127.0.0.1' }, port: () => 20000 + Math.floor(Math.random() * 20000), met: f => met.push(f.name), say: t => said.push(t),
     read: async () => p.content ? { key: keyOf(p.content), content: p.content, paused: p.paused, time: p.now(), loading: p.loading } : null, apply: d => p.set({ ...(d.seek !== undefined && { seek: d.seek }), ...(d.pause && { paused: true }), ...(d.play && { paused: false }), ...(d.rate && { rate: d.rate }) }), openContent: (c, at) => p.set({ content: c, seek: at, paused: false }) }); return { p, x, said, met };
 }
 test('a party keeps everyone together, whoever acts', { timeout: 60000 }, async () => {
@@ -49,4 +49,23 @@ require('node:test')('a TV in the party: pausing on it pauses everyone, and it i
   l.act({ act: 'play', time: t }, now += 3000); a.equal(f.take(l.s, now).play, true); for (let i = 0; i < 6; i++) a.deepEqual(f.step(at(t, true), l.s, now += 300), {}); a.deepEqual(f.step(at(t + 1.8), l.s, now += 300), {});
   // far behind: moved, but not again and again
   now += 20e3; f.step(at(t + 3), l.s, now); now += 6000; const m = [0, 1, 2, 3].map(i => f.step(at(t + 9 + i * .3), l.s, now += 300)).filter(x => x.do); a.ok(m.length <= 1);
+});
+
+test('homes nobody can connect to: a party through the meeting points, even when one of them dies', { timeout: 60000 }, async () => {
+  const meet = require('./meet'), { Pool } = require('../src/relay'), one = meet({ delay: 60 }), two = meet({ lossy: .25, delay: 200 }), three = meet({ delay: 20 }), urls = [await one.start(), await two.start(), await three.start()], pools = [0, 1, 2].map(() => new Pool(urls));
+  const a = person('Brandon', null, pools[0]), b = person('Kim', null, pools[1]), c = person('Lee', null, pools[2]); a.p.set({ content: film, seek: 100, paused: false }); await a.x.host({}); await until(() => a.x.lead.s.key && a.x.reach === 'open'); assert.equal(a.x.address, undefined, 'the router was never asked');
+  const l = invite.read(a.x.link()); assert.deepEqual(l.addresses, []); assert.equal(l.meet, true); await b.x.join(l); await c.x.join(l); const near = () => Math.abs(b.p.now() - a.p.now()) < 0.7 && Math.abs(c.p.now() - a.p.now()) < 0.7; await until(near); assert.equal(a.x.state().members.length, 3); assert.deepEqual(a.met, ['Kim', 'Lee']);
+  await wait(1600); b.p.set({ paused: true }); await until(() => a.p.paused && c.p.paused); three.stop(); await wait(1600); c.p.set({ paused: false }); await until(() => !a.p.paused && !b.p.paused); await wait(1600); a.p.set({ seek: 900 }); await until(() => b.p.now() > 895 && near()); assert.ok(!b.said.some(t => /lost/.test(t)), b.said.join());
+  // strangers on the same server: junk, changed and repeated pieces do nothing, and nothing readable passes through
+  const seen = [...one.log]; for (const [t, x] of seen.slice(0, 40)) { one.say(t, x); one.say(t, x.replace(/.$/, 'A')); one.say(t, 'x999.' + 'a'.repeat(22) + '.'); } await wait(1500); assert.equal(a.x.state().members.length, 3); assert.ok(!seen.some(([, x]) => /Tide|Brandon|Kim|pause|tt0000001/.test(x)), 'nothing readable');
+  await assert.rejects(person('Eve', null, new Pool(urls)).x.join({ ...l, key: Buffer.alloc(32, 7).toString('base64') }), /Could not reach/);
+  await a.x.end(); await until(() => !b.x.on && !c.x.on); assert.ok(b.said.at(-1).includes('keeps playing')); one.stop(); two.stop(); for (const p of pools) p.close();
+});
+
+test('a skip counts while everyone waits for somebody, and right after a new episode opens', () => {
+  const a = require('node:assert/strict'), { Follow, Lead } = require('../src/core/party-sync'), f = new Follow(), l = new Lead(); let now = 1e6; l.load('k', 10, now); f.prev = { time: 10, now, paused: false }; const at = (time, paused = false) => ({ key: 'k', time, paused });
+  now += 300; let r = f.step(at(50.3), l.s, now); a.equal(r.say.act, 'seek'); l.act(r.say, now); f.answered(r.say.n); a.equal(l.s.time, 50.3);
+  l.hold('kim', 'Kim', true, now); f.take(l.s, now); now += 1500; f.step(at(50.3, true), l.s, now); now += 300; f.step(at(50.3, true), l.s, now); now += 300; r = f.step(at(90, true), l.s, now); a.equal(r.say?.act, 'seek'); l.act(r.say, now); f.answered(r.say.n); a.deepEqual(l.s.hold, ['Kim']); a.equal(l.s.time, 90); l.hold('kim', 'Kim', false, now + 500); a.equal(l.s.time, 90);
+  // to a part that has to load first: told at once, kept after the loading
+  const g = new Follow(), m = new Lead(); now = 2e6; m.load('k', 10, now); g.prev = { time: 10, now, paused: false }; now += 300; g.step(at(10.3), m.s, now); now += 300; r = g.step({ ...at(50), loading: true }, m.s, now); a.equal(r.say?.act, 'seek'); m.act(r.say, now); g.answered(r.say.n); for (let i = 0; i < 8; i++) { now += 300; r = g.step({ ...at(50), loading: true }, m.s, now); if (r.say) { a.deepEqual(r.say, { wait: true }); m.hold('a', 'A', true, now); } } now += 300; r = g.step(at(50), m.s, now); a.deepEqual(r.say, { wait: false }); a.ok(r.do.seek >= 50 && r.do.seek < 52, String(r.do.seek));
 });

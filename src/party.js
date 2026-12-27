@@ -1,7 +1,8 @@
 'use strict';
 // A watch party. Whoever starts it hosts it from their own PC, only while it runs. Everything sent is encrypted with a key that is only in the invite.
-const net = require('net'), crypto = require('crypto'); const link = require('./core/link'), invite = require('./core/invite'), { Follow, Lead } = require('./core/party-sync'), { Door } = require('./upnp');
-const PORT = 47820, MOST = 8, WHY = { 'router-silent': 'Your router did not answer, so friends in other homes can’t connect yet. Turn on “UPnP” in your router’s settings, or let another friend host.', 'router-refused': 'Your router said no to letting friends in. Turn on “UPnP” in its settings, or let another friend host.', 'provider-blocks': 'Your internet provider doesn’t let friends connect to your home directly. Another friend will need to host.' };
+// Friends meet through servers both sides connect out to, which works with any router and provider. Only when none of those answers is the router asked to let friends in.
+const net = require('net'), crypto = require('crypto'); const link = require('./core/link'), invite = require('./core/invite'), { Follow, Lead } = require('./core/party-sync'), { Door } = require('./upnp'), relay = require('./relay');
+const PORT = 47820, MOST = 8, WHY = { 'router-silent': 'Friends in other homes can’t connect right now, because the servers that bring you together are not answering. Check your internet, or try again in a few minutes.', 'router-refused': 'Friends in other homes can’t connect right now, because the servers that bring you together are not answering. Check your internet, or try again in a few minutes.', 'provider-blocks': 'Friends in other homes can’t connect right now, because the servers that bring you together are not answering. Check your internet, or try again in a few minutes.' };
 
 // One encrypted line of text per message, numbered so that none can be repeated or moved
 class Wire {
@@ -25,10 +26,12 @@ class Party {
     const run = this.run = {}, s = this.server = net.createServer(c => this.accept(c)); const listen = p => new Promise((ok, no) => { s.once('error', no); s.listen(p, () => { s.off('error', no); ok(); }); });
     try { try { await listen(port || this.d.port?.() || PORT); } catch (e) { if (e.code !== 'EADDRINUSE') throw e; await listen(0); } } catch (e) { this.role = null; throw new Error('Couchside could not start the party. Restart it and try again.'); } s.on('error', () => { }); this.port = s.address().port; this.tick(); this.timer = setInterval(() => this.tick(), 300); this.tell();
     // Friends in the same home can connect right away; the router decides about everyone else
-    const door = this.door = new Door(), local = this.d.local(); door.open(this.port, local, this.d.router).then(r => { if (this.run !== run) return door.close(); this.address = r.address; this.reach = 'open'; this.tell(); }, e => { if (this.run !== run) return; this.reach = 'home'; this.problem = WHY[e.message] || WHY['router-refused']; this.tell(); }); return this.state();
+    const ask = () => { const door = this.door = new Door(), local = this.d.local(); door.open(this.port, local, this.d.router).then(r => { if (this.run !== run) return door.close(); this.address = r.address; this.reach = 'open'; this.tell(); }, e => { if (this.run !== run) return; this.reach = 'home'; if (this.pool?.up) return; this.problem = WHY[e.message] || WHY['router-refused']; this.tell(); }); };
+    const pool = this.pool = this.d.relay; if (!pool) { ask(); return this.state(); } this.unmeet = relay.host(pool, this.key, c => this.run === run ? this.accept(c) : c.destroy());
+    const met = this.met = () => { if (this.run === run && pool.up && this.reach !== 'open') { this.reach = 'open'; this.problem = null; this.tell(); } }; pool.on('state', met); met(); pool.ready().then(ok => { if (this.run === run && !ok) ask(); }); return this.state();
   }
   addresses() { return [...new Set([this.address, this.d.local()].filter(Boolean))]; }
-  link(when = 0) { const a = this.addresses(); return a.length ? invite.party({ host: this.d.me().name, fid: this.d.me().fid, id: this.id, key: this.key, addresses: a, port: this.port, when, content: this.content && invite.content(this.content) }) : null; }
+  link(when = 0) { const a = this.addresses(); return a.length || this.pool ? invite.party({ meet: !!this.pool, host: this.d.me().name, fid: this.d.me().fid, id: this.id, key: this.key, addresses: a, port: this.port, when, content: this.content && invite.content(this.content) }) : null; }
   accept(c) {
     c.on('error', () => { }); if (this.loose.size > 20 || this.guests.size >= MOST) return c.destroy(); this.loose.add(c); const nonce = crypto.randomBytes(16).toString('hex'), w = new Wire(c, this.key, nonce, true), slow = setTimeout(() => c.destroy(), 10e3); let g = null; c.write(JSON.stringify({ couchside: 1, n: nonce }) + '\n');
     c.on('data', d => w.feed(d, m => {
@@ -46,8 +49,8 @@ class Party {
   push(say, by, n) { const s = this.lead.s; this.all({ s, say }, by); if (by && by !== 'host') this.guests.get(by)?.wire.send({ s, yours: n || 0 }); if (by === 'host') this.me.guess = null; else this.d.apply(this.me.take(s, Date.now())); if (say && !say.startsWith(this.d.me().name + ' ')) this.d.say(say); this.tell(); }
   async tick() {
     if (this.busy) return; this.busy = true; try { const l = await this.d.read(), now = Date.now(); if (this.role !== 'host') return;
-      for (const g of this.guests.values()) if (now - g.last > 20e3) g.wire.sock.destroy(); if (this.lead.tick(now)) this.push();
-      if (l && l.key !== this.lead.s.key) { if (l.loading || !l.content) return; this.content = l.content; this.me = new Follow(); this.lead.load(l.key, l.time, now, l.paused); this.all({ load: invite.content(l.content), s: this.lead.s }); return this.tell(); }
+      for (const g of this.guests.values()) if (now - g.last > 30e3) g.wire.sock.destroy(); if (this.lead.tick(now)) this.push();
+      if (l && l.key !== this.lead.s.key) { if (l.loading || !l.content) return; this.content = l.content; this.me = new Follow(); this.me.prev = { time: l.time, now, paused: l.paused }; this.lead.load(l.key, l.time, now, l.paused); this.all({ load: invite.content(l.content), s: this.lead.s }); return this.tell(); }
       if (!l) { if (this.lead.s.key) { this.lead.s = { key: null, paused: true, time: 0, at: now, hold: [] }; this.all({ s: this.lead.s, idle: true }); this.tell(); } return; }
       const r = this.me.step(l, this.lead.s, now); if (r.do) this.d.apply(r.do); if (r.say?.act) this.did(r.say, this.d.me().name, 'host'); else if (r.say) { if (this.lead.hold('host', this.d.me().name, r.say.wait, now)) this.push(r.say.wait ? `Waiting for ${this.d.me().name}` : null); }
     } finally { this.busy = false; }
@@ -57,13 +60,14 @@ class Party {
   // ---- joining ----
   async join(p) {
     if (this.on) await this.end(); this.role = 'guest'; Object.assign(this, { id: p.id, key: p.key, hostName: p.host, content: p.content, list: [], onlyHost: false, problem: null, reach: 'joining', s: null, offset: 0, best: Infinity, me: new Follow() }); const run = this.run = {}; this.tell();
-    const w = await this.dial(p, run).catch(e => { if (this.run === run) { this.role = null; this.run = null; this.tell(); } throw e; }); if (this.run !== run) { w.sock.destroy(); throw new Error('Cancelled.'); } this.wire = w; this.reach = 'open'; this.again = p; this.wake(w, run); this.timer = setInterval(() => this.follow(), 300); this.pinger = setInterval(() => w.send({ ping: Date.now() }), 5000); w.send({ ping: Date.now() }); return this.state();
+    const w = await this.dial(p, run).catch(e => { if (this.run === run) { this.role = null; this.run = null; this.tell(); } throw e; }); if (this.run !== run) { w.sock.destroy(); throw new Error('Cancelled.'); } this.wire = w; this.reach = 'open'; this.again = p; this.wake(w, run); this.timer = setInterval(() => this.follow(), 300); this.pinger = setInterval(() => w.send({ ping: Date.now() }), 7000); w.send({ ping: Date.now() }); setTimeout(() => w.send({ ping: Date.now() }), 1200); setTimeout(() => w.send({ ping: Date.now() }), 2400); return this.state();
   }
   // Tries every address at once. The first that proves it knows the key wins
   dial(p, run) {
     return new Promise((ok, no) => {
-      let left = p.addresses.length, done = false; const socks = [], fail = () => { if (--left <= 0 && !done) { done = true; clearTimeout(t); no(new Error(`Could not reach ${p.host}. Ask if the party is running, and for a fresh link.`)); } }, t = setTimeout(() => { if (done) return; done = true; socks.forEach(s => s.destroy()); no(new Error(`Could not reach ${p.host}. Ask if the party is running, and for a fresh link.`)); }, 12e3);
-      for (const a of p.addresses) { const c = net.connect({ host: a, port: p.port }); socks.push(c); let w = null, first = '', dead = false; const end = () => { if (!dead) { dead = true; fail(); } }; c.setEncoding('utf8'); c.on('error', end); c.on('close', () => { end(); if (this.wire && this.wire === w) this.lost(run); });
+      let left = p.addresses.length + (this.d.relay && p.meet ? 1 : 0), done = false; const socks = [], fail = () => { if (--left <= 0 && !done) { done = true; clearTimeout(t); no(new Error(`Could not reach ${p.host}. Ask if the party is running, and for a fresh link.`)); } }, t = setTimeout(() => { if (done) return; done = true; socks.forEach(s => s.destroy()); no(new Error(`Could not reach ${p.host}. Ask if the party is running, and for a fresh link.`)); }, 15e3);
+      if (!left) return no(new Error(`Could not reach ${p.host}. Ask for a fresh link.`)); const from = [...p.addresses.map(a => () => net.connect({ host: a, port: p.port })), ...(this.d.relay && p.meet ? [() => relay.join(this.d.relay, p.key)] : [])];
+      for (const make of from) { const c = make(); socks.push(c); let w = null, first = '', dead = false; const end = () => { if (!dead) { dead = true; fail(); } }; c.setEncoding('utf8'); c.on('error', end); c.on('close', () => { end(); if (this.wire && this.wire === w) this.lost(run); });
         c.on('data', d => { if (w) return w.feed(d, m => { if (!done && m.hi) { done = true; clearTimeout(t); dead = true; socks.forEach(s => s !== c && s.destroy()); w.early = [m]; ok(w); return; } if (w.got) w.got(m); else w.early?.push(m); }); first += d; if (first.length > 500) return c.destroy(); const i = first.indexOf('\n'); if (i < 0) return; let j = null; try { j = JSON.parse(first.slice(0, i)); } catch { } if (!/^[0-9a-f]{32}$/.test(j?.n || '')) return c.destroy(); w = new Wire(c, p.key, j.n, false); const me = this.d.me(); w.send({ hello: { id: me.fid, name: me.name } }); }); }
     });
   }
@@ -85,7 +89,7 @@ class Party {
   finish() { clearInterval(this.timer); clearInterval(this.pinger); this.run = null; this.role = null; this.wire?.sock.destroy(); this.wire = null; this.s = null; this.d.apply({ rate: 1 }); this.tell(); }
   leave() { if (this.role === 'guest') this.finish(); }
   async end() {
-    if (this.role !== 'host') return this.leave(); this.all({ bye: true }); await Promise.all([...this.guests.values()].map(g => g.wire.sending)); clearInterval(this.timer); this.run = null; this.role = null; const s = this.server, gs = [...this.guests.values()], loose = [...this.loose]; this.server = null; this.guests = new Map(); setTimeout(() => { gs.forEach(g => g.wire.sock.destroy()); loose.forEach(c => c.destroy()); }, 300); s?.close(); this.address = null; this.d.apply({ rate: 1 }); this.tell(); await this.door?.close();
+    if (this.role !== 'host') return this.leave(); this.all({ bye: true }); await Promise.all([...this.guests.values()].map(g => g.wire.sending)); clearInterval(this.timer); this.run = null; this.role = null; const s = this.server, gs = [...this.guests.values()], loose = [...this.loose]; this.server = null; this.unmeetSoon = this.unmeet; this.unmeet = null; if (this.met) { this.pool.off('state', this.met); this.met = null; } this.guests = new Map(); setTimeout(() => { gs.forEach(g => g.wire.sock.destroy()); loose.forEach(c => c.destroy()); this.unmeetSoon?.(); this.unmeetSoon = null; }, 300); s?.close(); this.address = null; this.d.apply({ rate: 1 }); this.tell(); await this.door?.close();
   }
 }
 module.exports = { Party, PORT, WHY };
