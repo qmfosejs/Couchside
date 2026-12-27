@@ -16,7 +16,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TRY: ${{ github.ref_name == 'try-release' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, by its exact contents
       - name: Which version is this
         id: v
         run: |
@@ -33,7 +33,7 @@ jobs:
           grep -F 'Name "Couchside ${{ steps.v.outputs.short }}"' installer.nsi
           grep -F '"DisplayVersion" "${{ steps.v.outputs.full }}"' installer.nsi
           tail -n +2 RELEASE_NOTES.md | sed '/./,$!d' > /tmp/notes.md; test -s /tmp/notes.md
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.v.outputs.go == 'yes'
         with: { node-version: 22 }
       - name: Test and build
@@ -42,7 +42,7 @@ jobs:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq nsis p7zip-full
-          npm ci
+          npm ci --ignore-scripts
           npm test
           if [ -n "$TMDB_KEY" ]; then node -e "require('fs').writeFileSync('src/keys.json', JSON.stringify({ tmdb: process.env.TMDB_KEY.trim() }))"; echo "Built with a TMDB key"; fi
           CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win dir --x64 --publish never

@@ -1,16 +1,16 @@
 'use strict';
 // Lets a paired phone act as a remote and stay in sync. Only runs once someone connects a phone.
 const http = require('http'), os = require('os'), path = require('path'), crypto = require('crypto');
-const link = require('./core/link');
+const link = require('./core/link'), { inside, Pace } = require('./core/safe');
 const PORT = 47816;
 
 class Remote {
   // host: { store, emit, handle(message, phone) }
-  constructor(host) { Object.assign(this, host); this.pair = null; this.server = null; this.seen = new Map(); this.live = new Map(); } // live: keys kept only until restart, for a PC that cannot store them safely
+  constructor(host) { Object.assign(this, host); this.pair = null; this.server = null; this.seen = new Map(); this.live = new Map(); this.pace = new Pace(600, 60e3); this.tries = new Pace(20, 60e3); } // live: keys kept only until restart, for a PC that cannot store them safely
   get phones() { return this.store.data.phones ||= []; }
   start() {
     if (this.server) return this.ready;
-    this.store.data.pcId ||= crypto.randomUUID(); const s = this.server = http.createServer((q, r) => this.serve(q, r)); s.requestTimeout = 30e3;
+    this.store.data.pcId ||= crypto.randomUUID(); const s = this.server = http.createServer((q, r) => this.serve(q, r)); s.requestTimeout = 30e3; s.headersTimeout = 10e3; s.maxConnections = 40;
     this.ready = new Promise((ok, no) => { s.once('listening', ok); s.once('error', e => { this.server = null; no(e.code === 'EADDRINUSE' ? new Error('Another program is using the connection phones need. Restart your PC and try again.') : e); }); s.listen(this.port || PORT); }); this.ready.then(() => this.announce(), () => { });
     return this.ready;
   }
@@ -34,7 +34,9 @@ class Remote {
     const done = (code, o) => { if (!r.writableEnded) r.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o)); };
     try {
       if (q.method !== 'POST' || q.headers['x-couchside'] !== '1') return done(404, {}); // web pages cannot send this header without asking
-      const parts = []; let n = 0; for await (const c of q) { n += c.length; if (n > 12e6) return q.destroy(); parts.push(c); }
+      // Phones are on the same Wi-Fi. Anyone else, and anyone in a hurry, is turned away before a word is read
+      const from = q.socket.remoteAddress || ''; if (!inside(from) || !this.pace.ok(from) || /^\/pair[12]$/.test(q.url) && !this.tries.ok(from)) { q.resume(); return done(429, {}); } const most = q.url === '/x' && this.phones.length ? 12e6 : 8e3;
+      const parts = []; let n = 0; for await (const c of q) { n += c.length; if (n > most) return q.destroy(); parts.push(c); }
       const m = JSON.parse(Buffer.concat(parts).toString() || '{}'), p = this.pair && this.pair.until > Date.now() ? this.pair : null;
       if (q.url === '/hello') return done(200, { app: 'couchside', name: os.hostname(), id: this.store.data.pcId, pairing: !!p && !p.phonePub });
       if (q.url === '/pair1') { if (!p || p.phonePub || typeof m.pub !== 'string' || m.pub.length > 200) return done(403, { error: 'closed' }); p.phonePub = m.pub; p.name = String(m.name || 'Phone').slice(0, 40); p.mine = await link.keys(); p.nonce = link.b64(link.random(16)); return done(200, { commit: await link.commit(p.mine.pub, p.nonce) }); }

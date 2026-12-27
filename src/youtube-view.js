@@ -41,7 +41,7 @@ class YouTubeView {
     if (this.token !== token) return { guarded };
     const view = this.view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'youtube-preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
     const wc = view.webContents;
-    view.setBackgroundColor('#000000');
+    view.setBackgroundColor('#000000'); wc.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit' || this.view !== view) return; this.onGone?.(d); this.close(); this.emit('yt-gone'); this.emit('app-note', 'The video stopped. Open it again to carry on where you were.'); });
     this.video = video; this.full = false; this.kid = kid;
     this.win.contentView.addChildView(view); this.layout(); wc.focus();
 

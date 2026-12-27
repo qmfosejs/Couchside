@@ -1,7 +1,23 @@
 [
  {
+  "v": "1.31",
+  "on": "2026-12-27T21:19:54Z",
+  "notes": [
+   "Safer",
+   "A full security check, with the gaps closed: pages can’t use your camera, microphone or location, and add-ons can’t reach other devices in your home",
+   "YouTube sign-ins are now encrypted on your PC",
+   "Phones and watch parties turn away strangers sooner, and someone you declined can’t keep asking",
+   "New",
+   "Problem reports: when something breaks, Couchside writes a short note with nothing personal in it. It stays on your PC unless you choose to send it. See Help in Settings",
+   "Better",
+   "If the menus, the player or a video stops working, Couchside brings you back by itself",
+   "Your profiles are backed up every day and survive a power cut",
+   "The National park theme needs half the graphics power, and themes rest while a video plays or Couchside is in the background"
+  ]
+ },
+ {
   "v": "1.30",
-  "on": "2026-12-27T20:11:55Z",
+  "on": "2026-12-27T21:13:46Z",
   "notes": [
    "New",
    "Vintage and Travel posters are now made from each title's own artwork. Vintage turns the real poster into an old print: pulp, lithograph or paperback. Travel turns its scene into a national park silkscreen with its place and year",

@@ -1,5 +1,5 @@
 'use strict';
-const { describe } = require('./streams');
+const { describe } = require('./streams'), { json: readJson, mayPoint } = require('./safe');
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 const API = 'https://api.strem.io/api/';
 
@@ -12,7 +12,7 @@ async function getJson(url, { timeout = 9000, ttl = 0, fetchImpl = fetch } = {})
   async function load() {
   const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeout), headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`The add-on answered with error ${res.status}`);
-  const value = await res.json();
+  const value = await readJson(res);
   if (ttl) { if (cache.size > 800) cache.clear(); cache.set(url, { value, until: Date.now() + ttl }); }
   return value;
   }
@@ -160,7 +160,7 @@ async function fetchStreams(addons, targets, grace = 3000) {
   const jobs = [], got = []; let good = () => { }; const enough = new Promise(ok => { good = ok; });
   for (const { type, id } of targets) for (const a of active(addons)) {
     if (!supports(a, 'stream', type, id)) continue; const n = jobs.length; got.push([]);
-    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => { got[n] = (r.streams || []).map(s => describe(s, a.manifest.name)).filter(Boolean); if (got.flat().filter(strong).length >= 2) good(); }));
+    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => { got[n] = (Array.isArray(r.streams) ? r.streams : []).slice(0, 2000).map(s => describe(s, a.manifest.name)).filter(s => s && (s.kind !== 'direct' || mayPoint(a.url, s.url))); if (got.flat().filter(strong).length >= 2) good(); }));
   }
   let t; await Promise.race([Promise.allSettled(jobs), enough.then(() => new Promise(ok => { t = setTimeout(ok, grace); }))]); clearTimeout(t);
   return { asked: jobs.length, streams: got.flat() };
@@ -168,7 +168,7 @@ async function fetchStreams(addons, targets, grace = 3000) {
 
 async function fetchSubtitles(addons, { type, id }) {
   const jobs = active(addons).filter(a => supports(a, 'subtitles', type, id)).map(a => getJson(resourceUrl(a, 'subtitles', type, id), { ttl: 30 * 60e3 }));
-  return (await Promise.allSettled(jobs)).flatMap(s => s.status === 'fulfilled' ? s.value.subtitles || [] : []);
+  return (await Promise.allSettled(jobs)).flatMap(s => s.status === 'fulfilled' && Array.isArray(s.value.subtitles) ? s.value.subtitles : []);
 }
 
 // ---- Stremio account ----

@@ -1,7 +1,7 @@
 'use strict';
 // A watch party. Whoever starts it hosts it from their own PC, only while it runs. Everything sent is encrypted with a key that is only in the invite.
 // Friends meet through servers both sides connect out to, which works with any router and provider. Only when none of those answers is the router asked to let friends in.
-const net = require('net'), crypto = require('crypto'); const link = require('./core/link'), invite = require('./core/invite'), { Follow, Lead } = require('./core/party-sync'), { Door } = require('./upnp'), relay = require('./relay');
+const net = require('net'), crypto = require('crypto'); const link = require('./core/link'), invite = require('./core/invite'), { Follow, Lead } = require('./core/party-sync'), { Door } = require('./upnp'), relay = require('./relay'), { Pace } = require('./core/safe');
 const PORT = 47820, MOST = 8, WHY = { 'router-silent': 'Friends in other homes can’t connect right now, because the servers that bring you together are not answering. Check your internet, or try again in a few minutes.', 'router-refused': 'Friends in other homes can’t connect right now, because the servers that bring you together are not answering. Check your internet, or try again in a few minutes.', 'provider-blocks': 'Friends in other homes can’t connect right now, because the servers that bring you together are not answering. Check your internet, or try again in a few minutes.' };
 
 // One encrypted line of text per message, numbered so that none can be repeated or moved
@@ -33,8 +33,9 @@ class Party {
   addresses() { return [...new Set([this.address, this.d.local()].filter(Boolean))]; }
   link(when = 0) { const a = this.addresses(); return a.length || this.pool ? invite.party({ meet: !!this.pool, host: this.d.me().name, fid: this.d.me().fid, id: this.id, key: this.key, addresses: a, port: this.port, when, content: this.content && invite.content(this.content) }) : null; }
   accept(c) {
-    c.on('error', () => { }); if (this.loose.size > 20 || this.guests.size >= MOST) return c.destroy(); this.loose.add(c); const nonce = crypto.randomBytes(16).toString('hex'), w = new Wire(c, this.key, nonce, true), slow = setTimeout(() => c.destroy(), 10e3); let g = null; c.write(JSON.stringify({ couchside: 1, n: nonce }) + '\n');
+    c.on('error', () => { }); if (this.loose.size > 20 || this.guests.size >= MOST) return c.destroy(); this.loose.add(c); const nonce = crypto.randomBytes(16).toString('hex'), w = new Wire(c, this.key, nonce, true), slow = setTimeout(() => c.destroy(), 10e3), pace = new Pace(120, 10e3); let g = null; c.write(JSON.stringify({ couchside: 1, n: nonce }) + '\n');
     c.on('data', d => w.feed(d, m => {
+      if (!pace.ok()) return c.destroy(); // nobody presses pause twelve times a second
       if (!g) { if (!m.hello || !/^[\w-]{8,40}$/.test(m.hello.id || '')) return c.destroy(); clearTimeout(slow); this.loose.delete(c); const id = m.hello.id; this.guests.get(id)?.wire.sock.destroy(); g = { id, name: invite.str(m.hello.name, 24) || 'A friend', wire: w, last: Date.now() }; this.guests.set(id, g); this.d.met({ fid: id, name: g.name }); this.d.say(`${g.name} joined`); w.send({ hi: { name: this.d.me().name, fid: this.d.me().fid }, list: this.members(), content: this.content, s: this.lead.s, only: this.onlyHost, now: Date.now() }); this.roll(`${g.name} joined`, id); return; }
       g.last = Date.now(); if (m.ping) return w.send({ pong: m.ping, now: Date.now() }); if (m.away !== undefined) { g.away = !!m.away; if (g.away && this.lead.gone(g.id, Date.now())) this.push(); return this.roll(); }
       if (m.wait !== undefined) { if (this.lead.hold(g.id, g.name, !!m.wait, Date.now())) this.push(m.wait ? `Waiting for ${g.name}` : null); return; }

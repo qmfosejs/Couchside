@@ -22,12 +22,13 @@ function hdrOf(text) {
 }
 
 function describe(stream, addonName) {
+  if (!stream || typeof stream !== 'object') return null;
   const hints = stream.behaviorHints || {};
   const text = [stream.name, stream.title, stream.description, hints.filename].filter(Boolean).join('\n');
   let kind = null;
-  if (stream.ytId) kind = 'youtube';
+  if (stream.ytId) kind = /^[\w-]{11}$/.test(stream.ytId) ? 'youtube' : null;
   else if (/^https?:/i.test(stream.url || '')) kind = 'direct';
-  else if (stream.infoHash) kind = 'torrent';
+  else if (/^([a-f0-9]{40}|[a-z2-7]{32})$/i.test(stream.infoHash || '')) kind = 'torrent'; // it becomes part of an address, so nothing else will do
   else if (/^magnet:/i.test(stream.url || '')) {
     const m = /btih:([a-f0-9]{40})/i.exec(stream.url);
     if (m) { kind = 'torrent'; stream = { ...stream, infoHash: m[1], url: undefined }; }

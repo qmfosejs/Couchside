@@ -11,14 +11,21 @@ class Store {
     this.file = file;
     this.data = { version: 1, addons: [], authKey: null, profiles: [] };
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); this.tidyRows(); }
-    catch (e) { if (e.code !== 'ENOENT') { try { fs.copyFileSync(file, file + '.damaged'); } catch { } } }
+    catch (e) {
+      // A file cut off by a power failure: keep it, and carry on from the copy of the day before
+      if (e.code !== 'ENOENT') try { fs.copyFileSync(file, file + '.damaged'); } catch { }
+      if (e.code !== 'ENOENT' || fs.existsSync(file + '.bak')) try { Object.assign(this.data, JSON.parse(fs.readFileSync(file + '.bak', 'utf8'))); this.restored = true; this.tidyRows(); } catch { }
+    }
   }
   // 1.26 gave every page a few rows to start with. An older arrangement is kept to go back to, and what was hidden on purpose stays hidden
   tidyRows() { for (const p of this.data.profiles) { if (p.rowsV >= 2) continue; p.rowsV = 2; const old = p.rows; if (!old || !Object.keys(old).length) continue; p.rowsOld = old; p.rows = {}; for (const [page, l] of Object.entries(old)) { const off = (l.off || []).filter(x => /^(couch|services|continue|mine:.*)$/.test(x)); if (off.length) p.rows[page] = { order: [], off, on: [] }; } } }
   save() {
     clearTimeout(this.t); this.t = null;
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.data));
+    // Once a day the file as it was is set aside, if it is whole
+    if (Date.now() - (this.backed || 0) > 864e5) { this.backed = Date.now(); try { const b = this.file + '.bak', old = fs.statSync(b, { throwIfNoEntry: false }); if (!old || Date.now() - old.mtimeMs > 864e5) { const t = fs.readFileSync(this.file, 'utf8'); if (JSON.parse(t).profiles?.length) { fs.writeFileSync(b + '.tmp', t); fs.renameSync(b + '.tmp', b); } } } catch { } }
+    // On the disk for certain before it takes the old one's place, so a power failure never leaves half a file
+    const h = fs.openSync(this.file + '.tmp', 'w', 0o600); try { fs.writeFileSync(h, JSON.stringify(this.data)); fs.fsyncSync(h); } finally { fs.closeSync(h); }
     fs.renameSync(this.file + '.tmp', this.file);
   }
   soon() { this.t ||= setTimeout(() => this.save(), 1500); }

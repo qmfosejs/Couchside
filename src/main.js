@@ -5,10 +5,14 @@ globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts 
 const createShared = require('./core/shared');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
-const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord');
+const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord'), createReports = require('./reports'), { bug } = require('./core/problems');
 
 if (process.env.COUCHSIDE_DATA) app.setPath('userData', process.env.COUCHSIDE_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
+require('./harden')();
+// Something unexpected is written down, and Couchside carries on instead of showing a Windows error box
+let reports = null; const early = [], problem = x => reports ? reports.add(x) : early.length < 10 && early.push(x);
+process.on('uncaughtException', e => { console.error(e); problem({ where: 'main', error: e }); }); process.on('unhandledRejection', e => { if (bug(e)) { console.error(e); problem({ where: 'main', error: e }); } });
 Menu.setApplicationMenu(null);
 
 let win, frame, ui, stage = null, stageParams = null, mini, origin, store, yt, shared, api, remote, blocker = null;
@@ -23,15 +27,17 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 const UI = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const { Ears } = require('./core/ears');
-const CSP = "default-src 'self'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'";
+const CSP = "default-src 'self'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
+    // Only this app's own pages, by this exact name. Another website that points its name here gets nothing
+    if (!['GET', 'HEAD'].includes(req.method) || req.headers.host !== `127.0.0.1:${server.address().port}`) { res.writeHead(403).end(); return; }
     let file; try { file = path.join(UI, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/[\\/]$/, '') || 'index.html'); } catch { res.writeHead(400).end(); return; }
     if (file === UI || file === UI + path.sep) file = path.join(UI, 'index.html');
     if (!file.startsWith(UI + path.sep)) { res.writeHead(403).end(); return; }
     fs.readFile(file, (err, body) => {
       if (err) { res.writeHead(404).end(); return; }
-      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP, 'referrer-policy': 'strict-origin-when-cross-origin', 'cache-control': 'no-cache' }).end(body);
+      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP, 'referrer-policy': 'strict-origin-when-cross-origin', 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' }).end(body);
     });
   });
   return new Promise(resolve => {
@@ -157,7 +163,8 @@ async function closeStage() { const v = stage; if (!v) return; await Promise.rac
 
 
 const buildApi = () => ({
-  ...shared.api,
+  ...shared.api, ...reports.api,
+  problem: x => { reports.add({ where: ['page', 'player'].includes(x?.where) ? x.where : 'page', name: x?.name, message: String(x?.message || ''), stack: String(x?.stack || '') }); },
   startStremio: () => player.startQuietly(),
   openExternal: url => { if (/^https?:\/\//i.test(url)) return shell.openExternal(url); },
   keepAwake(on) { if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; } },
@@ -234,7 +241,7 @@ const buildApi = () => ({
   // the page that plays shows and movies
   async openStage(params) {
     const tv = caster.device; handover = !!tv; await closeStage(); yt.close(); emit('yt-gone'); // the next thing chosen goes to the same TV
-    stageParams = { ...params, castTo: tv && { id: tv.id, name: tv.name } }; stage = appView({ enableBlinkFeatures: 'AudioVideoTracks' }); stage.setBackgroundColor('#000000'); win.contentView.addChildView(stage); layoutUi(); updatePads();
+    stageParams = { ...params, castTo: tv && { id: tv.id, name: tv.name } }; stage = appView({ enableBlinkFeatures: 'AudioVideoTracks' }); stage.setBackgroundColor('#000000'); const now = stage; now.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `player ${d.reason} ${d.exitCode}`, stack: '' }); dropStage(now); emit('app-note', 'The player stopped. Press play to carry on where you were.'); }); win.contentView.addChildView(stage); layoutUi(); updatePads();
     await stage.webContents.loadURL(origin + '/play.html'); handover = false; if (stage && mini.view !== stage && win.isFocused()) stage.webContents.focus();
   },
   stageParams: () => stageParams,
@@ -279,6 +286,7 @@ const buildApi = () => ({
     const key = await new Promise(resolve => {
       const w = new BrowserWindow({ parent: win, width: 1000, height: 760, title: 'Sign in to Stremio', autoHideMenuBar: true, webPreferences: { partition: 'persist:stremio-login', sandbox: true, contextIsolation: true } });
       let found = null;
+      w.webContents.on('will-navigate', e => { if (!/^https:/i.test(e.url)) e.preventDefault(); }); w.webContents.setWindowOpenHandler(({ url }) => /^(https:|about:blank)/i.test(url) ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { partition: 'persist:stremio-login', sandbox: true, contextIsolation: true } } } : { action: 'deny' });
       const t = setInterval(async () => { const k = await w.webContents.executeJavaScript(`location.hostname.endsWith('stremio.com')?(()=>{try{return JSON.parse(localStorage.getItem('profile')).auth.key}catch{return null}})():null`).catch(() => null); if (typeof k === 'string' && k) { found = k; w.close(); } }, 1500);
       w.on('closed', () => { clearInterval(t); resolve(found); });
       w.loadURL('https://web.stremio.com/#/intro').catch(() => { });
@@ -297,13 +305,13 @@ const buildApi = () => ({
 ipcMain.handle('api', async (e, method, args) => {
   if (e.senderFrame?.origin !== origin || (e.sender !== ui?.webContents && e.sender !== stage?.webContents) || !api || !Object.hasOwn(api, method)) return { error: 'Not allowed' };
   try { return { value: await shared.kids.guard(method, args, () => api[method](...args)) }; }
-  catch (err) { return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : err.message }; }
+  catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : err.message }; }
 });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); win.setFullScreen(on); } });
 
 app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const l = linkIn(args); if (l) parties ? parties.opened(l) : openedWith = l; });
 app.on('window-all-closed', () => app.quit());
-let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } post?.stop(); discord?.stop(); store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
+let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } post?.stop(); reports?.stop(); discord?.stop(); store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
 
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
@@ -323,10 +331,11 @@ app.whenReady().then(async () => {
   post = createPost({ store, meet: process.env.COUCHSIDE_DATA && !process.env.COUCHSIDE_MEET ? null : meeting(), emit: (n, x) => n !== 'post-new' ? emit(n, x) : nowForParty().catch(() => null).then(v => { const quiet = !!v && !v.paused && !v.ended; emit(n, { ...x, quiet }); if (quiet && x.kind !== 'ask') yt?.view?.webContents.send('say', x.title ? `${x.name} sent you ${x.title}` : x.kind === 'party' ? `${x.name} invited you to a watch party` : `${x.name}: ${x.text}`); }), profile: () => store.profile(shared.current), seal: k => shared.seal(k), unseal: k => shared.unseal(k) });
   discord = createDiscord({ profile: () => store.profile(shared.current), now: nowForParty });
   openedWith ||= linkIn(process.argv); if (app.isPackaged && process.platform === 'win32' && !process.env.COUCHSIDE_DATA) app.setAsDefaultProtocolClient('couchside');
+  reports = createReports({ store, emit, about: { app: app.getVersion(), system: process.platform === 'win32' ? `Windows ${Number(require('os').release().split('.')[2]) >= 22000 ? 11 : 10} (${require('os').release()})` : process.platform }, seal: k => shared.seal(k), unseal: k => shared.unseal(k), to: process.env.COUCHSIDE_REPORTS || require('../package.json').reports || null, relay: process.env.COUCHSIDE_RELAY, ...(process.env.COUCHSIDE_DATA && { wait: 200 }), folder: () => process.env.COUCHSIDE_DATA || path.join(app.getPath('downloads'), 'Claude Progress') });
+  for (const x of early.splice(0)) reports.add(x); if (!process.env.COUCHSIDE_DATA || process.env.COUCHSIDE_RELAY) reports.start(); app.on('child-process-gone', (_e, d) => { if (!['clean-exit', 'killed'].includes(d.reason)) problem({ where: 'process', name: 'Stopped', message: `${d.type} ${d.name || ''} ${d.reason} ${d.exitCode}`, stack: '' }); });
   api = buildApi(); origin = await serve();
   const own = session.defaultSession;
-  own.setPermissionRequestHandler((_w, p, cb) => cb(p === 'fullscreen'));
-  // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
+    // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
   const plain = (d, h) => { if (d.resourceType === 'media') for (const k of Object.keys(h)) if (/^origin$/i.test(k)) delete h[k]; return h; };
   own.webRequest.onBeforeSendHeaders((d, cb) => { const h = headerRules.size && headerRules.get(new URL(d.url).origin) || streamHeaders && stage && d.webContentsId === stage.webContents.id && !d.url.startsWith(origin) && !/^http:\/\/127\.0\.0\.1:11470\//.test(d.url) && streamHeaders; cb({ requestHeaders: plain(d, h ? { ...d.requestHeaders, ...h } : d.requestHeaders) }); });
   own.webRequest.onHeadersReceived((d, cb) => {
@@ -337,12 +346,14 @@ app.whenReady().then(async () => {
   win = new BrowserWindow({ width: 1360, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#15101d', title: 'Couchside', titleBarStyle: 'hidden', icon: path.join(UI, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'frame-preload.js'), sandbox: true, contextIsolation: true } });
   frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
-  ui = appView(); ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
+  // A part of Couchside that stopped comes back by itself instead of leaving an empty window
+  let fell = []; ui = appView(); ui.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `menus ${d.reason} ${d.exitCode}`, stack: '' }); fell = fell.filter(t => Date.now() - t < 60e3); if (fell.push(Date.now()) <= 3) setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.loadURL(origin + '/').catch(() => { }); }, 400); });
+  ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
   yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; }, id => shared.api.youtubeChapters(id));
   mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.view });
   mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
-  yt.area = () => frame.area();
+  yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area();
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
   layoutUi(); win.on('resize', layoutUi);

@@ -1,15 +1,14 @@
-Couchside 1.30
+Couchside 1.31
+
+Safer
+- A full security check, with the gaps closed: pages can’t use your camera, microphone or location, and add-ons can’t reach other devices in your home
+- YouTube sign-ins are now encrypted on your PC
+- Phones and watch parties turn away strangers sooner, and someone you declined can’t keep asking
 
 New
-- Vintage and Travel posters are now made from each title's own artwork. Vintage turns the real poster into an old print: pulp, lithograph or paperback. Travel turns its scene into a national park silkscreen with its place and year
-- Anime in Vintage shows the oldest manga cover, or a manga-style print. Episode pictures stay as they are
-- Subscribe and Unsubscribe while you watch a YouTube video, and on channel pages
-- A bell for any channel: Couchside tells you when it uploads
-- Your streaming services in one small line on top of Shows and Movies
+- Problem reports: when something breaks, Couchside writes a short note with nothing personal in it. It stays on your PC unless you choose to send it. See Help in Settings
 
 Better
-- Finished posters are kept on your PC, so each is made only once
-- The normal poster shows until its print is ready
-
-Fixed
-- Saving something in Settings no longer folds up the part you are in
+- If the menus, the player or a video stops working, Couchside brings you back by itself
+- Your profiles are backed up every day and survive a power cut
+- The National park theme needs half the graphics power, and themes rest while a video plays or Couchside is in the background
