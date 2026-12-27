@@ -287,7 +287,7 @@ const buildApi = () => ({
   popOut: () => mini.open(true),
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  fullscreen: on => win.setFullScreen(on ?? !win.isFullScreen()),
+  fullscreen: on => on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
 
@@ -329,7 +329,7 @@ app.whenReady().then(async () => {
     cb({ responseHeaders: { ...headers, 'Access-Control-Allow-Origin': ['*'] } });
   });
   win = new BrowserWindow({ width: 1360, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#15101d', title: 'Couchside', titleBarStyle: 'hidden', icon: path.join(UI, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'frame-preload.js'), sandbox: true, contextIsolation: true } });
-  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } });
+  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   ui = appView(); ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
   yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; });
