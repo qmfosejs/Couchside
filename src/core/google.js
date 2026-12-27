@@ -19,10 +19,12 @@ function readClient(text) {
 const LATER = 'Couchside Watch Later';
 class GoogleError extends Error { constructor(message, code) { super(message); this.code = code; } }
 
+// A short hiccup on the way to Google is tried once more before anyone is told
+async function reach(url, options) { for (let n = 0; ; n++) { try { const r = await fetch(url, { ...options(), signal: AbortSignal.timeout(20000) }); if (r.status < 500 || n) return r; } catch { if (n) throw new GoogleError('Couchside could not reach Google. Check your internet connection and try again.', 'net'); } await new Promise(r => setTimeout(r, 900)); } }
 async function token(params) {
-  const r = await fetch(TOKEN, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
+  const r = await reach(TOKEN, () => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() }));
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new GoogleError(j.error === 'invalid_grant' ? 'Your YouTube connection has ended. Connect again in Settings.' : `Google refused the connection (${j.error || r.status}).`, j.error === 'invalid_grant' ? 'expired' : 'refused');
+  if (!r.ok) throw new GoogleError(j.error === 'invalid_grant' ? 'Google signed Couchside out of your YouTube. Connect again to fix it.' : `Google refused the connection (${j.error || r.status}).`, j.error === 'invalid_grant' ? 'expired' : 'refused');
   return j;
 }
 
@@ -70,8 +72,9 @@ class Account {
       .then(t => { this.access = t.access_token; this.until = Date.now() + (t.expires_in - 90) * 1000; }).finally(() => { this.pending = null; });
     await this.pending; return this.access;
   }
-  async _get(path, params, body, method) {
-    const r = await fetch(`${API}${path}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(20000), headers: { authorization: `Bearer ${await this._access()}`, ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }), ...(method && { method }) });
+  async _get(path, params, body, method, again = false) {
+    const bearer = await this._access(), url = `${API}${path}?${new URLSearchParams(params)}`, how = () => ({ headers: { authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }), ...(method && { method }) });
+    const r = body || method ? await fetch(url, { ...how(), signal: AbortSignal.timeout(20000) }) : await reach(url, how); if (r.status === 401 && !again) { this.access = null; return this._get(path, params, body, method, true); } // the pass ran out early: get a new one
     if (r.status === 204) return null;
     if (r.ok) return r.json();
     const j = await r.json().catch(() => ({})), e = j.error || {}, why = JSON.stringify(e);
@@ -83,7 +86,7 @@ class Account {
     if (/commentTextTooLong/.test(why)) throw new GoogleError('That comment is too long for YouTube. Shorten it and try again.', 'long');
     if (/^playlist/.test(path)) { if (r.status === 404) throw new GoogleError('That list is no longer on YouTube.', 'gone'); if (r.status === 400 || r.status === 403 || r.status === 409) throw new GoogleError('YouTube could not save that video. Try again in a minute.', 'refused'); }
     if (body && (r.status === 400 || r.status === 403)) throw new GoogleError('YouTube did not accept that comment. The channel may limit who can comment.', 'refused');
-    if (r.status === 401) { this.access = null; throw new GoogleError('Your YouTube connection has ended. Connect again in Settings.', 'expired'); }
+    if (r.status === 401) { this.access = null; throw new GoogleError('Google signed Couchside out of your YouTube. Connect again to fix it.', 'expired'); }
     throw new GoogleError(`YouTube answered with error ${r.status}. Try again in a minute.`, 'other');
   }
   async _cached(key, ms, fn) { const c = this.cache.get(key); if (c && c.until > Date.now()) return c.value; const value = await fn(); this.cache.set(key, { value, until: Date.now() + ms }); return value; }

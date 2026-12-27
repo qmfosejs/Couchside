@@ -87,11 +87,14 @@ class YouTube {
   async search(q) { return extractVideos(pageData(await this._page(`/results?search_query=${encodeURIComponent(q)}&sp=EgIQAQ%253D%253D`))).slice(0, 40); }
   async related(id) { return extractVideos(pageData(await this._page(`/watch?v=${encodeURIComponent(id)}`)).contents || {}).filter(v => v.id !== id).slice(0, 30); }
   async channelUploads(channel) {
-    const xml = await this.fetchPage(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.id)}`);
-    return parseFeed(xml, channel);
+    const xml = await this.fetchPage(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.id)}`).catch(() => ''); if (/<feed|<entry>/.test(xml)) return parseFeed(xml, channel);
+    // The feed does not answer: the channel's own page has the same videos
+    return extractVideos(pageData(await this._page(`/channel/${encodeURIComponent(channel.id)}/videos`))).slice(0, 15).map(v => ({ ...v, channel: channel.name, channelId: channel.id, date: agoTime(v.published) }));
   }
 }
 
+// “3 days ago”, as a moment
+const agoTime = (t, now = Date.now()) => { const m = /(\d+)\s*(second|minute|hour|day|week|month|year)/i.exec(t || ''); return m ? now - m[1] * { second: 1e3, minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 26298e5, year: 315576e5 }[m[2].toLowerCase()] : /live|watching/i.test(t || '') ? now : now - 30 * 864e5; };
 const unxml = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
 function parseFeed(xml, channel) {
   return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => {
@@ -123,4 +126,4 @@ async function newest(yt, channels, limit = 60) {
   return { videos: all.sort((a, b) => b.date - a.date).slice(0, limit), failed };
 }
 
-module.exports = { ago, newest, YouTube, extractVideos, pageData, parseFeed };
+module.exports = { ago, newest, YouTube, extractVideos, pageData, parseFeed, agoTime };

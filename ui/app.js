@@ -292,12 +292,23 @@ function continueRow(kind) {
   fill(); if (kind !== 'youtube') call('continueCheck').then(changed => { if (changed && slot.isConnected) fill(); }).catch(() => { });
   slot.refresh = fill; return slot;
 }
+// Says what is wrong with the YouTube sign-in, with the button that fixes it right there
+function ytFix(p, then) {
+  const err = h('p', { class: 'err' }), kids = [h('p', { class: 'note' }, p.message)], go1 = (l, f, main) => h('button', { class: `btn small${main ? ' main' : ''}`, onclick: async e => { const b = e.currentTarget, was = b.textContent; b.disabled = true; err.textContent = ''; try { await f(b); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; b.textContent = was; } } }, l);
+  const connect = go1('Connect again', async b => { b.textContent = 'Waiting for your browser…'; if (await call('youtubeConnect')) { toast('YouTube is connected again'); await loadYouTube(); then(); } }, true), why = go1('Signed out every week?', async () => weekly());
+  if (p.code === 'expired' || p.code === 'refused') kids.push(connect, why); else if (p.code === 'quota') { /* it comes back by itself */ } else if (p.code === 'sealed' || p.code === 'api-off') kids.push(go1('Fix it in Settings', async () => { closeSheets(); go('settings'); setTimeout(() => document.querySelector('#yt-settings')?.scrollIntoView({ block: 'start' }), 400); }, true)); else kids.push(go1('Try again', async () => { await call('youtubeRecheck').catch(() => { }); then(); }, true));
+  return h('div', { class: 'yt-fix', role: 'status' }, kids, err);
+}
+function weekly() {
+  const close = modal(h('h2', {}, 'Stop Google signing you out'), h('p', {}, 'While your Google key is marked “Testing”, Google ends its sign-ins after 7 days. One setting stops that.'), h('ol', { class: 'steps' }, h('li', {}, h('p', {}, 'Open Google’s page, signed in as the account that made the key.'), h('button', { class: 'btn', onclick: () => call('googlePage', 'audience') }, 'Open the page')), h('li', {}, h('p', {}, 'If it says “Testing”, press “Publish app”, then “Confirm”. If it already says “In production”, there is nothing to change.')), h('li', {}, h('p', {}, 'Come back and press Connect again. The new sign-in stays.'))), h('p', { class: 'note' }, 'Publishing does not make anything of yours public. The key is still only on this PC. Google may show a page that says it has not checked this app. That is your own key: choose Advanced, then continue.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => close() }, 'Done')));
+}
 function uploadsRow(grid = false) {
   const slot = h('div');
   const wrap = kids => grid ? h('section', { class: 'row' }, h('header', {}, h('h2', {}, 'New from channels you follow')), kids) : null;
   const fill = async () => {
     slot.replaceChildren(row('New from channels you follow', ghosts(true, 5)));
     let r; try { r = await call('youtubeUploads'); } catch (e) { r = { videos: [], state: 'error', message: e.message }; }
+    const fix = r.problem && ytFix(r.problem, fill); if (r.videos.length && fix) { const one = row('New from channels you follow', r.videos.map(v => videoCard(v))); one.querySelector('header').after(fix); return slot.replaceChildren(one); } if (fix) return slot.replaceChildren(h('section', { class: 'row' }, h('header', {}, h('h2', {}, 'New from channels you follow')), fix));
     if (r.videos.length) return slot.replaceChildren(grid ? wrap(h('div', { class: 'grid wide' }, r.videos.map(v => videoCard(v)))) : row('New from channels you follow', r.videos.map(v => videoCard(v))));
     const msg = { none: 'Connect your YouTube account to see new videos from the channels you subscribe to, or follow channels from YouTube search.', ok: 'No new videos right now.', problem: r.problem?.message, error: r.message }[r.state];
     slot.replaceChildren(h('section', { class: 'row' }, h('header', {}, h('h2', {}, 'New from channels you follow')), h('div', { class: 'empty' }, h('p', { class: 'note' }, msg),
@@ -756,7 +767,7 @@ function youtubeSection() {
   function draw() {
     const kids = [h('h2', {}, `YouTube for ${me.name}`)], p = yt.problem;
     if (ytSigned && p?.code === 'api-off') kids.push(h('p', { class: 'note' }, 'You are connected, with one step left. Open the page, choose Enable, wait a minute, then check again.'), h('div', { class: 'actions' }, btn('Open the page', () => call('googlePage', 'api'), true), btn('Check again', async () => { await call('youtubeRecheck'); await again(); })));
-    else if (ytSigned) kids.push(h('p', { class: 'note' }, p ? p.message : `Connected. ${yt.subscribed?.length || 0} subscriptions, only in this profile. Videos play here in Couchside.`), h('div', { class: 'actions' }, p?.code === 'expired' && btn('Connect again', connect, true), btn('Disconnect YouTube', async () => { await call('youtubeSignOut'); toast('YouTube disconnected'); await again(); })));
+    else if (ytSigned) kids.push(h('p', { class: 'note' }, p ? p.message : `Connected. ${yt.subscribed?.length || 0} subscriptions, only in this profile. Videos play here in Couchside.`), h('div', { class: 'actions' }, ['expired', 'refused'].includes(p?.code) && btn('Connect again', connect, true), ['expired', 'refused'].includes(p?.code) && btn('Signed out every week?', async () => weekly()), btn('Disconnect YouTube', async () => { await call('youtubeSignOut'); toast('YouTube disconnected'); await again(); })));
     else if (phone) return sec.replaceChildren(kids[0], h('p', { class: 'note' }, 'To use your own YouTube account, connect it in Couchside on your PC, then connect this phone to the PC. It comes across by itself. Until then, follow channels here with the Follow button under any video.'));
     else kids.push(h('p', { class: 'note' }, 'You do this once per profile. Use a computer browser signed in to the YouTube account this profile should use.'),
       h('ol', { class: 'steps' },

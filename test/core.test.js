@@ -408,3 +408,10 @@ t('messages when both are there: instant, received and read, the slow relay left
   B.p.receipts = false; a.equal(mine().state, 'got'); K.api.postSend(key(B), { text: 'Yes' }); await until(() => B.api.postState().friends[0].unread === 1); B.api.postChat(key(K)); await wait(250); a.equal(K.api.postChat(key(B)).messages.at(-1).state, 'got');
   K.post.stop(); await wait(100); B.api.postSend(key(K), { text: 'Still there?' }); a.equal(posts, 0); await until(() => posts === 1); a.ok(!m.log.some(([, x]) => /Movie|Kim|Bran/.test(x))); B.post.stop(); B.pool.close(); K.pool.close(); m.stop();
 });
+
+t('new uploads: when a channel’s feed does not answer, its own page is read, newest first, no Shorts', async () => {
+  const a = require('node:assert/strict'), { YouTube, newest, agoTime } = require('../src/core/youtube'), now = Date.now(), V = (id, title, when, extra = {}) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: 'X' }] }, publishedTimeText: { simpleText: when }, lengthText: { simpleText: '10:00' }, ...extra } }), asked = [];
+  a.ok(Math.abs(agoTime('3 days ago', now) - (now - 3 * 864e5)) < 5); a.ok(agoTime('2 hours ago', now) > agoTime('1 day ago', now));
+  const page = { contents: [V('aaaaaaaaaa1', 'Old one', '2 weeks ago'), V('aaaaaaaaaa2', 'New one', '4 hours ago'), V('aaaaaaaaaa3', 'A short', '1 hour ago', { navigationEndpoint: { reelWatchEndpoint: {} } })] }, yt = new YouTube(async u => { asked.push(u); if (/feeds/.test(u)) throw new Error('404'); return `<script>var ytInitialData = ${JSON.stringify(page)};</script>`; });
+  const r = await newest(yt, [{ id: 'UCfallback', name: 'Garage' }]); a.deepEqual(r.videos.map(v => [v.title, v.channel]), [['New one', 'Garage'], ['Old one', 'Garage']]); a.equal(r.failed, 0); a.equal(asked.length, 2);
+});

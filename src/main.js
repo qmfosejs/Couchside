@@ -193,6 +193,7 @@ const buildApi = () => ({
   },
   googlePage(which) {
     const project = unseal(profile().google)?.client.project;
+    if (which === 'audience') return shell.openExternal('https://console.cloud.google.com/auth/audience' + (project ? '?project=' + encodeURIComponent(project) : ''));
     return shell.openExternal(which === 'client' ? 'https://console.cloud.google.com/auth/overview/personal' : 'https://console.cloud.google.com/apis/library/youtube.googleapis.com' + (project ? '?project=' + encodeURIComponent(project) : ''));
   },
   stremioReady: () => player.serverUp(),

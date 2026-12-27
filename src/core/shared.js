@@ -421,11 +421,13 @@ const api = {
   youtubeSearch: q => youtube(profile().id).search(q),
   async youtubeUploads() {
     const p = profile(), a = account(p); let subs = [], problem = null;
-    if (a) try { subs = await a.subscriptions(); } catch (e) { problem = { code: e.code || 'other', message: e.message }; }
+    // The channels are remembered, so a sign-in that stopped working never takes the row away
+    if (a) try { subs = await a.subscriptions(); const kept = subs.map(c => ({ id: c.id, name: c.name })); if (JSON.stringify(kept) !== JSON.stringify(p.subsKept)) { p.subsKept = kept; store.soon(); } } catch (e) { problem = { code: e.code || 'other', message: e.message }; subs = p.subsKept || []; }
+    else if (p.google) { problem = { code: 'sealed', message: 'Windows could not open your saved YouTube connection. Connect again in Settings.' }; subs = p.subsKept || []; }
     const channels = [...new Map([...subs, ...p.follows].map(c => [c.id, c])).values()];
     if (!channels.length) return { videos: [], state: problem ? 'problem' : a ? 'ok' : 'none', problem };
     const { videos, failed } = await newest(youtube(p.id), channels);
-    if (!videos.length && failed) throw new Error('YouTube is not answering. Check your internet connection and try again.');
+    if (!videos.length && failed) throw new Error('YouTube is not answering right now. Check your internet connection, or try again in a few minutes.');
     if (a && !problem) try { // lengths, and leave out premieres that have not started
       const info = new Map((await a.byIds(videos.slice(0, 50).map(v => v.id))).map(v => [v.id, v]));
       for (const v of videos) { const i = info.get(v.id); if (i) Object.assign(v, { length: i.length, duration: i.duration, live: i.live, upcoming: i.upcoming }); }

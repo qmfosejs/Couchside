@@ -409,3 +409,4 @@ main{position:relative}.edit-rows{position:absolute;z-index:3;top:84px;right:var
 body:has(.player.idle):not(.docked) .chat-bubble:not(:has(.count)){opacity:.25}.switch-line{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center;max-width:680px;padding:10px 0}.switch-line .note{margin:2px 0 0}
 #discord-settings>.btn{justify-self:start;width:fit-content}
 .sub-timing{border-top:1px solid var(--line);margin-top:6px}.sub-timing>div{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;text-align:center}.sub-timing .note{display:block;max-width:290px;font-size:13px}
+.yt-fix{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:8px var(--edge) 14px;padding:11px 16px;border-radius:9px;background:color-mix(in srgb,var(--accent) 13%,var(--raise));max-width:920px}.yt-fix .note{margin:0;color:var(--text);flex:1 1 320px}.yt-fix .err:empty{display:none}.page .yt-fix{margin-inline:0}
