@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu, clipboard, Tray } = require('electron');
 const http = require('http'), fs = require('fs'), path = require('path');
 globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts }); // follows Windows proxy and certificate settings
 const createShared = require('./core/shared');
@@ -87,6 +87,14 @@ const fromPhone = {
     doors?.close(); doors = await new cast.Door().open('0.0.0.0', remote.address()); doors.headers = clean.headers || {}; return { mode: out.mode, url: doors.link(out.url) };
   },
 };
+// ---- new versions: looked for every few minutes, and told once ----
+let toldOf = null, bubble = null;
+async function watchUpdates() {
+  const u = await updates.check().catch(() => null); if (!u || u.version === toldOf) return; toldOf = u.version; const show = { version: u.version, notes: u.notes, size: u.size }; emit('update-found', show); if (win.isFocused() || process.platform !== 'win32') return;
+  // Behind other windows or minimized: a Windows notification. Pressing it opens the update
+  bubble?.destroy(); bubble = new Tray(path.join(UI, 'icon.png')); bubble.setToolTip(`Couchside ${u.version} is ready`); const open = () => { bubble?.destroy(); bubble = null; if (win.isMinimized()) win.restore(); win.show(); win.focus(); emit('update-open', show); };
+  bubble.on('click', open); bubble.on('balloon-click', open); bubble.displayBalloon({ title: `Couchside ${u.version} is ready`, content: 'Press here to see what is new and update.', iconType: 'custom', icon: path.join(UI, 'icon.png') }); win.flashFrame(true);
+}
 // ---- stop timer ----
 let stopAt = 0, stopTick = null;
 // ---- watching with friends ----
@@ -138,7 +146,7 @@ function appView(preferences) {
 }
 function dropStage(v) {
   if (!v) return; if (!mini.forget(v)) win.contentView.removeChildView(v);
-  if (stage === v) { stage = null; stageHidden = false; api.keepAwake(false); } v.webContents.close(); updatePads(); emit('stage-closed'); if (win.isFocused()) frontView().webContents.focus();
+  if (stage === v) { shared.preloadStop(); stage = null; stageHidden = false; api.keepAwake(false); } v.webContents.close(); updatePads(); emit('stage-closed'); if (win.isFocused()) frontView().webContents.focus();
 }
 // Saves the exact spot before the player goes away
 async function closeStage() { const v = stage; if (!v) return; await Promise.race([v.webContents.executeJavaScript('window.couchsideStop&&window.couchsideStop();0').catch(() => { }), new Promise(r => setTimeout(r, 800))]); if (stage === v) dropStage(v); }
@@ -282,7 +290,7 @@ let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { b
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
   shared = createShared({
-    store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
+    store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
     async youtubePage(id, url) {
       const ses = partition(id); await protect(ses); const r = await ses.fetch(url, { credentials: 'include', signal: AbortSignal.timeout(20000), headers: { 'accept-language': 'en-US,en;q=0.9' } });
@@ -326,6 +334,7 @@ app.whenReady().then(async () => {
   await ui.webContents.loadURL(origin + '/'); win.show(); ui.webContents.focus(); if (openedWith) parties.opened(openedWith);
   if (remote.phones.length) remote.start().catch(() => { });
   if (store.data.startFirefox) firefox.quietly();
+  if (!process.env.COUCHSIDE_DATA) { setTimeout(watchUpdates, 20e3); setInterval(watchUpdates, 5 * 60e3); }
   shared.autoSync(0); setInterval(() => shared.autoSync(60e3), 10 * 60e3);
   // A kid profile's TV time, by the clock or for the day
   let upFor = null; setInterval(() => { const id = shared.current, p = store.profile(id); if (!p?.kid) { upFor = null; return; } if (shared.kids.isUp(p)) { if (upFor !== id) { upFor = id; stopEverything(true); } } else upFor = null; }, 2000);

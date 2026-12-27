@@ -295,3 +295,23 @@ t('kids: age range, settings kept in bounds, and YouTube judged carefully', () =
   const v = (title, o) => ({ title, channel: 'Fossil Friends', duration: 600, ...o }); a.ok(K.looksSafe(v('How dinosaurs lived'), k)); for (const t of ['Scary dinosaurs', 'Dinosaur PRANK', 'Spiders in space', 'What?!! Dinosaurs', 'Learn C++', 'Tiny #shorts']) a.ok(!K.looksSafe(v(t), k), t); a.ok(!K.looksSafe(v('Dinosaurs', { live: true }), k)); a.ok(!K.looksSafe(v('Dinosaurs', { duration: 30 }), k)); a.ok(K.looksFine(v('The skilled gunner bird'), k), 'words only match whole words');
   a.ok(K.pageSafe('"isFamilySafe":true,"category":"Film \\u0026 Animation"')); a.ok(!K.pageSafe('"isFamilySafe":false,"category":"Education"')); a.ok(!K.pageSafe('"isFamilySafe":true,"category":"Gaming"')); a.ok(!K.pageSafe('"category":"Education"')); a.ok(!K.pageSafe('"status":"LOGIN_REQUIRED","isFamilySafe":true,"category":"Education"'));
 });
+
+t('health: plain reasons, and a wait that only real progress restarts', () => {
+  const { look } = require('../src/core/health'), x = { kind: 'torrent', resolution: 1080, size: 0 }; let r = look(x, 'start', { peers: 0, sending: 0, mbps: 0 }, 1000); a.match(r.text, /Nobody has answered/); a.equal(r.left, 20);
+  for (let s = 2; s < 15; s++) r = look(x, 'start', { peers: 3, sending: 0, mbps: 0 }, s * 1000); a.match(r.text, /found 3 people, but nobody is sending/); a.equal(r.left, 7);
+  r = look(x, 'start', { peers: 3, sending: 2, mbps: 12 }, 15000); a.equal(r.left, null); a.match(r.text, /12 Mbps from 2 people/); r = look(x, 'start', { peers: 3, sending: 1, mbps: 1 }, 16000); a.equal(r.left, 40); a.match(r.text, /slow: 1.0 Mbps from 1 person. This video needs about 5.0 Mbps/);
+  const h = { kind: 'direct', from: 'Real-Debrid' }; a.equal(look(h, 'stall', null, 0).text, 'Real-Debrid stopped sending the video'); for (let s = 1; s < 15; s++) r = look(h, 'stall', null, s * 1000); a.equal(r.left, 0);
+});
+
+t('streams: a slow add-on does not hold up a good copy; outros guessed from neighbours', async () => {
+  const A2 = require('../src/core/addons'), S2 = require('../src/core/skips'), was = globalThis.fetch, j = o => ({ ok: true, json: async () => o }), ad = n => ({ url: `https://${n}.x/manifest.json`, enabled: true, manifest: { name: n, resources: ['stream'], types: ['series'], idPrefixes: ['tt'], catalogs: [] } });
+  try {
+    globalThis.fetch = async u => { if (u.includes('slow.x')) await new Promise(r => setTimeout(r, 3000)); return j({ streams: [1, 2].map(n => ({ name: 'A 1080p', title: '👤 50', infoHash: (u.includes('slow') ? 'a' : 'b').repeat(39) + n })) }); }; const at = Date.now(), r = await A2.fetchStreams([ad('slow'), ad('fast')], [{ type: 'series', id: 'tt1:1:1' }], 200); a.equal(r.streams.length, 2); a.ok(Date.now() - at < 1000);
+    const o = { 4: [1307, 1420], 6: [1310, 1422], 3: [1300, 1412], 7: null }; globalThis.fetch = async u => { const e = new URL(u).searchParams.get('episode'); return u.includes('introdb') ? j({ outro: o[e] ? { start_sec: o[e][0], end_sec: o[e][1], confidence: 1 } : null }) : j({ segments: {} }); }; const g = await S2.episodeSkips({ imdb: 'tt7777777', season: 1, episode: 5, duration: 1413 }); a.deepEqual(g, [{ kind: 'outro', start: 1301, end: 1413, sure: true }]);
+  } finally { globalThis.fetch = was; }
+});
+
+t('streams: a well shared copy beats a sharper one that hardly anybody has', () => {
+  const T = (n, k) => describe({ name: n, infoHash: k.repeat(40) }, 'X'), best = (...l) => { const x = rank(l.map((n, i) => T(n, 'abcdef'[i])))[0]; return `${x.resolution}/${x.seeds}`; };
+  a.equal(best('4k 👤 32', '1080p 👤 182', '1080p 👤 11'), '1080/182'); a.equal(best('4k 👤 300', '1080p 👤 900'), '2160/300'); a.equal(best('1080p 👤 3', '720p 👤 40'), '720/40'); a.equal(best('1080p 👤 30', '720p 👤 400'), '1080/30');
+});

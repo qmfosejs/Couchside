@@ -77,6 +77,8 @@ let pcLinked = false; if (phone) { const see = () => call('pcState').then(s => {
 let update = null;
 const updateBtn = h('button', { class: 'btn main small update', style: { display: 'none' }, onclick: () => updateForm() }, 'Update');
 async function lookForUpdate() { update = await call('updateCheck'); updateBtn.style.display = update ? '' : 'none'; if (me) notes.refresh(); return update; }
+listeners['update-found'] = u => { update = u; if (!me?.kid) { updateBtn.style.display = ''; if (me) { notes.refresh(); toast(`Couchside ${u.version} is ready. Press Update at the top`); } } };
+listeners['update-open'] = u => { update = u; if (me && !me.kid) { document.querySelectorAll('.modal').forEach(x => x.remove()); updateForm(); } };
 let firefoxIs = null; const startFirefox = { on: false, set: async v => { startFirefox.on = await call('firefoxStart', v); } };
 const openFirefoxGuide = at => firefoxGuide({ at, modal, listeners, name: me.name, start: startFirefox });
 async function lookAtFirefox() { if (phone) return; firefoxIs = await call('firefoxState').catch(() => null); startFirefox.on = !!firefoxIs?.start; notes.refresh(); }

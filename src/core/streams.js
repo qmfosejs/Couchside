@@ -55,13 +55,16 @@ function rank(streams, maxResolution = 0, mode = 'english', original = null) {
   }
   // Bad copies and dead torrents come last.
   const tier = s => s.poor || s.waiting ? 2 : s.kind === 'torrent' && s.seeds !== null && s.seeds < 2 ? 1 : 0;
+  // A sharper picture only wins when enough people share it. The bigger the file, the more it takes
+  const [steps, crowd] = [r => r >= 2160 ? 4 : r >= 1440 ? 3.5 : r >= 1080 ? 3 : r >= 720 ? 2 : 1, r => r >= 2160 ? 80 : r >= 1440 ? 50 : r >= 1080 ? 25 : r >= 720 ? 12 : 8];
+  const worth = s => steps(s.resolution) + (s.kind === 'torrent' && s.seeds !== null ? Math.min(0, Math.max(-3, Math.log2((s.seeds + 1) / crowd(s.resolution)))) : 0);
   const over = s => maxResolution && s.resolution > maxResolution ? 1 : 0;
   for (const s of list) s.fit = s.speech ? fit(s.speech, mode, original) : 1;
   return list.sort((a, b) =>
     tier(a) - tier(b)
     || b.fit - a.fit
     || over(a) - over(b)
-    || (over(a) ? a.resolution - b.resolution : b.resolution - a.resolution)
+    || (over(a) ? a.resolution - b.resolution : Math.abs(worth(b) - worth(a)) > 0.01 ? worth(b) - worth(a) : b.resolution - a.resolution)
     || (b.kind === 'direct') - (a.kind === 'direct')
     || b.ready - a.ready
     || Math.min(b.seeds ?? 0, 200) - Math.min(a.seeds ?? 0, 200)

@@ -42,6 +42,16 @@ async function torrentUrl(s, episode) {
 async function torrentStats(hash) { // two looks, because the first after a pause can read zero
   let best = null; for (let i = 0; i < 4; i++) { const s = await json(`${SERVER}/${hash}/stats.json`, {}, 4000).catch(() => null); if (s) { const now = { peers: s.unchoked || s.peers || 0, mbps: (s.downloadSpeed || 0) * 8 / 1e6 }; if (!best || now.mbps > best.mbps) best = { ...now, peers: Math.max(now.peers, best?.peers || 0) }; } await new Promise(r => setTimeout(r, 900)); } return best;
 }
+// One quick look, for while a video loads
+const torrentNow = hash => json(`${SERVER}/${hash}/stats.json`, {}, 3000).then(s => s ? { peers: s.peers || s.unchoked || 0, sending: s.unchoked || 0, mbps: (s.downloadSpeed || 0) * 8 / 1e6 } : null, () => null);
+// Starts a copy without playing it: opens it, reads what kind of file it is, and fetches the first part so it is already here later
+async function warm(s, { episode, bytes, signal, held = () => false }) {
+  if (s.kind === 'direct') { const r = await fetch(s.url, { headers: { ...s.headers, range: 'bytes=0-1' }, signal }); r.body?.cancel().catch(() => { }); return { ok: r.ok }; }
+  if (s.kind !== 'torrent' || !await startQuietly()) return { ok: false }; const url = await Promise.race([torrentUrl(s, episode), new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('stopped')), { once: true }))]);
+  json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: url })}`, {}, 40000).catch(() => { }); // also brings in the end of the file, where the index often is
+  const r = await fetch(url, { headers: { range: `bytes=0-${Math.round(bytes) - 1}` }, signal }); if (!r.ok || !r.body) return { ok: false }; const rd = r.body.getReader(); let got = 0;
+  while (got < bytes) { while (held() && !signal.aborted) await new Promise(ok => setTimeout(ok, 500)); const { value, done } = await rd.read(); if (done) break; got += value.length; } rd.cancel().catch(() => { }); return { ok: true, got };
+}
 function proxied(url, headers) {
   const u = new URL(url), q = new URLSearchParams({ d: u.origin });
   for (const [k, v] of Object.entries(headers)) q.append('h', `${k}:${v}`);
@@ -89,4 +99,4 @@ function toVtt(text) {
   return 'WEBVTT\n\n' + text.replace(/(\d+:\d{2}:\d{2}),(\d{3})/g, '$1.$2').replace(/\{\\[^}]*\}/g, '');
 }
 
-module.exports = { torrentStats, startQuietly, stopQuiet, prepare, serverUp, toVtt, SERVER };
+module.exports = { warm, torrentStats, torrentNow, startQuietly, stopQuiet, prepare, serverUp, toVtt, SERVER };

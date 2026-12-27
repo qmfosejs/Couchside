@@ -146,14 +146,16 @@ async function fetchMeta(addons, entry) {
   return best;
 }
 
-async function fetchStreams(addons, targets) {
-  const jobs = [];
+// Once a copy worth starting is in hand, slow add-ons only get a few more seconds
+const strong = s => s.kind !== 'elsewhere' && !s.poor && !s.waiting && (s.kind !== 'torrent' || s.seeds === null || s.seeds >= 5);
+async function fetchStreams(addons, targets, grace = 3000) {
+  const jobs = [], got = []; let good = () => { }; const enough = new Promise(ok => { good = ok; });
   for (const { type, id } of targets) for (const a of active(addons)) {
-    if (!supports(a, 'stream', type, id)) continue;
-    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => (r.streams || []).map(s => describe(s, a.manifest.name)).filter(Boolean)));
+    if (!supports(a, 'stream', type, id)) continue; const n = jobs.length; got.push([]);
+    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => { got[n] = (r.streams || []).map(s => describe(s, a.manifest.name)).filter(Boolean); if (got.flat().filter(strong).length >= 2) good(); }));
   }
-  const settled = await Promise.allSettled(jobs);
-  return { asked: jobs.length, streams: settled.flatMap(s => s.status === 'fulfilled' ? s.value : []) };
+  let t; await Promise.race([Promise.allSettled(jobs), enough.then(() => new Promise(ok => { t = setTimeout(ok, grace); }))]); clearTimeout(t);
+  return { asked: jobs.length, streams: got.flat() };
 }
 
 async function fetchSubtitles(addons, { type, id }) {

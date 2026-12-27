@@ -12,12 +12,12 @@ function read(j, mine) {
   if (!a.browser_download_url.toLowerCase().startsWith(`https://github.com/${REPO}/releases/download/`.toLowerCase())) return null;
   return { version: parts(j.tag_name).join('.').replace(/\.0$/, ''), notes: text(j.body), size: a.size, url: a.browser_download_url, digest: /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '')?.[1].toLowerCase() || null };
 }
-let found = null;
+let found = null, tag = null; // tag: GitHub's mark for the last answer, so an unchanged page costs next to nothing
 async function check() {
-  const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) });
-  if (r.status === 404) return found = null; // nothing published yet
+  const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', ...(tag && { 'if-none-match': tag }) }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  if (r.status === 304) return found; if (r.status === 404) return found = null; // nothing published yet
   if (!r.ok) throw new Error('Couchside could not check for updates. Try again later.');
-  return found = read(await r.json(), app.getVersion());
+  found = read(await r.json(), app.getVersion()); tag = r.headers.get('etag'); return found;
 }
 async function install(onProgress) {
   const u = found; if (!u) throw new Error('There is no update to install.');

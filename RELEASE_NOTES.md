@@ -1,11 +1,9 @@
-Couchside 1.21
+Couchside 1.22
 
-- Watch parties: watch the same thing with friends in other homes. One person pauses, everyone pauses. Press the people icon to start
-- Plan a party for later, or share a show or movie with a link
-- Everyone's profile remembers where the group left off
-- Kid profiles: choose ages, ratings, services and YouTube channels. Titles without a rating stay hidden until you rate them
-- Two kid themes, plus topics like learning, science, animals and math
-- TV time: when it runs out, only the parent code opens it again
-- Passwords for profiles
-- The mouse pointer hides while you watch
-- Friends need version 1.21 too. If Windows asks about your network, choose Allow
+- Slow episodes: Couchside now picks copies that plenty of people share, not just the sharpest one, and no longer waits for every add-on to answer
+- When a video hangs, a small box in the top right corner says why: nobody sharing the torrent, a slow connection, or your internet being down
+- It moves to another copy by itself much sooner and carries on from the same spot. Or press "Try another now" or "Keep waiting"
+- The next episode loads in the background while you watch. A dot on "Next episode" means it is ready
+- Outros: when an episode's credits are not listed, Couchside works them out from the episodes around it. If it can't, "Next episode" still shows up near the end
+- New versions are noticed within minutes, with a Windows notification when Couchside is in the background
+- Watch parties need 1.21 or newer for everyone

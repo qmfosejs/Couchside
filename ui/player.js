@@ -36,7 +36,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   vol.style.setProperty('--p', '100%');
   const subBtn = h('button', { class: 'txt', onclick: () => showSubs() }, 'Audio and subtitles');
   const epBtn = h('button', { class: 'txt', onclick: () => showEpisodes() }, 'Episodes');
-  const nextBtn = h('button', { class: 'txt', onclick: () => next() }, 'Next episode');
+  const nextBtn = h('button', { class: 'txt', onclick: () => next() }, 'Next episode'); let ahead = null; // ahead: the episode being loaded early
   const title = h('h2'), castBtn = h('button', { class: 'icon', 'aria-label': 'Play on a TV', title: 'Play on a TV', onclick: () => showTvs() }, icon('cast'));
   const onTv = h('div', { class: 'on-tv', hidden: true });
   const hud = h('div', { class: 'hud', onclick: e => { if (e.target !== hud) return; if (!phone) return toggle(); if (hiddenAt) { hiddenAt = false; wake(); } else if (playing) { root.classList.add('idle'); clearTimeout(idle); } }, onpointerdown: () => { hiddenAt = root.classList.contains('idle'); }, ondblclick: e => { if (e.target === hud) call('fullscreen'); } },
@@ -49,7 +49,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')),
       h('button', { class: 'icon', 'aria-label': 'Full screen', onclick: () => call('fullscreen') }, icon('full')))));
   const root = h('div', { class: 'player' }, el, onTv, hud, status);
-  const skipBox = h('div', { class: 'skipbox' }); root.append(skipBox);
+  const skipBox = h('div', { class: 'skipbox' }), healthBox = h('div', { class: 'health', role: 'status', hidden: true }); root.append(skipBox, healthBox);
   document.body.append(root); root.classList.toggle('live', live);
 
   const say = (head, body, ...buttons) => {
@@ -64,7 +64,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
 
   async function begin() {
     const mine = ++run;
-    title.textContent = label(); nextBtn.style.display = following() ? '' : 'none'; epBtn.style.display = video && episodes.length > 1 ? '' : 'none'; needsStremio = false; subs = null; miss = null; tries = 0; accept = asked = false; closeEpisodes(); root.querySelector('.subs')?.remove(); clearSubs(); playing = false;
+    holdAhead(false); ahead = null; holding = false; nextBtn.classList.remove('ready'); nextBtn.title = ''; title.textContent = label(); nextBtn.style.display = following() ? '' : 'none'; epBtn.style.display = video && episodes.length > 1 ? '' : 'none'; needsStremio = false; subs = null; miss = null; tries = 0; accept = asked = false; closeEpisodes(); root.querySelector('.subs')?.remove(); clearSubs(); playing = false;
     stop(); say(label(), live ? 'Tuning in' : 'Finding the best version');
     try {
       const r = await call('play', item, video && { id: video.id, season: video.season, episode: video.episode });
@@ -116,6 +116,29 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   }
   const offerBack = () => { if (undo) { const u = undo; undo = null; offer(`Now playing episode ${video.episode}`, `Back to episode ${u.video.episode}`, () => jump(u.video, u.at), 9000); } };
 
+  // ---- the box in the corner: why it is not playing, and what happens next ----
+  let moved = null, bumps = []; // moved: why the last copy was left, told once the next one plays
+  const quietHealth = () => { healthBox.hidden = true; healthBox.replaceChildren(); };
+  function tellHealth(r, more, now, stay) {
+    const line = r.left !== null && r.left <= 12 && more ? `Trying another copy in ${r.left}` : r.left !== null && !more ? 'This is the last copy, so it keeps trying' : '';
+    if (healthBox.hidden || !healthBox.querySelector('b')) healthBox.replaceChildren(h('b'), h('span'), h('div', {}, more && h('button', { class: 'btn small', onclick: now }, 'Try another now'), more && h('button', { class: 'btn quiet small stay', onclick: stay }, 'Keep waiting')));
+    const b = healthBox.querySelector('b'), s = healthBox.querySelector('span'); if (b.textContent !== r.text) b.textContent = r.text; s.textContent = line; const k = healthBox.querySelector('.stay'); if (k) k.hidden = !line; healthBox.hidden = false;
+  }
+  function watchHealth(mine, i, more, leave) {
+    let patient = false, asking = false, slow = 0, t = null; const began = Date.now();
+    const go = why => { if (mine !== run || closed) return; moved = { why, at: playing || resumeAt > 5 ? true : false }; call('streamDead', token, i).catch(() => { }); leave(why); };
+    t = setInterval(async () => {
+      if (mine !== run || closed) { clearInterval(t); return; } if (remote || playing && el.paused) { slow = 0; return quietHealth(); }
+      const stuck = !playing || el.readyState < 3; slow = stuck ? slow + 1 : 0; if (stuck) lastStuck = Date.now(); if (playing) holdAhead(stuck); if (!stuck) { if (!moved) quietHealth(); return; } if (asking || (playing ? slow < 3 : Date.now() - began < 3500)) return;
+      if (playing && slow === 3) { bumps = [...bumps.filter(x => Date.now() - x < 4 * 60e3), Date.now()]; if (bumps.length > 3 && more && !patient) { bumps = []; return go('the last one kept stopping'); } }
+      asking = true; const r = await call('streamHealth', token, i, playing ? 'stall' : 'start').catch(() => null); asking = false; if (mine !== run || closed || !r || playing && el.readyState >= 3) return; if (patient) r.left = null;
+      if (!playing && more && r.state !== 'good') call('warmOther', token, i + 1).catch(() => { }); if (r.left === 0 && more) return go(r.why || 'the last one stopped answering'); tellHealth(r, more, () => go(null), () => { patient = true; healthBox.querySelector('.stay')?.remove(); healthBox.querySelector('span').textContent = ''; });
+    }, 1000);
+    return () => clearInterval(t);
+  }
+  // After a switch: what happened and where it carried on
+  function sayMoved() { const m = moved; if (!m) return; const from = resumeAt > 5 ? `Carried on from ${clock(resumeAt)}` : ''; healthBox.replaceChildren(h('b', {}, m.why ? `Switched to another copy, because ${m.why}` : 'Switched to another copy'), h('span', {}, from)); healthBox.hidden = false; setTimeout(() => { if (moved === m) { moved = null; quietHealth(); } }, 6000); }
+
   async function attempt(i, byHand = false) {
     if (remote) return castAttempt(i);
     const mine = ++run;
@@ -127,10 +150,13 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       if (needsStremio) return say('Stremio is missing', 'Couchside plays this one itself, but needs a part of Stremio that it could not start. Install Stremio on this PC, then try again. You do not have to open it.', h('button', { class: 'btn main', 'data-first': '', onclick: async () => { say(label(), 'Getting ready'); await call('startStremio').catch(() => { }); needsStremio = false; attempt(0); } }, 'Try again'), backBtn());
       return say(byHand ? 'That was the last version' : 'None of the versions would start', byHand ? 'There are no other versions to try.' : 'Try again in a moment, or make sure Stremio is installed on this PC. It lets Couchside play more video formats.', h('button', { class: 'btn main', 'data-first': '', onclick: () => attempt(0) }, 'Start from the best one'), h('button', { class: 'btn', onclick: () => { call('showPage', 'connections'); close(); } }, 'Find out why'), backBtn());
     }
-    at = i;
+    at = i; quietHealth();
     if (byHand) { accept = true; miss = null; }
     if (miss !== null && !accept || asked && i === 0) say(label(), `Looking for a version with ${want() ? langName(want()) : 'the original'} audio`);
     else if (!byHand && i === 0) say(label(), 'Starting the best version'); else say(label(), 'Trying the next best version');
+    const tell = (state, more) => call('attemptState', token, i, state, more).catch(() => { });
+    const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why.replace('the last one', 'it') : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) resumeAt = el.currentTime || resumeAt; attempt(i + 1); };
+    const unwatch = live ? () => { } : watchHealth(mine, i, i + 1 < Math.min(count, 12), fail); cleanup = unwatch;
     let p;
     try { p = await call('attempt', token, i, capabilities()); } catch { p = null; }
     if (mine !== run || closed) return;
@@ -140,20 +166,18 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (p.mode === 'youtube') { close(); return openYouTube({ id: p.id, title: label(), channel: '', thumb: item.background }); }
     if (p.resolution) status.querySelector('.note').textContent = `Starting in ${quality(p.resolution)}${p.from && p.from !== 'the torrent' ? ` from ${p.from}` : ''}`;
 
-    const tell = (state, more) => call('attemptState', token, i, state, more).catch(() => { }), slow = setTimeout(() => { const n = status.querySelector('.note'); if (mine === run && !playing && n && p.from) n.textContent = `Still waiting for ${p.from}`; }, 12000);
-    const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) resumeAt = el.currentTime || resumeAt; attempt(i + 1); };
-    const limit = setTimeout(() => fail('it took too long to start'), p.torrent ? 60000 : 35000);
+    const limit = setTimeout(() => fail('it took too long to start'), p.torrent ? 100000 : 35000);
     let stalled = 0;
     const watch = setInterval(() => {
       if (mine !== run) return clearInterval(watch);
       if (!playing || el.paused) { stalled = 0; return; }
       // A picture with no decodable sound counts as a failure, unless converting is available.
       if (p.mode === 'file' && !p.converter && el.currentTime > resumeAt + 6 && el.webkitAudioDecodedByteCount === 0) return fail();
-      stalled = el.readyState < 3 ? stalled + 1 : 0; if (stalled === 4) tell('stall'); if (stalled > 45) fail('it kept stopping to load');
+      stalled = el.readyState < 3 ? stalled + 1 : 0; if (stalled === 4) tell('stall'); if (stalled > (i + 1 < count ? 45 : 240)) fail('it kept stopping to load');
     }, 1000);
-    cleanup = () => { clearTimeout(slow); clearTimeout(limit); clearInterval(watch); };
+    cleanup = () => { unwatch(); clearTimeout(limit); clearInterval(watch); };
     el.onerror = fail;
-    el.onplaying = () => { if (mine !== run) return; clearTimeout(limit); if (!playing) { tell('playing', { duration: isFinite(el.duration) ? el.duration : 0 }); loadSkips(mine); offerBack(); call('popOutIfAway'); } playing = true; status.style.display = 'none'; wake(); if (!root.contains(document.activeElement) || status.contains(document.activeElement)) playBtn.focus(); };
+    el.onplaying = () => { if (mine !== run) return; clearTimeout(limit); if (!playing) { if (moved) sayMoved(); tell('playing', { duration: isFinite(el.duration) ? el.duration : 0 }); loadSkips(mine); offerBack(); call('popOutIfAway'); } playing = true; status.style.display = 'none'; wake(); if (!root.contains(document.activeElement) || status.contains(document.activeElement)) playBtn.focus(); };
     el.onloadedmetadata = () => { if (mine !== run) return; if (!settle(p, i)) return; if (resumeAt > 5 && resumeAt < (el.duration || Infinity) - 30) el.currentTime = resumeAt; };
     source = p.mode === 'hls' ? 'hls' : 'file';
     if (p.mode === 'hls') {
@@ -208,7 +232,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     const progress = await call('episodeProgress', item.ref).catch(() => ({})); if (closed || panel) return;
     const p = episodePanel({ episodes, current: video.id, progress, onClose: () => closeEpisodes(true), onPick: (e, from) => jump(e, from) }); panel = p.el; root.append(panel); p.ready();
   }
-  function jump(e, from = 0) { save(); closeEpisodes(); undo = null; video = e; resumeAt = from; begin(); }
+  function jump(e, from = 0) { save(); closeEpisodes(); undo = null; moved = null; video = e; resumeAt = from; begin(); }
   // ---- a small picture of the spot under the pointer ----
   // A second, silent copy of the video jumps to that spot. When Stremio is converting the video live, a second
   // conversion would slow playback, so those show frames kept from the parts already played.
@@ -251,10 +275,16 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   function clearSkip() { clearTimeout(skipTimer); clearInterval(countdown); offered = null; skipBox.replaceChildren(); }
   async function loadSkips(mine) {
     segs = []; used = new Set(); clearSkip();
-    if (!video || !item.imdb || !(dur() > 0) || !isFinite(dur())) return;
-    try { const r = await call('episodeSkips', { imdb: item.imdb, season: video.season, episode: video.episode, duration: dur() }); if (mine === run) { segs = r.list; skipMode = r.mode; } } catch { /* nothing to skip */ }
+    if (!video || live) return; if (!(dur() > 0) || !isFinite(dur())) { setTimeout(() => { if (mine === run && !closed) loadSkips(mine); }, 5000); return; } // the length can come in later
+    try { const r = await call('episodeSkips', { imdb: item.imdb, season: video.season, episode: video.episode, duration: dur() }); if (mine === run) { segs = r.list; skipMode = r.mode; if (skipMode !== 'off' && dur() > 300 && !segs.some(x => x.kind === 'outro')) segs.push({ kind: 'outro', start: dur() - Math.min(45, Math.max(20, dur() * 0.02)), end: dur() + 9, sure: false }); } } catch { /* nothing to skip */ }
   }
   function offer(text, action, fn, ms) { clearSkip(); skipBox.append(...[text && h('span', {}, text), h('button', { class: 'btn main', onclick: () => { clearSkip(); fn(); } }, action)].filter(Boolean)); if (ms) skipTimer = setTimeout(clearSkip, ms); }
+  // Loads the next episode early, once this one is comfortably ahead of itself
+  function loadAhead() {
+    const n = following(); if (!n || live || remote || !playing || !(dur() > 0) || !isFinite(dur()) || ahead === n.id || pos() / dur() < 0.4 && dur() - pos() > 720) return; if (el.readyState < 3 || Date.now() - lastStuck < 12e3) return; // only while this one plays smoothly
+    ahead = n.id; call('preloadNext', { item, video: { id: n.id, season: n.season, episode: n.episode } }).then(r => { if (closed || following()?.id !== n.id || r?.state !== 'ready') return; nextBtn.classList.add('ready'); nextBtn.title = 'Loaded and ready to play'; }, () => { });
+  }
+  let lastStuck = Date.now(), holding = false; const holdAhead = on => { if (ahead && on !== holding) { holding = on; call('preloadHold', on).catch(() => { }); } };
   function checkSkips() {
     if (!playing || el.seeking || halted()) return;
     const t = pos(), s = segs.find(x => !used.has(x) && t >= x.start && t < x.end - 1);
@@ -263,7 +293,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (s.kind === 'outro') {
       if (!following()) { used.add(s); return; } // a last episode or a film keeps its credits
       if (skipMode === 'auto' && s.sure) {
-        let n = 8; offer(`Next episode in ${n}`, 'Watch credits', () => used.add(s)); offered = s; const text = skipBox.firstChild;
+        let n = 5; offer(`Next episode in ${n}`, 'Watch credits', () => used.add(s)); offered = s; const text = skipBox.firstChild;
         skipBox.append(h('button', { class: 'btn', onclick: () => { clearSkip(); next(true); } }, 'Play now'));
         countdown = setInterval(() => { if (halted()) return; if (--n <= 0) { clearSkip(); next(true); } else text.textContent = `Next episode in ${n}`; }, 1000);
       } else { offer('', 'Next episode', () => next(true)); offered = s; }
@@ -291,7 +321,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (document.activeElement !== seek || !dragging) { seek.value = p * 1000; seek.style.setProperty('--p', p * 100 + '%'); }
     if (endless()) time.replaceChildren(h('span', { class: 'on-air' }, 'Live')); else time.textContent = `${clock(pos())} / ${clock(dur())}`;
     root.classList.toggle('endless', endless());
-    checkSkips(); if (!remote) keepFrame();
+    checkSkips(); loadAhead(); if (!remote) keepFrame();
     if (Date.now() - saved > 5000 && !halted()) save();
   }
   el.addEventListener('timeupdate', () => { if (!remote) tick(); });

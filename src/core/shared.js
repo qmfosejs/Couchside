@@ -5,7 +5,7 @@ const addons = require('./addons'), { TitleIndex, group, normTitle } = require('
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
+const checkup = require('./checkup'), health = require('./health'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
 const { store, emit } = d; let index = new TitleIndex(), current = null; const plays = new Map();
 // ---- shaping data for the interface ----
@@ -64,6 +64,23 @@ function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessio
 let sessionKey = null;
 const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
 function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
+// Is it this PC, rather than the video? Two unrelated places are asked
+const online = () => Promise.any(['https://speed.cloudflare.com/__down?bytes=0', 'https://www.gstatic.com/generate_204'].map(u => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw new Error(); return true; }))).catch(() => false);
+async function findPlay(item, video) {
+  const e = entry(item), targets = [];
+  const add = (type, id) => { if (id && !targets.some(t => t.type === type && t.id === id)) targets.push({ type, id }); };
+  if (video) {
+    add(item.metaType || e.type, video.id);
+    if (e.imdb && video.season) add('series', `${e.imdb}:${video.season}:${video.episode}`);
+  } else {
+    if (e.imdb) add(e.type, e.imdb);
+    e.ids.forEach(i => add(i.type, i.id)); add(e.type, item.defaultVideoId);
+  }
+  const [{ asked, streams }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
+  const mode = profile().langs?.[refOf(e)] || profile().lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
+  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, streams, original, mode, list: rank(streams, profile().maxResolution, mode, original), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
+}
+const ahead = createAhead({ find: (item, video) => findPlay(item, video), warm: d.warm || (async () => ({ ok: false })), now: h => d.torrentNow ? d.torrentNow(h) : null, health });
 function readKey() { if (sessionKey) return sessionKey; const k = store.data.authKey; try { return k ? d.decrypt(k) : null; } catch { return null; } }
 // Picks up add-ons added or removed in Stremio: at start, when coming back to Couchside, and now and then in between
 let syncedAt = 0, triedAt = 0, syncProblem = null, syncing = false, skipped = [], email = null;
@@ -193,22 +210,13 @@ const api = {
 
   // playback
   async play(item, video) {
-    const e = entry(item), targets = [];
-    const add = (type, id) => { if (id && !targets.some(t => t.type === type && t.id === id)) targets.push({ type, id }); };
-    if (video) {
-      add(item.metaType || e.type, video.id);
-      if (e.imdb && video.season) add('series', `${e.imdb}:${video.season}:${video.episode}`);
-    } else {
-      if (e.imdb) add(e.type, e.imdb);
-      e.ids.forEach(i => add(i.type, i.id)); add(e.type, item.defaultVideoId);
-    }
-    const [{ asked, streams }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
-    const mode = profile().langs?.[refOf(e)] || profile().lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
-    const token = Math.random().toString(36).slice(2);
-    plays.clear();
-    plays.set(token, { token, title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), streams, original, mode, list: rank(streams, profile().maxResolution, mode, original), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null });
-    return { token, count: plays.get(token).list.length, asked, elsewhere: streams.some(s => s.kind === 'elsewhere'), mode, original };
+    const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); plays.set(token, { ...p, token });
+    return { token, count: p.list.length, asked: p.asked, elsewhere: p.streams.some(s => s.kind === 'elsewhere'), mode: p.mode, original: p.original };
   },
+  // The next episode, loaded while this one still plays. Held back whenever this one needs the connection
+  preloadNext: ({ item, video }) => ahead.load(item, video), preloadHold: on => ahead.hold(on), preloadStop: () => ahead.stop(),
+  // While one copy is slow to open, the one after it gets a head start
+  warmOther(token, i) { const p = plays.get(token), s = p?.list[i]; if (!d.warm || s?.kind !== 'torrent' || p.dead?.has(s.infoHash) || p.warmed?.has(i)) return; (p.warmed ||= new Set()).add(i); d.warm(s, { episode: p.episode, bytes: 12e6, signal: AbortSignal.timeout(45000) }).catch(() => { }); },
   // Remembers how someone likes one title, then sorts its copies again to match
   chooseLanguage(token, ref, mode) {
     if (!['english', 'original'].includes(mode)) return 0; const p = profile(), all = p.langs ||= {}; delete all[ref]; all[ref] = mode;
@@ -217,12 +225,19 @@ const api = {
   },
   episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
   async attempt(token, i, caps) {
-    const p = plays.get(token), s = p?.list[i]; if (!s) return null; const t = noteTry(p, s, i);
+    const p = plays.get(token), s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; const t = noteTry(p, s, i);
     let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
     return { ...out, from: t?.from, resolution: s.resolution, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.fit ?? -1 };
   },
   // ---- finding out what is slow ----
+  // While a video loads or stalls: what is going on, and how long this copy still gets
+  async streamHealth(token, i, phase) {
+    const t = tries.find(x => x.token === token && x.i === i); if (!t || t.state === 'failed') return null; const st = t.kind === 'torrent' && d.torrentNow ? await d.torrentNow(t.s.infoHash) : null;
+    const h = health.look(t, phase === 'stall' ? 'stall' : 'start', st); if (h.left === 0) { const net = await online(); if (!net) return { state: 'offline', text: 'This PC has no internet right now. It carries on as soon as that is back', left: null }; h.why = health.WHY[h.state]; } return h;
+  },
+  // The rest of a torrent nobody shares is just as dead, so its other files are passed over
+  streamDead(token, i) { const p = plays.get(token), s = p?.list[i]; if (s?.kind === 'torrent') (p.dead ||= new Set()).add(s.infoHash); },
   attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
   recentTries: () => tries.slice(0, 8).map(({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds }) => ({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds })),
   async checkInternet() { const r = await d.speed('https://speed.cloudflare.com/__down?bytes=8000000', null); return { ok: r.ok, mbps: r.mbps, ms: r.ms }; },
@@ -447,5 +462,5 @@ function applySnap(s) {
 }
 const rev = async s => link.b64(await link.hash(JSON.stringify(s || snap())));
 Object.assign(api, kids.api, { ratingsKeySet: () => !!(d.ratingsKey?.() || store.data.tmdb), ratingsKeySave(k) { k = String(k || '').trim(); if (kids.isKid(current)) return; if (!k) { delete store.data.tmdb; } else { if (!/^[\w.-]{20,400}$/.test(k)) throw new Error('That does not look like a key from The Movie Database.'); store.data.tmdb = seal(k); } store.save(); return !!store.data.tmdb; } });
-return { kids, takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
+return { kids, preloadStop: () => ahead.stop(), takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
 };
