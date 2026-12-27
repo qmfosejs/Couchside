@@ -23,7 +23,7 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 const UI = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const { Ears } = require('./core/ears');
-const CSP = "default-src 'self'; img-src 'self' https: http: data:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'";
+const CSP = "default-src 'self'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
     let file; try { file = path.join(UI, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/[\\/]$/, '') || 'index.html'); } catch { res.writeHead(400).end(); return; }
@@ -308,7 +308,7 @@ let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { b
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
   const kept = n => path.join(app.getPath('userData'), n);
-  shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
     async youtubePage(id, url) {

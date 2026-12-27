@@ -95,11 +95,16 @@ class Account {
       const out = []; let pageToken;
       do {
         const j = await this._get('subscriptions', { part: 'snippet', mine: 'true', maxResults: '50', order: 'alphabetical', ...(pageToken && { pageToken }) });
-        for (const i of j.items || []) out.push({ id: i.snippet.resourceId.channelId, name: i.snippet.title });
+        for (const i of j.items || []) out.push({ id: i.snippet.resourceId.channelId, name: i.snippet.title, sid: i.id });
         pageToken = j.nextPageToken;
       } while (pageToken && out.length < 1000);
       return out;
     });
+  }
+  // A real subscription on the YouTube account
+  async subscribe(channel, name, on) {
+    const l = await this.subscriptions(), had = l.find(c => c.id === channel); if (on && !had) { let sid = null; try { sid = (await this._get('subscriptions', { part: 'snippet' }, { snippet: { resourceId: { kind: 'youtube#channel', channelId: channel } } })).id; } catch (e) { if (!/subscriptionDuplicate|already exists/i.test(`${e.code} ${e.message} ${e.why || ''}`)) throw e; this.cache.delete('subs'); } l.push({ id: channel, name, sid }); }
+    if (!on && had) { if (!had.sid) { this.cache.delete('subs'); had.sid = (await this.subscriptions()).find(c => c.id === channel)?.sid; } if (had.sid) await this._get('subscriptions', { id: had.sid }, null, 'DELETE'); const n = l.findIndex(c => c.id === channel); if (n >= 0) l.splice(n, 1); } return !!on;
   }
   _video(v) {
     const s = isoSeconds(v.contentDetails?.duration), live = v.snippet.liveBroadcastContent;

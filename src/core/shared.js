@@ -83,7 +83,7 @@ async function findPlay(item, video) {
 }
 const markKey = e => e.imdb || refOf(e);
 const marks = new Marks({ file: d.marksFile, busy: () => Date.now() - watching < 45000 || !current, pause: d.marksPause ?? 7000, tell: x => emit('marks', x), find: async t => { const r = await addons.fetchStreams(store.data.addons, [t]); if (!r.asked) throw new Error('No add-on to ask'); return r.streams; } });
-const placeFacts = new Facts(d.factsFile || null); let watching = 0;
+const prints = new (require('./prints').Prints)(d.printsDir || require('path').join(require('os').tmpdir(), 'couchside-prints'), d.printHosts ? { hosts: d.printHosts } : {}); const placeFacts = new Facts(d.factsFile || null); let watching = 0;
 const ahead = createAhead({ find: (item, video) => findPlay(item, video), warm: d.warm || (async () => ({ ok: false })), now: h => d.torrentNow ? d.torrentNow(h) : null, health });
 // Summaries once came from a paid service as well. A key saved for it is deleted, with what it wrote
 { const s = store.data.ai && unseal(store.data.ai), old = store.data.summaries || {}, keep = Object.fromEntries(Object.entries(old).filter(([, x]) => x.none || x.by === 'Gemini')); if (s && s.kind !== 'gemini') store.data.ai = null; if (s && s.kind !== 'gemini' || Object.keys(keep).length !== Object.keys(old).length) { store.data.summaries = keep; store.soon(); } }
@@ -234,6 +234,7 @@ const api = {
   // For the drawn posters: where and when these titles take place, and the Japanese cover of an anime
   posterFacts: ids => placeFacts.many(ids),
   async animeCover(item) { const e = entry(item); return filler.cover({ name: e.name, year: e.year, key: refOf(e) }, store); },
+  printLoad: key => prints.load(key), printSave: (key, inks, file) => prints.save(key, inks, file), printArt: url => prints.art(String(url || '')),
   // 4K, HDR and Dolby Atmos, for the titles on the page
   marks(items) { return marks.look((Array.isArray(items) ? items : []).slice(0, 150).filter(i => i && typeof i.ref === 'string' && !addons.isLive(i.type)).map(i => { const imdb = /^tt\d+$/.test(i.imdb || '') ? i.imdb : null; return { key: imdb || i.ref, target: !imdb ? null : i.type === 'movie' ? { type: 'movie', id: imdb } : { type: 'series', id: `${imdb}:1:1` } }; })); },
   // Looks up which episodes of an anime are filler. The answer is kept for two weeks
@@ -413,7 +414,7 @@ const api = {
   // What the bell shows for this profile
   notices() {
     const p = profile(), gone = new Set(p.dismissed || []), all = Object.values(p.reminders || {});
-    return { out: all.map(r => calendar.due(r)).filter(n => n && !gone.has(n.key)).map(n => ({ ...n, read: gone.has('read:' + n.key) })).sort((a, b) => a.day < b.day ? 1 : -1), soon: all.map(r => ({ item: r.item, next: calendar.next(r) })).sort((a, b) => (a.next?.day || '9') < (b.next?.day || '9') ? -1 : 1), gone: [...gone].filter(k => /^(read:)?(update|setup|party|shared):/.test(k)), history: !!p.ytSeen };
+    return { out: all.map(r => calendar.due(r)).filter(n => n && !gone.has(n.key)).map(n => ({ ...n, read: gone.has('read:' + n.key) })).sort((a, b) => a.day < b.day ? 1 : -1), soon: all.map(r => ({ item: r.item, next: calendar.next(r) })).sort((a, b) => (a.next?.day || '9') < (b.next?.day || '9') ? -1 : 1), videos: (p.bellNews || []).filter(n => !gone.has(n.key) && Date.now() - n.at < 21 * 864e5).map(n => ({ ...n, read: gone.has('read:' + n.key) })), gone: [...gone].filter(k => /^(read:)?(update|setup|party|shared):/.test(k)), history: !!p.ytSeen };
   },
   noticesRead: keys => { for (const k of (Array.isArray(keys) ? keys : []).slice(0, 60)) if (!(profile().dismissed || []).includes('read:' + k)) store.dismissAlert(profile().id, 'read:' + String(k).slice(0, 200)); },
   dismissAlert: key => store.dismissAlert(profile().id, String(key)),
@@ -464,6 +465,15 @@ const api = {
   unfollowAll() { profile().follows = []; store.save(); },
   // What YouTube itself offers while typing. Only the letters typed are sent, with no account
   async youtubeSuggest(q) { q = String(q || '').trim().slice(0, 100); if (q.length < 2) return []; const r = await addons.getJson(`https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=en&q=${encodeURIComponent(q)}`, { timeout: 5000, ttl: 6e5 }); return (Array.isArray(r?.[1]) ? r[1] : []).filter(x => typeof x === 'string' && x && !/#?shorts\b/i.test(x)).slice(0, 8); },
+  async youtubeSubscribe(id, name, on) { const p = profile(), a = needAccount(); if (!/^UC[\w-]{22}$/.test(id)) throw new Error('This channel could not be found.'); if (!unseal(p.google)?.comments) throw new Error('Google has to approve this once for your profile.'); const now = await a.subscribe(id, String(name || '').slice(0, 100), !!on); if (!now) api.bell(id, name, false); return now; },
+  // Couchside's own bell for a channel: a notice when it uploads. YouTube's bell cannot be reached by apps
+  bell(id, name, on) { const p = profile(); if (!/^UC[\w-]{22}$/.test(id)) return false; const l = p.bells ||= {}; if (on) l[id] ||= { name: String(name || '').slice(0, 100), since: Date.now() }; else { delete l[id]; p.bellNews = (p.bellNews || []).filter(n => n.video.channelId !== id); } if (Object.keys(l).length > 100) delete l[Object.keys(l)[0]]; store.save(); return !!on; },
+  bells: () => Object.keys(profile().bells || {}),
+  async bellCheck() {
+    const p = profile(), l = Object.entries(p.bells || {}); if (!l.length) return 0; const y = youtube(p.id); let fresh = 0;
+    for (const [id, c] of l) { try { const vs = (await y.channelUploads({ id, name: c.name })).filter(v => v.date > c.since).sort((a, b) => a.date - b.date); for (const v of vs.slice(-5)) if (!(p.bellNews ||= []).some(n => n.video.id === v.id)) { p.bellNews.push({ key: 'up:' + v.id, at: v.date, video: { id: v.id, title: v.title, channel: c.name, channelId: id, thumb: v.thumb } }); fresh++; } if (vs.length) c.since = vs.at(-1).date; } catch { /* next time */ } }
+    if (fresh) { p.bellNews = p.bellNews.sort((a, b) => b.at - a.at).slice(0, 40); store.save(); } return fresh;
+  },
   youtubeSearch: q => youtube(profile().id).search(q),
   async youtubeUploads() {
     const p = profile(), a = account(p); let subs = [], problem = null;
