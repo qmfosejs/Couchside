@@ -5,7 +5,10 @@ import * as party from './party.js';
 import { firefoxGuide } from './firefox-guide.js';
 import { board, arrange } from './rows.js';
 import { spill } from './spill.js';
-import { applyTheme, THEMES, posterChoices, posterArt, stillArt, shopWindow } from './themes.js';
+import { order } from './search-order.js';
+import { away as liveAway, words as liveWords, onLive, tryLive, placeChanged } from './live.js';
+import { liveSettings } from './live-settings.js';
+import { applyTheme, THEMES, posterChoices, posterArt, stillArt, shopFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
 import { walkthrough } from './welcome.js';
 import { couchTime } from './couch.js';
@@ -22,7 +25,7 @@ let me = null, page = 'home', main = null, sheetStack = [], browseToken = 0, fol
 const listeners = {};
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
 window.couchside.on((name, data) => listeners[name]?.(data));
-listeners.away = setAway; listeners['timer-menu'] = () => stopTimer.openTimer(modal);
+listeners.away = on => { setAway(on); liveAway(on); }; listeners.place = () => placeChanged(); if (location.hash === '#test') window.tryLive = tryLive; listeners['timer-menu'] = () => stopTimer.openTimer(modal);
 listeners.mini = m => {
   document.body.classList.toggle('mini-yt', m.on && m.youtube);
   if (m.on && m.stay) { if (m.youtube) nowYouTube?.stash(); refreshAfterWatching(); }
@@ -164,7 +167,7 @@ async function kidStart() {
 }
 function shell() {
   kid = null;
-  main = h('main', { onscroll: () => top.classList.toggle('solid', main.scrollTop > 40) });
+  main = h('main', { onscroll: () => { top.classList.toggle('solid', main.scrollTop > 40); document.documentElement.style.setProperty('--deep', String(Math.min(.9, Math.max(0, main.scrollTop - 120) / 480).toFixed(2))); } });
   const top = h('div', { class: 'top' }, h('span', { class: 'mark' }, 'Couchside'),
     h('nav', { 'aria-label': 'Main' }, tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label))),
     phone && remoteBtn, h('button', { class: 'icon', 'data-tab': 'search', 'aria-label': 'Search', onclick: () => go('search') }, icon('search')), stopTimer.button, tvBtn, updateBtn,
@@ -382,7 +385,8 @@ async function browsePage(type) {
   const id = type || 'home', token = ++browseToken, b = board(id, me), heroSlot = h('div', { class: 'hero-slot', style: { 'min-height': '74vh' } }), recommended = new Set(), loading = row('Loading', ghosts()), slots = [];
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
   main.append(editRows(b, id), b.el, loading); const news = h('div', { id: 'news' }), picks = h('div', { class: 'recs' });
-  if (!type) { slot('couch', 'Couch time', 0, () => couchTime(shopWindow, span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); }
+  if (!type && me.theme === 'live') { const chip = h('button', { class: 'live-chip', title: 'Live weather settings', onclick: () => { go('settings'); setTimeout(() => document.querySelector('#live-settings')?.scrollIntoView({ block: 'start' }), 400); } }), draw = () => { if (chip.isConnected || !chip.dataset.on) { chip.dataset.on = '1'; const w = liveWords(); chip.replaceChildren(...w ? [h('b', {}, w.temp), h('span', {}, w.text), h('small', {}, w.town)] : [h('span', {}, 'Set your town')]); } else off(); }, off = onLive(draw); draw(); main.append(chip); }
+  if (!type) { slot('couch', 'Couch time', 0, () => couchTime(shopFront, span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); }
   b.add('hero', 'Featured title', 2, () => heroSlot); if (!type) b.add('news', 'New seasons and sequels', 3, () => news);
   slot('continue', 'Continue watching', 4, () => continueRow(type || 'titles')); if (!type) { slot('continue-yt', 'Continue watching on YouTube', 5, () => continueRow('youtube')); b.add('uploads', 'New from channels you follow', 6, () => uploadsRow()); b.add('picks', 'Recommended', 7, () => picks); }
   main.cont = slots; const cats = () => [...b.el.querySelectorAll('[data-row^="cat:"],[data-row^="mine:"]')];
@@ -398,24 +402,33 @@ async function browsePage(type) {
     for (const r of list) { const items = r.items.filter(i => !news.querySelector(`[data-ref="${CSS.escape(i.ref)}"]`)); items.forEach(i => recommended.add(i.ref)); if (items.length) picks.append(row(r.label, items.map(pickCard))); }
     only(cats(), recommended);
   }).catch(() => { });
-  let hero = !heroSlot.isConnected, n = 0; const heroOn = !hero;
+  let hero = !heroSlot.isConnected, n = 0; const heroOn = !hero, pool = new Map(), later = hero ? null : setTimeout(() => feature(), 2600), feature = () => { clearTimeout(later); if (hero || token !== browseToken || !pool.size) return; hero = true; showHero(heroSlot, pool, token, type || 'home'); };
   listeners.row = r => {
     if (r.token !== token || token !== browseToken) return;
-    if (!hero) { const pick = r.items.slice(0, 10).filter(i => i.background || i.imdb); if (pick.length) { hero = true; showHero(heroSlot, pick[Math.floor(Math.random() * Math.min(5, pick.length))], token); } }
+    if (heroOn) { r.items.slice(0, 40).filter(i => (i.background || i.imdb) && !i.live).forEach((i, k) => pool.has(i.ref) || pool.set(i.ref, { i, k, row: r.label })); if (!hero && pool.size > 90) feature(); }
     const fresh = r.items.filter(i => !recommended.has(i.ref)); n++;
     if (fresh.length) b.add(`cat:${r.label}`, r.label, 100 + n, () => row(r.label, fresh.map(posterCard)));
   };
   let res; try { res = await call('browse', token, type); } catch (e) { res = { rows: 0, failed: 0, error: e.message }; }
   if (token !== browseToken) return;
   loading.remove();
-  if (!hero && heroOn) heroSlot.replaceChildren(h('div', { style: { height: '96px' } })), heroSlot.style.minHeight = 0;
+  feature(); if (!hero && heroOn) heroSlot.replaceChildren(h('div', { style: { height: '96px' } })), heroSlot.style.minHeight = 0;
   if (!n) main.append(h('div', { class: 'empty', style: { padding: '30px var(--edge)' } }, h('h2', {}, res.rows ? 'Your add-ons are not answering' : 'Nothing to browse yet'), h('p', { class: 'note' }, res.error || (res.rows ? 'Check your internet connection, then try again.' : 'Connect your Stremio account to bring in your add-ons.')), res.rows ? h('button', { class: 'btn main', onclick: () => go(page) }, 'Try again') : h('button', { class: 'btn main', onclick: () => go('settings') }, 'Connect Stremio')));
   main.append(rowControls(b, id));
 }
-async function showHero(slot, item, token) {
-  const d = await call('details', item).catch(() => item);
-  if (token !== browseToken) return;
-  slot.style.minHeight = ''; slot.replaceChildren(heroBlock(d, h('p', { class: 'clip' }, d.description || ''), h('div', { class: 'actions' }, playButton(d), h('button', { class: 'btn', onclick: () => details(d) }, 'More about this'))));
+// Five titles take turns in the big spot. They change once a day, and when a friend sends something
+let heroTimer = null;
+async function showHero(slot, pool, token, kind) {
+  clearInterval(heroTimer); const page = () => [...pool.values()].filter(x => !(ratings[x.i.ref] < 0)).map(x => x.i); let list = await call('featured', kind, page()).catch(() => []); if (token !== browseToken) return; if (!list.length) list = page().slice(0, 5).map(item => ({ item })); if (!list.length) return;
+  let at = 0, drawn = 0, still = false; const got = new Map(), load = x => got.get(x.item.ref) || got.set(x.item.ref, call('details', x.item).catch(() => x.item)).get(x.item.ref), stage = h('div', { class: 'hero-turn' }), dots = h('div', { class: 'hero-dots', role: 'group', 'aria-label': 'Featured titles' });
+  const show = async (n, hold) => {
+    at = (n + list.length) % list.length; const mine = ++drawn, x = list[at], d = await load(x); if (mine !== drawn || token !== browseToken) return; const had = stage.contains(document.activeElement) ? document.activeElement.dataset.h : null;
+    const no = h('button', { class: 'btn quiet', 'data-h': 'no', onclick: guard(async e => { e.currentTarget.disabled = true; list = await call('notInterested', kind, x.item, page()); ratings[x.item.ref] = -1; toast('Got it. Expect less like this'); if (!list.length) return slot.replaceChildren(); await show(Math.min(at, list.length - 1), true); stage.querySelector('[data-h=no]')?.focus({ preventScroll: true }); }) }, icon('x'), 'Not interested');
+    const why = x.by ? h('p', { class: 'hero-why friend' }, icon('friends'), `Recommended by ${x.by}`) : x.why ? h('p', { class: 'hero-why' }, x.why) : null, hero = heroBlock(d, why, h('p', { class: 'clip' }, d.description || ''), h('div', { class: 'actions' }, playButton(d), h('button', { class: 'btn', 'data-h': 'more', onclick: () => details(d) }, 'More about this'), no)); hero.querySelector('.btn.main')?.setAttribute('data-h', 'play');
+    slot.style.minHeight = ''; stage.replaceChildren(hero); if (had) stage.querySelector(`[data-h="${had}"]`)?.focus({ preventScroll: true }); dots.replaceChildren(...list.length > 1 ? list.map((y, i) => h('button', { 'aria-label': `${y.item.name}, ${i + 1} of ${list.length}`, title: y.item.name, 'aria-pressed': String(i === at), onclick: () => { still = true; show(i, true); } })) : []); if (list.length > 1) load(list[(at + 1) % list.length]).then(z => { if (z.background) new Image().src = z.background; });
+  };
+  slot.replaceChildren(stage, dots); await show(0);
+  heroTimer = setInterval(() => { if (!slot.isConnected || token !== browseToken) return clearInterval(heroTimer); if (still || list.length < 2 || document.hidden || slot.matches(':hover') || slot.contains(document.activeElement) || sheetStack.length || document.querySelector('.modal,.ytbar') || document.body.classList.contains('live-away') || main.scrollTop > innerHeight) return; show(at + 1); }, 12000);
 }
 function heroBlock(d, ...kids) {
   const title = () => h('h1', {}, d.name);
@@ -454,7 +467,9 @@ function searchBar(label, run, autofocus, enter) {
 let serviceList = null, service = null;
 const allServices = () => serviceList ||= call('services').catch(() => { serviceList = null; return []; });
 const openService = s => { closeSheets(); service = s; go('service'); };
-const serviceTile = s => h('button', { class: 'service', 'data-service': s.id, style: { '--s': s.color }, onclick: () => openService(s) }, s.name);
+// Each service's own icon, as its website shows it, blended into its button. Without one, the name is enough
+const SITES = { nfx: 'netflix.com', hbm: 'hbomax.com', dnp: 'disneyplus.com', amp: 'primevideo.com', atp: 'tv.apple.com', hlu: 'hulu.com', pmp: 'paramountplus.com', pcp: 'peacocktv.com', cru: 'crunchyroll.com', stz: 'starz.com', shd: 'shudder.com', bbo: 'britbox.com', act: 'acorn.tv', mbi: 'mubi.com' };
+const serviceTile = s => h('button', { class: 'service', 'data-service': s.id, style: { '--s': s.color }, onclick: () => openService(s) }, SITES[s.id] && h('img', { src: `https://www.google.com/s2/favicons?sz=256&domain=${SITES[s.id]}`, alt: '', loading: 'lazy', draggable: 'false', referrerpolicy: 'no-referrer', onerror: e => e.target.remove(), onload: e => e.target.naturalWidth < 32 && e.target.remove() }), h('span', {}, s.name));
 const squash = t => t.toLowerCase().replace(/\+|\bplus\b/g, '').replace(/[^a-z0-9]/g, '');
 // Services whose name, or another name people use, starts with what was typed. `sure`: typed in full, and not a word that could just as well be a title
 const findServices = (list, q) => { const t = squash(q); if (t.length < 3) return []; return list.map(s => ({ s, names: [s.name, ...s.also || []].map(squash) })).filter(x => x.names.some(n => n.startsWith(t))).map(x => ({ ...x.s, sure: x.names.includes(t) && !['max', 'prime', 'apple', 'amazon', 'peacock', 'acorn', 'shudder'].includes(t) })); };
@@ -534,17 +549,16 @@ function searchPage() {
     const a = h('div'), b = h('div'), found = findServices(await allServices(), q); if (!fresh()) return; out.replaceChildren(found.length ? row('Streaming services', found.map(serviceTile)) : '', a, b);
     a.replaceChildren(row('Shows and movies', ghosts())); b.replaceChildren(row('YouTube', ghosts(true, 5)));
     const none = (label, m) => h('section', { class: 'row' }, h('header', {}, h('h2', {}, label)), h('p', { class: 'note' }, m));
-    Promise.allSettled([call('search', q), call('smartSearch', q)]).then(([t, s]) => {
-      if (!fresh()) return;
-      const all = t.value || [], titles = all.filter(i => !i.live), onAir = tabs().some(t => t[0] === 'live' || t[0] === 'sports') ? all.filter(i => i.live) : [], idea = s.value, plain = x => x.toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]+/g, ' ').trim();
-      // Titles that match the words typed come first; for a description like "funny 90s movies" they would only be noise
-      const exact = titles.filter(i => plain(i.name).startsWith(plain(q))), lead = idea && idea.label !== 'Matches in the story or cast' ? exact : titles;
-      const used = new Set(lead.map(i => i.ref)), rest = (idea?.items || []).filter(i => !used.has(i.ref)), kids = [];
-      if (lead.length) kids.push(row('Shows and movies', lead.map(posterCard)));
-      if (rest.length) kids.push(row(idea.label, rest.map(posterCard)));
-      if (onAir.length) kids.push(row('Live', onAir.map(liveCard)));
-      a.replaceChildren(...kids.length ? kids : found.length ? [] : [none('Shows and movies', t.reason ? t.reason.message : `No shows or movies match “${q}”.`)]);
-    });
+    // Titles show the moment they are found; ideas like “funny 90s movies” take longer and join them
+    let t = null, s;
+    const show = () => {
+      if (!fresh() || !t) return; const all = t.value || [], titles = all.filter(i => !i.live), onAir = tabs().some(t => t[0] === 'live' || t[0] === 'sports') ? all.filter(i => i.live) : [], rows = order(q, titles, s);
+      if (s === undefined && !rows.length) return; // may still be a description
+      const kids = rows.map(r => row(r.label, r.items.map(posterCard))); if (onAir.length) kids.push(row('Live', onAir.map(liveCard)));
+      const held = a.contains(document.activeElement) ? document.activeElement.dataset.ref : null; a.replaceChildren(...kids.length ? kids : found.length ? [] : [none('Shows and movies', t.reason ? t.reason.message : `No shows or movies match “${q}”.`)]); if (held) a.querySelector(`[data-ref="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    };
+    call('search', q).then(value => { t = { value }; show(); }, reason => { t = { reason }; show(); }); call('smartSearch', q).catch(() => null).then(v => { s = v; show(); });
+    call('searchAll', q).then(value => { if (value.length > (t?.value?.length || 0)) { t = { value }; show(); } }, () => { }); // add-ons that took longer
     call('youtubeSearch', q).then(r => fresh() && b.replaceChildren(r.length ? row('YouTube', r.map(v => videoCard(v))) : none('YouTube', `No YouTube videos match “${q}”.`)), e => fresh() && b.replaceChildren(none('YouTube', e.message)));
   }, true, async q => { const s = findServices(await allServices(), q).find(x => x.sure); if (s && page === 'search') openService(s); }), out));
 }
@@ -764,6 +778,7 @@ async function settingsPage() {
       kidSection({ modal, colors, pictureField, face: faceOf, me, confirmBox, changed: () => { } }),
       h('section', { id: 'theme-settings' }, h('h2', {}, `Theme for ${me.name}`), h('div', { class: 'themes', role: 'group' }, THEMES.map(t => h('button', { class: 'theme-card', 'aria-pressed': String(me.theme === t.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { theme: t.id }); applyTheme(me); draw(); }) }, h('i', {}, t.dots.map(c => h('b', { style: { background: c } }))), h('span', {}, h('b', {}, t.name), h('small', {}, t.about))))),
         h('h3', {}, 'Posters'), h('p', { class: 'note' }, 'For shows and movies, with any theme. YouTube thumbnails always stay as they are.'), h('div', { class: 'themes', id: 'poster-styles', role: 'group', 'aria-label': 'Posters' }, posterChoices(me).map(c => h('button', { class: 'theme-card', 'data-style': c.id, 'aria-pressed': String(me.posters === c.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { posters: c.id }); applyTheme(me); draw(); }) }, h('div', { class: 'samples', 'aria-hidden': 'true' }, c.pics), h('span', {}, h('b', {}, c.name), h('small', {}, c.about)))))),
+      ...me.theme === 'live' ? [liveSettings()] : [],
       h('section', { id: 'tab-settings' }, h('h2', {}, `Tabs for ${me.name}`), h('p', { class: 'note' }, 'Choose which tabs show at the top. Press one to turn it off or on. Home always stays, and nothing you saved is lost.'), h('div', { class: 'choices', role: 'group' }, TABS.slice(1).map(([id, label]) => h('button', { 'aria-pressed': String(!me.hidden.includes(id)), onclick: guard(async e => {
         const b = e.currentTarget, off = me.hidden.includes(id) ? me.hidden.filter(x => x !== id) : [...me.hidden, id]; me = await call('updateProfile', me.id, { hidden: off }); b.setAttribute('aria-pressed', String(!off.includes(id))); drawTabs(); }) }, label)))),
       h('section', { id: 'service-settings' }, h('h2', {}, `Streaming services for ${me.name}`), h('p', { class: 'note' }, 'Choose which buttons show on your Home page. You can open any of them from search too.'), servicePicker()),

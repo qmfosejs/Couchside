@@ -315,3 +315,33 @@ t('streams: a well shared copy beats a sharper one that hardly anybody has', () 
   const T = (n, k) => describe({ name: n, infoHash: k.repeat(40) }, 'X'), best = (...l) => { const x = rank(l.map((n, i) => T(n, 'abcdef'[i])))[0]; return `${x.resolution}/${x.seeds}`; };
   a.equal(best('4k 👤 32', '1080p 👤 182', '1080p 👤 11'), '1080/182'); a.equal(best('4k 👤 300', '1080p 👤 900'), '2160/300'); a.equal(best('1080p 👤 3', '720p 👤 40'), '720/40'); a.equal(best('1080p 👤 30', '720p 👤 400'), '1080/30');
 });
+
+t('search: spaces do not matter, and a slow add-on does not hold it up', async () => {
+  const A2 = require('../src/core/addons'), { TitleIndex } = require('../src/core/merge'), was = globalThis.fetch, ad = n => ({ url: `https://${n}.x/manifest.json`, enabled: true, manifest: { name: n, resources: ['catalog'], types: ['series'], catalogs: [{ type: 'series', id: 'top', extra: [{ name: 'search' }] }] } });
+  try { globalThis.fetch = async u => { if (u.includes('slowsearch')) await new Promise(r => setTimeout(r, 6000)); return { ok: true, json: async () => ({ metas: [['tt1000001', 'Vision Quest: The Full Picture'], ['tt1000002', 'A Quest'], ['tt1000003', 'VisionQuest']].map(([id, name]) => ({ id, name, type: 'series' })) }) }; };
+    const at = Date.now(), l = await A2.searchTitles([ad('slowsearch'), ad('quicksearch')], 'vision quest', new TitleIndex()); a.deepEqual(l.map(x => x.name), ['VisionQuest', 'Vision Quest: The Full Picture', 'A Quest']); a.ok(Date.now() - at < 5000);
+  } finally { globalThis.fetch = was; }
+});
+
+t('search: whatever is typed, no title the add-ons found is ever dropped', async () => {
+  const { order } = await import('../ui/search-order.js'), smart = require('../src/core/smart'), fs2 = require('fs'), src = fs2.readFileSync(require('path').join(__dirname, '../src/core/smart.js'), 'utf8');
+  const genre = [...src.slice(src.indexOf('const GENRES'), src.indexOf('const WORD')).matchAll(/'([a-z0-9 ]{6,})'/g)].flatMap(m => m[1].split(' ')), extra = ['new', 'best', 'top', 'old', 'classic', 'short', '1984', '90s', 'movies', 'show', 'like']; a.ok(genre.length > 90);
+  const names = w => [`Vision ${w}`, `Vision${w[0].toUpperCase()}${w.slice(1)}`, `The ${w} Games`, `${w}`, `Somebody Else’s ${w}`, 'Amélie', 'WALL·E', 'Love, Death & Robots', '進撃の巨人', '9-1-1', 'M*A*S*H'].map((name, i) => ({ ref: `r${i}`, name }));
+  for (const w of [...genre, ...extra]) for (const q of [`vision ${w}`, w, `the ${w} games`]) for (const idea of [undefined, null, { label: 'Adventure movies and shows', items: [{ ref: 'x1', name: 'Other' }, { ref: 'r2', name: 'dup' }] }, { label: 'Matches in the story or cast', items: [{ ref: 'x2', name: 'Another' }] }]) {
+    const l = names(w), out = order(q, l, idea).flatMap(r => r.items.map(i => i.ref)); for (const i of l) a.ok(out.includes(i.ref), `${q}: ${i.name}`); a.equal(new Set(out).size, out.length);
+  }
+  const first = (q, ...n) => order(q, n.map((name, i) => ({ ref: 'n' + i, name })), { label: 'Adventure', items: [{ ref: 'z', name: 'Z' }] })[0].items.map(i => i.name); a.deepEqual(first('vision quest', 'A Quest', 'VisionQuest'), ['VisionQuest']); a.deepEqual(first('amelie', 'Amélie'), ['Amélie']); a.deepEqual(first('911', '9-1-1'), ['9-1-1']); a.deepEqual(first('love death and robots', 'Love, Death & Robots'), ['Love, Death & Robots']); a.deepEqual(first('wall e', 'WALL·E'), ['WALL·E']);
+});
+
+t('featured: five a day, friends first, nothing disliked or repeated', () => {
+  const F = require('../src/core/featured'), l = (p, n, why) => Array.from({ length: n }, (_, i) => ({ item: { ref: p + i, name: p + i }, why })), from = { friends: [], fresh: l('n', 3, 'New season'), picks: [...l('a', 20, 'Because you liked X'), ...l('b', 20, 'Picked for you')], page: l('p', 60) }, T = 1e12;
+  const one = F.choose(null, from, { now: T }); a.equal(one.items.length, 5); a.equal(one.items.filter(x => x.tag === 'fresh').length, 2); a.ok(new Set(one.items.map(x => x.why)).size >= 3); a.deepEqual(F.choose(one, from, { now: T + 3600e3 }).items.map(x => x.item.ref), one.items.map(x => x.item.ref));
+  const two = F.choose(one, from, { now: T + 25 * 3600e3 }); a.ok(!two.items.some(x => one.items.some(y => y.item.ref === x.item.ref)));
+  const bad = one.items[1].item.ref, less = F.choose(one, from, { now: T + 60e3, not: r => r === bad }); a.equal(less.items.length, 5); a.ok(!less.items.some(x => x.item.ref === bad)); a.equal(less.items.filter(x => one.items.some(y => y.item.ref === x.item.ref)).length, 4);
+  const pal = F.choose(one, { ...from, friends: [{ item: { ref: 'f1', name: 'F' }, by: 'Kim' }] }, { now: T + 60e3 }); a.equal(pal.items[0].by, 'Kim'); a.equal(pal.items.length, 5);
+  let all = new Set(), cur = null; for (let d = 0; d < 12; d++) { cur = F.choose(cur, from, { now: T + d * 25 * 3600e3 }); cur.items.forEach(x => all.add(x.item.ref)); } a.ok(all.size >= 55, String(all.size));
+});
+t('weather: codes, scenes and town search', async () => {
+  const W = require('../src/core/weather'), was = globalThis.fetch; a.equal(W.read(95).storm, true); a.equal(W.read(75).snow, 1); a.equal(W.read(0).text, 'Clear'); a.equal(W.sceneFor({ lat: 47.2, lon: -122.4, country: 'US', region: 'Washington' }), 'pnw'); a.equal(W.sceneFor({ lat: 29.4, lon: -98.5, country: 'US', region: 'Texas' }), 'hills');
+  try { globalThis.fetch = async u => ({ ok: true, json: async () => u.includes('geocoding') ? { results: [{ name: 'Austin', admin1: 'Minnesota', country: 'United States', country_code: 'US', latitude: 43, longitude: -92 }, { name: 'Austin', admin1: 'Texas', country: 'United States', country_code: 'US', latitude: 30, longitude: -97 }] } : { current: { temperature_2m: 5, weather_code: 63, cloud_cover: 40, wind_speed_10m: 9 } } }); a.deepEqual((await W.find('Austin, TX')).map(x => x.region), ['Texas']); a.equal((await W.find('Austin')).length, 2); const n = await W.now({ lat: 30.123, lon: -97.456 }); a.equal(n.rain, .65); a.equal(n.cloud, .8); } finally { globalThis.fetch = was; }
+});

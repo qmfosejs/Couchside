@@ -21,7 +21,7 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 
 // ---- local page server: gives the interface a real web address, which YouTube's player needs ----
 const UI = path.join(__dirname, '..', 'ui');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const CSP = "default-src 'self'; img-src 'self' https: http: data:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'";
 function serve() {
   const server = http.createServer((req, res) => {

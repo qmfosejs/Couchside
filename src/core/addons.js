@@ -3,15 +3,19 @@ const { describe } = require('./streams');
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 const API = 'https://api.strem.io/api/';
 
-const cache = new Map();
+const cache = new Map(), pending = new Map();
 async function getJson(url, { timeout = 9000, ttl = 0, fetchImpl = fetch } = {}) {
   const hit = cache.get(url);
   if (hit && hit.until > Date.now()) return hit.value;
+  // The same address asked for twice at once is only fetched once
+  if (ttl && pending.has(url)) return pending.get(url); const job = load(); if (ttl) { pending.set(url, job); job.catch(() => { }).finally(() => pending.delete(url)); } return job;
+  async function load() {
   const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeout), headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`The add-on answered with error ${res.status}`);
   const value = await res.json();
   if (ttl) { if (cache.size > 800) cache.clear(); cache.set(url, { value, until: Date.now() + ttl }); }
   return value;
+  }
 }
 
 const enc = encodeURIComponent;
@@ -113,21 +117,25 @@ async function fetchRow(row, index) {
 
 function dedupe(list) { return [...new Set(list.filter(Boolean))]; }
 
-async function searchTitles(addons, query, index) {
+async function searchTitles(addons, query, index, grace = 3000) {
   const jobs = [];
   for (const a of active(addons)) for (const c of a.manifest.catalogs || []) {
     if (!extras(c).some(e => e.name === 'search')) continue;
     if (extras(c).some(e => e.isRequired && e.name !== 'search')) continue;
-    jobs.push(getJson(resourceUrl(a, 'catalog', c.type, c.id, { search: query }), { ttl: 5 * 60e3 }).then(r => ({ a, metas: r.metas || [] })));
+    const ask = () => getJson(resourceUrl(a, 'catalog', c.type, c.id, { search: query }), { ttl: 5 * 60e3 }); // a stumble gets a second try
+    jobs.push(ask().catch(() => new Promise(ok => setTimeout(ok, 700)).then(ask)).then(r => ({ a, metas: r.metas || [] })));
   }
-  const settled = await Promise.allSettled(jobs);
-  const lists = settled.filter(s => s.status === 'fulfilled').map(s => dedupe(s.value.metas.map(m => index.add(m, asSource(s.value.a)))));
+  // One add-on that is slow to answer does not hold back what the others found
+  const done = []; let found = () => { }; const some = new Promise(ok => { found = ok; }); jobs.forEach((j, i) => j.then(v => { done[i] = v; if (v.metas.length) found(); }, () => { }));
+  let wait; await Promise.race([Promise.allSettled(jobs), ...grace ? [some.then(() => new Promise(ok => { wait = setTimeout(ok, grace); }))] : []]); clearTimeout(wait);
+  const lists = done.filter(Boolean).map(value => ({ value })).map(s => dedupe(s.value.metas.map(m => index.add(m, asSource(s.value.a)))));
   // Interleave the add-ons' results so the best match of each is near the top.
   const out = [];
   for (let i = 0; i < Math.max(0, ...lists.map(l => l.length)); i++) for (const l of lists) if (l[i]) out.push(l[i]);
   const { normTitle } = require('./merge'), q = normTitle(query);
-  const score = e => { const n = normTitle(e.name); return n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3; };
-  return dedupe(out.map(e => index.get(e.key) || e)).map((e, i) => [score(e), i, e]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]).slice(0, 60);
+  const tight = t => t.replace(/ /g, ''), qt = tight(q); // “vision quest” finds VisionQuest
+  const score = e => { const n = normTitle(e.name), nt = tight(n); return n === q || nt === qt ? 0 : nt.startsWith(qt) ? 1 : nt.includes(qt) && qt.length > 4 ? 2 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3; };
+  return dedupe(out.map(e => index.get(e.key) || e)).map((e, i) => [score(e), i, e]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]).slice(0, 120);
 }
 
 async function fetchMeta(addons, entry) {

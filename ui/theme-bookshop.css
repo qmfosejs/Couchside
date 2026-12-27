@@ -1,44 +1,49 @@
-/* Cozy bookshop: a green shopfront at dusk. Rows stand on walnut shelves, the featured title hangs in a gilt frame. */
-@font-face{font-family:Goudy Bookletter;src:url(vendor/goudy-bookletter-1911-latin-400-normal.woff2)}
-@font-face{font-family:Alegreya Sans;font-weight:400;src:url(vendor/alegreya-sans-latin-400-normal.woff2)}@font-face{font-family:Alegreya Sans;font-weight:500 600;src:url(vendor/alegreya-sans-latin-500-normal.woff2)}@font-face{font-family:Alegreya Sans;font-weight:650 800;src:url(vendor/alegreya-sans-latin-700-normal.woff2)}
+/* Cozy bookshop: a teal shopfront in thick paint, lit from inside, with autumn leaves over the sign. The wall it hangs on runs down the whole page. */
+@font-face{font-family:Kalam;font-weight:400;src:url(vendor/kalam-latin-400-normal.woff2)}@font-face{font-family:Kalam;font-weight:700;src:url(vendor/kalam-latin-700-normal.woff2)}@font-face{font-family:Playpen Sans;font-weight:100 800;src:url(vendor/playpen-sans-latin-wght-normal.woff2)}
 
-[data-theme=bookshop]{--bg:#10251f;--raise:#1b3a32;--line:#3d5a4c;--text:#f7ebcf;--dim:#c6bb99;--ink:#24140a;--display:'Goudy Bookletter',Georgia,serif;--wood:linear-gradient(#a26c3e,#7a4b2b 14%,#5d3820 58%,#351e10)}
-[data-theme=bookshop] body{font-family:'Alegreya Sans','Segoe UI',sans-serif;font-size:17px;background:var(--bg) repeating-linear-gradient(90deg,#0000 0 86px,#0003 86px 88px,#ffffff08 88px 89px)}
-[data-theme=bookshop] :is(h1,h2,h3){font-weight:400;letter-spacing:.005em;line-height:1.08}
+[data-theme=bookshop]{--bg:#123f48;--raise:#17505a;--line:#3f8287;--text:#fdf4dd;--dim:#c3d9d0;--ink:#2a1507;--display:Kalam,'Segoe Print','Segoe UI',sans-serif}
+[data-theme=bookshop] body{font-family:'Playpen Sans','Segoe UI',sans-serif;font-size:15.500px;background:#123f48 url(art/wall.webp)}
+[data-theme=bookshop] .top{background:linear-gradient(#0b3138e6,#0b3138e6),url(art/wall.webp);box-shadow:0 3px 0 #2f8f90,0 10px 20px #0005;padding-block:10px}[data-theme=bookshop] .top.solid{background:linear-gradient(#0b3138e6,#0b3138e6),url(art/wall.webp)}
+[data-theme=bookshop] .btn{border-radius:14px 11px 16px 10px/11px 15px 10px 14px;font-weight:700}[data-theme=bookshop] .btn.main{background:linear-gradient(100deg,#f7cf6b,#f0a93c 55%,#e8923a)}
+[data-theme=bookshop] .field{background:#0b3138b3}[data-theme=bookshop] .field::placeholder{color:#a9c4bb}[data-theme=bookshop] :is(.corner,.tool,.sheet .close){background:#0b3138e6}
+/* edges look brushed: no two corners are alike */
+[data-theme=bookshop] .art{border-radius:9px 5px 11px 6px/6px 10px 5px 11px}[data-theme=bookshop] .strip>:nth-child(even) .art{border-radius:5px 11px 6px 9px/10px 6px 11px 5px}[data-theme=bookshop] .poster .art,[data-theme=bookshop] .clipcard .art{box-shadow:0 0 0 2px #0b3138,0 0 0 3px #7fc7bd59,0 8px 16px #0006}
+[data-theme=bookshop] .row h2{width:fit-content;background:linear-gradient(97deg,#e8902acc,#f3b53066 60%,#f3b53000) 0 100%/100% 6px no-repeat;padding-bottom:7px;border-radius:0 0 40px 6px}
+[data-theme=bookshop] .nudge.left{background:linear-gradient(90deg,#123f48f2,#123f4800)}[data-theme=bookshop] .nudge.right{background:linear-gradient(-90deg,#123f48f2,#123f4800)}
+[data-theme=bookshop] .hero-slot .hero{margin:20px var(--edge) 10px;padding:56px 46px 42px;border-radius:26px 14px 30px 12px/14px 30px 12px 26px;overflow:hidden;box-shadow:0 0 0 3px #0b3138,0 0 0 5px #7fc7bd66,0 18px 34px #0007;min-height:min(56vh,500px)!important}[data-theme=bookshop] .hero .bg:after{background:linear-gradient(90deg,#0b3138eb 5%,#0b313899 45%,#0b313800 78%)}[data-theme=bookshop] .clip{color:#e6efe4}
+[data-theme=bookshop] .service{border-radius:13px 9px 15px 8px/9px 14px 8px 13px;font-weight:700;font-size:21px;background:linear-gradient(105deg,color-mix(in srgb,var(--s) 78%,#fff2) ,color-mix(in srgb,var(--s) 80%,#0b3138));box-shadow:0 3px 9px #0005}
+[data-theme=bookshop] .page{padding-top:112px}[data-theme=bookshop] :is(.modal>div,.verdict-box){background:#17505a;border:1px solid #7fc7bd66}
+/* the painting, and the popcorn stand in front of it */
+.front{position:absolute;z-index:-1;top:56px;left:50%;width:min(100%,1760px);transform:translateX(-50%);aspect-ratio:2.4;background:url(art/shop.webp) center/100% 100%}
+[data-theme=bookshop] .couch{position:relative;z-index:0;padding-top:min(calc(56px + 8.500vw),200px);min-height:calc(56px + min(38vw,668px))}[data-theme=bookshop] .couch>header{padding-inline:28vw}
+[data-theme=bookshop] .board>.couch:not(:first-child){padding-top:26px;min-height:0}[data-theme=bookshop] .board>.couch:not(:first-child) .front{display:none}[data-theme=bookshop] .board.clear{padding-top:96px}
+@media (min-width:1761px){.front{-webkit-mask:linear-gradient(90deg,#0000,#000 7%,#000 93%,#0000)}}
+/* the cat: percentages are of the painting, so it always sits on its ledge */
+.cat{position:absolute;left:3.400%;top:56.400%;width:15.800%;aspect-ratio:560/290;cursor:default;filter:drop-shadow(0 5px 5px #0006)}.cat img{position:absolute;display:block}
+.cat-body{left:0;top:0;width:100%;transform-origin:60% 96%;animation:breathe 4.600s ease-in-out infinite}.cat-tail{left:85.500%;top:69%;width:30.400%;transform-origin:15% 15%;animation:sway 4.200s ease-in-out infinite}.cat-head{position:absolute;left:1%;top:16%;width:42.900%;aspect-ratio:240/190;transform-origin:62% 92%;animation:nod 9.200s ease-in-out infinite;transition:transform .5s}.cat-head img{inset:0;width:100%}.cat .wide{opacity:0}.cat img{transition:opacity .22s}
+.yawning .wide{opacity:1}.yawning .calm{opacity:0}.yawning .cat-head{animation:yawn 2.600s ease-in-out}
+@keyframes breathe{50%{transform:scale(1.008,1.030)}}@keyframes sway{0%,100%{transform:rotate(-9deg)}30%{transform:rotate(12deg)}55%{transform:rotate(-3deg)}78%{transform:rotate(15deg)}}@keyframes nod{0%,72%,100%{transform:rotate(0)}40%{transform:translateY(1.500%) rotate(-1.500deg)}76%,80%{transform:rotate(3deg)}78%{transform:rotate(-2deg)}}@keyframes yawn{0%{transform:none}25%,70%{transform:translateY(-7%) rotate(-9deg) scale(1.050)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.cat *{animation:none!important}}@media (max-width:1080px){.cat{left:2%;width:20%;top:46%}}
+[data-theme=bookshop] :is(h1,h2,h3){font-weight:700;letter-spacing:0;line-height:1.16}
 [data-theme=bookshop] .row h2{font-size:30px}
-/* the shop sign, with a string of bulbs under it */
-[data-theme=bookshop] .top{inset:0 0 auto 0;background:#0c1d19;border-bottom:1px solid #b98a3c;box-shadow:0 3px 0 #0c1d19,0 4px 0 #b98a3c66,0 12px 26px #0007}
-[data-theme=bookshop] .top:after{content:"";position:absolute;left:0;right:0;top:calc(100% + 4px);height:34px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='34'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop stop-color='%23ffd587' stop-opacity='.8'/%3E%3Cstop offset='1' stop-color='%23ffb347' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M0 0Q120 32 240 0' fill='none' stroke='%23060f0d' stroke-width='1.6'/%3E%3Cg fill='url(%23g)'%3E%3Ccircle cx='30' cy='12' r='11'/%3E%3Ccircle cx='75' cy='18' r='12'/%3E%3Ccircle cx='120' cy='21' r='12'/%3E%3Ccircle cx='165' cy='18' r='12'/%3E%3Ccircle cx='210' cy='12' r='11'/%3E%3C/g%3E%3Cg fill='%23fff0c9'%3E%3Ccircle cx='30' cy='12' r='2.6'/%3E%3Ccircle cx='75' cy='18' r='2.6'/%3E%3Ccircle cx='120' cy='21' r='2.6'/%3E%3Ccircle cx='165' cy='18' r='2.6'/%3E%3Ccircle cx='210' cy='12' r='2.6'/%3E%3C/g%3E%3C/svg%3E") repeat-x}
 [data-theme=bookshop] .mark{font-weight:400;font-size:32px;color:#f3dfae}
 [data-theme=bookshop] .top nav [aria-current=page]{border-radius:0}
-[data-theme=bookshop] .btn{border-radius:4px;font-weight:700}[data-theme=bookshop] .btn.main{background:linear-gradient(#f2c263,#d4973a);box-shadow:inset 0 1px #ffe6ab,0 1px 2px #0006}
-[data-theme=bookshop] .field{background:#0a1a17a6}[data-theme=bookshop] .field::placeholder{color:#a99f80}
-[data-theme=bookshop] :is(.corner,.tool,.sheet .close){background:#0c1d19e6}
 /* shelves: the board sits right under the pictures, and the names read like shelf labels below it */
-[data-theme=bookshop] .rail{position:relative}
-[data-theme=bookshop] .rail:has(.poster,.clipcard):before{content:"";position:absolute;z-index:0;left:0;right:0;top:266px;height:15px;background:var(--wood);box-shadow:0 7px 12px #0007;pointer-events:none}
-[data-theme=bookshop] .rail:has(.clipcard):before{top:176px}
-[data-theme=bookshop] .strip{position:relative;z-index:1}[data-theme=bookshop] .strip :is(.poster,.clipcard) .under{padding-top:22px}
-[data-theme=bookshop] .strip .art{border-radius:2px 2px 0 0;box-shadow:3px 0 7px -2px #0009,-1px 0 0 #0004}
-[data-theme=bookshop] .art{border-radius:3px}
-[data-theme=bookshop] .nudge.left{background:linear-gradient(90deg,#10251ff2,#10251f00)}[data-theme=bookshop] .nudge.right{background:linear-gradient(-90deg,#10251ff2,#10251f00)}
 /* the featured title, framed */
-[data-theme=bookshop] .hero-slot .hero{margin:34px var(--edge) 10px;padding:56px 46px 42px;border:20px solid;border-image:linear-gradient(135deg,#f6dc93,#a8742a 18%,#e9c06a 34%,#8a5a1d 52%,#e2b558 70%,#9b6824 86%,#f0cf80) 1;box-shadow:0 0 0 2px #4d3110,0 18px 40px #0009;min-height:min(56vh,500px)!important}
-[data-theme=bookshop] .hero-slot .hero:after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 3px #3a240c,inset 0 0 0 6px #c99a45,inset 0 6px 26px #000b}
-[data-theme=bookshop] .hero-slot .hero .bg{-webkit-mask:none;filter:sepia(.22) saturate(1.05)}
-[data-theme=bookshop] .hero .bg:after{background:linear-gradient(90deg,#0d1f1aeb 5%,#0d1f1a99 45%,#0d1f1a00 78%)}[data-theme=bookshop] .clip{color:#eadfc0}
-/* the window display */
-.shop{display:none}
-[data-theme=bookshop] .couch{position:relative;padding-top:112px;min-height:398px}[data-theme=bookshop] .couch .shop{position:absolute;right:var(--edge);top:150px;width:min(430px,calc(50vw - 400px - var(--edge)));height:auto;fill:initial;stroke:none;filter:drop-shadow(0 10px 22px #0009)}
-[data-theme=bookshop] .couch .shop:last-child{right:auto;left:var(--edge);transform:scaleX(-1)}
-@media (min-width:1320px){[data-theme=bookshop] .couch .shop{display:block}}
-[data-theme=bookshop] .service{border-radius:3px;font-weight:400;font-size:23px;background:color-mix(in srgb,var(--s) 72%,#2b1a0e);box-shadow:inset 0 0 0 1px #f3dfae40,inset 0 0 0 4px #0002,0 3px 8px #0006}
-[data-theme=bookshop] .page{padding-top:132px}[data-theme=bookshop] :is(.modal>div,.verdict-box){background:#17332b;border:1px solid #b98a3c80}
 /* ---- travel posters ---- */
 @font-face{font-family:Krona One;src:url(vendor/krona-one-latin-400-normal.woff2)}
 .travel{container-type:inline-size;background:#0b0a0c}.travel-text{position:absolute;left:5cqw;right:5cqw;bottom:0;height:39cqw;display:grid;align-content:center;justify-items:center;gap:2.500cqw;text-align:center;color:var(--ink)}
 .travel-text b{font:400 calc(var(--t)*1cqw)/1.160 'Krona One','Arial Black',sans-serif;text-transform:uppercase;letter-spacing:.05em;text-wrap:balance;margin-right:-.05em}.travel-text small{font:400 3.700cqw/1 'Krona One',sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.75}
 /* choosing a theme */
 .themes{display:flex;flex-wrap:wrap;gap:14px}.theme-card{width:236px;border-radius:8px;overflow:hidden;background:#ffffff14}.theme-card[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}.theme-card i{display:grid;grid-template-columns:3fr 2fr 1fr;height:74px}.theme-card>span{display:grid;padding:11px 14px 13px}.theme-card>span small{color:var(--dim);font-size:14px}
-[data-theme=bookshop] :is(.tub strong,.clock,.digits){font-family:'Alegreya Sans',sans-serif;font-weight:700;font-variant-numeric:lining-nums tabular-nums}
-[data-theme=bookshop] .board.clear{padding-top:118px}[data-theme=bookshop] .board>.couch:not(:first-child){padding-top:26px;min-height:330px}[data-theme=bookshop] .board>.couch:not(:first-child) .shop{top:64px}
+[data-theme=bookshop] :is(.tub strong,.clock,.digits){font-family:'Playpen Sans',sans-serif;font-weight:700;font-variant-numeric:lining-nums tabular-nums}
+[data-theme=bookshop] .couch .tubs{gap:clamp(8px,1.400vw,26px);grid-template-columns:repeat(4,min(9.600vw,150px))}[data-theme=bookshop] .tub .back{fill:#0b313899}
+[data-theme=bookshop] .board>.hero-slot:first-child,[data-theme=bookshop] .board>[data-row=hero]:first-child{padding-top:84px}
+/* flowers in vases, and bees */
+.vases .tub-pic{margin-top:6px}[data-theme=bookshop] .couch.vases{padding-top:min(calc(44px + 7.600vw),180px)}.vases .tub svg{filter:drop-shadow(0 5px 6px #0006)}.stem{fill:none;stroke-width:3.200;stroke-linecap:round}.bloom,.stem{transform-box:fill-box;transform-origin:50% 60%}.nod{transform-box:fill-box;transform-origin:50% 100%;animation:flowernod 6s ease-in-out infinite;animation-delay:var(--n,0s)}@keyframes flowernod{50%{transform:rotate(4deg)}}
+.vases .pour .bloom,.vases .pour .stem{opacity:0;transform:scale(.2)}.vases .pour.go .bloom,.vases .pour.go .stem{opacity:1;transform:none;transition:transform .7s cubic-bezier(.3,1.500,.5,1) var(--d),opacity .3s var(--d)}.vases .visited .nod{animation-duration:.9s}
+.bee{position:absolute;left:0;top:0;z-index:3;width:27px;pointer-events:none;will-change:transform;filter:drop-shadow(0 3px 2px #0005)}.bee svg{display:block;width:100%;height:auto;stroke:none;overflow:visible}.wings{fill:#eaf6ffd0;stroke:#9fc4d6;stroke-width:.6;transform-origin:20px 15px;animation:wings .09s linear infinite alternate}.busy .wings{animation-duration:.34s}@keyframes wings{to{transform:scaleY(.45) rotate(5deg)}}.pollen svg{filter:drop-shadow(-4px 5px 0 #ffd75a99)}
+.vases .legend .bit{width:26px;height:26px}@media (prefers-reduced-motion:reduce){.nod{animation:none}}
+.on-tulip .bit-text{fill:#fff;paint-order:stroke;stroke:#7a1730;stroke-width:3px}
+[data-theme=bookshop] .mark{font-weight:700;font-size:29px}[data-theme=bookshop] .row h2{font-size:27px;line-height:1.25}[data-theme=bookshop] .couch :is(.tub span,.note,.legend){color:var(--text)}[data-theme=bookshop] .cal-cell.past{opacity:1}[data-theme=bookshop] .cal-cell.past .num{color:var(--dim)}[data-theme=bookshop] .cal-cell.past .minis{opacity:.45}[data-theme=bookshop] .btn{font-weight:650}[data-theme=bookshop] .top nav button{font-weight:600}
+.vases>.tubs,.vases>header,.vases>.note{pointer-events:none}.vases .tub{pointer-events:auto}

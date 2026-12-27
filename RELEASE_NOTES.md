@@ -1,9 +1,7 @@
-Couchside 1.22
+Couchside 1.23
 
-- Slow episodes: Couchside now picks copies that plenty of people share, not just the sharpest one, and no longer waits for every add-on to answer
-- When a video hangs, a small box in the top right corner says why: nobody sharing the torrent, a slow connection, or your internet being down
-- It moves to another copy by itself much sooner and carries on from the same spot. Or press "Try another now" or "Keep waiting"
-- The next episode loads in the background while you watch. A dot on "Next episode" means it is ready
-- Outros: when an episode's credits are not listed, Couchside works them out from the episodes around it. If it can't, "Next episode" still shows up near the end
-- New versions are noticed within minutes, with a Windows notification when Couchside is in the background
-- Watch parties need 1.21 or newer for everyone
+- Bookshop theme repainted: a painted shopfront, a sleepy cat, vases of flowers that fill up as you watch, visiting bees, and handwritten lettering
+- New Live weather theme: a park poster of your part of the world that follows the real sun, season and weather. Set your town in Settings
+- The featured spot now has five titles that change every day. "Not interested" teaches your recommendations, and picks from friends say who sent them
+- Search no longer hides titles. Spaces, accents and punctuation don't matter
+- Streaming service buttons show each logo, with the name centered

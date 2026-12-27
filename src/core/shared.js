@@ -5,7 +5,7 @@ const addons = require('./addons'), { TitleIndex, group, normTitle } = require('
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), health = require('./health'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
+const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), featured = require('./featured'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
 const { store, emit } = d; let index = new TitleIndex(), current = null; const plays = new Map();
 // ---- shaping data for the interface ----
@@ -156,6 +156,7 @@ const api = {
   sportTitles: async () => (await smart.aboutSport(store.data.addons, index)).map(view),
   liveGroups: () => ({ groups: addons.liveGroups(store.data.addons), any: addons.liveCatalogs(store.data.addons).length > 0 }),
   search: async q => (await addons.searchTitles(store.data.addons, q, index)).map(view),
+  searchAll: async q => (await addons.searchTitles(store.data.addons, q, index, 0)).map(view), // waits for every add-on
   async smartSearch(q) {
     const r = await smart.smartSearch(store.data.addons, q, index, async name => { const e = (await addons.searchTitles(store.data.addons, name, index))[0]; return e && { ...await facts(view(e)), name: e.name, ref: refOf(e) }; });
     return r && r.items.length ? { label: r.label, items: r.items.map(view) } : null;
@@ -230,6 +231,23 @@ const api = {
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
     return { ...out, from: t?.from, resolution: s.resolution, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.fit ?? -1 };
   },
+  // ---- the big spot: five titles a day. page: what the page itself found, to fill up with ----
+  async featured(kind, page = []) {
+    const p = profile(), key = ['series', 'movie'].includes(kind) ? kind : 'home', all = p.featured ||= {}, old = all[key], fits = i => i && !i.live && (key === 'home' ? ['movie', 'series', 'anime'].includes(i.type) : key === 'movie' ? i.type === 'movie' : ['series', 'anime'].includes(i.type));
+    const done = new Set([...Object.values(p.ratings || {}).filter(r => r.kind === 'title' && r.value < 0).map(r => r.key), ...Object.values(p.progress).filter(r => r.kind === 'title' && smart.watchWeight(r) > 0).map(r => r.item.ref)]), listed = new Set(p.list.map(x => x.ref)), stale = !old || Date.now() - old.at > featured.DAY || old.items.filter(x => !done.has(x.item.ref)).length < featured.MANY;
+    const friends = (p.inbox || []).filter(x => x.content?.kind === 'title' && Date.now() - x.at < 10 * featured.DAY).map(x => ({ id: x.id, by: x.from, item: view(entry(x.content.item)) })).filter(x => fits(x.item)); let fresh = [], picks = [];
+    if (stale) { const year = new Date().getFullYear(), [a, rec] = await Promise.all([api.alerts().catch(() => []), api.recommend().catch(() => [])]); fresh = a.map(x => ({ item: x.item, why: x.text || 'New for you' })); picks = rec.flatMap(r => r.items.map(item => ({ item, why: r.label.startsWith('Recommended for') ? 'Picked for you' : r.label }))); fresh.push(...picks.filter(x => Number(x.item.year) >= year).map(x => ({ item: x.item, why: 'New, and like what you watch' }))); }
+    const news = new Set(friends.map(x => x.item.ref)), clean = l => l.filter(x => fits(x.item)); if (p !== store.profile(p.id)) return []; const next = featured.choose(old, { friends, fresh: clean(fresh), picks: clean(picks), page: (Array.isArray(page) ? page : []).slice(0, 200).filter(i => i?.ref && i.name).map(item => ({ item, why: null })).filter(x => fits(x.item)) }, { not: ref => done.has(ref) || listed.has(ref) && !news.has(ref) });
+    if (next.items.length) { next.items = next.items.map(x => ({ ...x, item: { ref: x.item.ref, type: x.item.type, metaType: x.item.metaType, name: x.item.name, year: x.item.year, imdb: x.item.imdb, ids: x.item.ids, sources: x.item.sources, poster: x.item.poster, background: x.item.background, genres: x.item.genres } })); all[key] = next; store.soon(); } return next.items;
+  },
+  // Counts as a dislike, so it also steers the recommendations, and makes room for another title
+  async notInterested(kind, item, page) { store.rate(profile().id, { key: item.ref, kind: 'title', item }, -1); return api.featured(kind, page); },
+  // ---- the live weather theme: the place is kept on this PC, for everyone who uses it ----
+  placeFind: name => weather.find(name),
+  placeGet: () => store.data.place ? { ...store.data.place, auto: store.data.place.lat == null ? 'woods' : weather.sceneFor(store.data.place) } : null,
+  placeSet(p) { if (!p) { delete store.data.place; } else { const lat = Number(p.lat), lon = Number(p.lon); if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('That place could not be used. Pick another one.'); const t = (x, n) => String(x || '').slice(0, n); store.data.place = { name: t(p.name, 60), region: t(p.region, 60), land: t(p.land, 60), country: t(p.country, 2), lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, scene: store.data.place?.scene || null }; } store.save(); emit('place'); return api.placeGet(); },
+  placeScene(id) { if (!store.data.place) store.data.place = { name: '', region: '', land: '', country: '', lat: null, lon: null }; store.data.place.scene = ['pnw', 'hills', 'desert', 'rockies', 'plains', 'woods', 'coast', 'tropics'].includes(id) ? id : null; store.save(); emit('place'); return api.placeGet(); },
+  weatherNow: () => store.data.place?.lat != null ? weather.now(store.data.place) : null,
   // ---- finding out what is slow ----
   // While a video loads or stalls: what is going on, and how long this copy still gets
   async streamHealth(token, i, phase) {
