@@ -57,7 +57,7 @@ function extractVideos(data) {
     for (const [k, v] of Object.entries(n)) {
       if (/^(reel|shorts)/i.test(k) || k === 'adSlotRenderer' || k === 'promotedVideoRenderer') continue;
       if (k === 'richShelfRenderer' && v.isShorts) continue;
-      if (k === 'videoRenderer' || k === 'gridVideoRenderer' || k === 'compactVideoRenderer') push(fromRenderer(v));
+      if (k === 'videoRenderer' || k === 'playlistVideoRenderer' || k === 'gridVideoRenderer' || k === 'compactVideoRenderer') push(fromRenderer(v));
       else if (k === 'lockupViewModel') push(fromLockup(v));
       else walk(v, d + 1);
     }
@@ -65,6 +65,28 @@ function extractVideos(data) {
   return out;
 }
 
+// Everything under one kind of key, in page order
+function every(data, key) { const out = []; (function walk(n, d) { if (!n || typeof n !== 'object' || d > 40) return; if (Array.isArray(n)) { for (const x of n) walk(x, d + 1); return; } for (const [k, v] of Object.entries(n)) { if (k === key) out.push(v); else walk(v, d + 1); } })(data, 0); return out; }
+const big = l => [...(l || [])].sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || null, web = u => u ? u.replace(/^\/\//, 'https://') : null;
+function extractPlaylists(data) {
+  const out = every(data, 'lockupViewModel').filter(l => /PLAYLIST|PODCAST/.test(l.contentType || '') && l.contentId).map(l => ({ id: l.contentId, title: text(l.metadata?.lockupMetadataViewModel?.title), thumb: web(big(find(l.contentImage, 'sources'))), count: /"text":"([\d,.]+ (?:videos?|episodes?))"/i.exec(JSON.stringify(l.contentImage || {}))?.[1] || '' }));
+  for (const k of ['gridPlaylistRenderer', 'playlistRenderer']) for (const r of every(data, k)) if (r.playlistId) out.push({ id: r.playlistId, title: text(r.title), thumb: web(big(find(r.thumbnail || r.thumbnails, 'thumbnails') || r.thumbnail?.thumbnails)), count: text(r.videoCountText) || text(r.videoCountShortText) });
+  const seen = new Set(); return out.filter(p => p.title && !/\bshorts\b/i.test(p.title) && !seen.has(p.id) && seen.add(p.id));
+}
+function channelHead(data) {
+  const m = data.metadata?.channelMetadataRenderer || {}, head = data.header || {}, rows = (find(head, 'metadataRows') || []).flatMap(r => (r.metadataParts || []).map(p => text(p.text))).filter(Boolean);
+  const tabs = (data.contents?.twoColumnBrowseResultsRenderer?.tabs || []).map(t => t.tabRenderer?.title).filter(Boolean);
+  return { id: m.externalId || null, name: m.title || '', about: (m.description || '').slice(0, 600), avatar: web(big(m.avatar?.thumbnails)), banner: web(big(head.pageHeaderRenderer?.content?.pageHeaderViewModel?.banner?.imageBannerViewModel?.image?.sources)), fans: rows.find(r => /subscriber/i.test(r)) || text(find(head, 'subscriberCountText')) || '', tabs };
+}
+// The parts a video is cut into: the ones YouTube lists, or else the times written in its description
+const stamp = /^\W{0,3}((?:\d{1,2}:)?\d{1,2}:\d{2})\W{0,4}\s*(.+)$/, stampEnd = /^(.+?)\s*\W{0,4}((?:\d{1,2}:)?\d{1,2}:\d{2})\W{0,3}$/;
+function chaptersOf(data) {
+  const put = l => { const by = new Map(); for (const c of l) if (c.title && Number.isFinite(c.start) && !by.has(c.start)) by.set(c.start, c); return [...by.values()].sort((a, b) => a.start - b.start).slice(0, 200); };
+  const said = put(every(data, 'macroMarkersListItemRenderer').map(r => ({ title: text(r.title), start: Number(find(r.onTap, 'startTimeSeconds') ?? seconds(text(r.timeDescription))), thumb: web(big(r.thumbnail?.thumbnails)) }))); if (said.length > 1) return said;
+  const about = text(find(data, 'attributedDescription')) || text(find(data, 'videoSecondaryInfoRenderer')?.description); const l = put(about.split('\n').map(x => { const t = x.trim(), a = stamp.exec(t); if (a) return { title: a[2].slice(0, 120), start: seconds(a[1]) }; const b = stampEnd.exec(t); return b ? { title: b[1].slice(0, 120), start: seconds(b[2]) } : {}; }).map(c => ({ ...c, thumb: null })));
+  return l.length > 2 && l[0].start === 0 ? l : [];
+}
+const pages = new Map(); // watch pages read a moment ago, since comments, chapters and what is next all come from the same one
 function pageData(html) {
   const at = html.search(/(?:var ytInitialData|window\["ytInitialData"\])\s*=\s*/);
   if (at < 0) throw new Error('YouTube sent a page this app could not read. Try again in a minute.');
@@ -85,7 +107,14 @@ class YouTube {
   constructor(fetchPage) { this.fetchPage = fetchPage; }
   async _page(path) { return this.fetchPage(`https://www.youtube.com${path}${path.includes('?') ? '&' : '?'}hl=en`); }
   async search(q) { return extractVideos(pageData(await this._page(`/results?search_query=${encodeURIComponent(q)}&sp=EgIQAQ%253D%253D`))).slice(0, 40); }
-  async related(id) { return extractVideos(pageData(await this._page(`/watch?v=${encodeURIComponent(id)}`)).contents || {}).filter(v => v.id !== id).slice(0, 30); }
+  _watch(id) { const was = pages.get(id); if (was && Date.now() - was.at < 6e5) return was.data; const data = this._page(`/watch?v=${encodeURIComponent(id)}`).then(pageData); pages.set(id, { at: Date.now(), data }); data.catch(() => pages.delete(id)); if (pages.size > 6) pages.delete(pages.keys().next().value); return data; }
+  async chapters(id) { return chaptersOf(await this._watch(id)); }
+  async channel(id, tab = 'videos', q = '') {
+    if (!/^UC[\w-]{22}$/.test(id)) throw new Error('This channel could not be found.'); const path = tab === 'search' ? `/search?query=${encodeURIComponent(q.slice(0, 100))}` : `/${{ live: 'streams', playlists: 'playlists' }[tab] || 'videos'}`, data = pageData(await this._page(`/channel/${id}${path}`)), head = channelHead(data); head.id ||= id;
+    return { ...head, ...(tab === 'playlists' ? { playlists: extractPlaylists(data.contents) } : { videos: extractVideos(data.contents).map(v => ({ ...v, channel: head.name || v.channel, channelId: head.id })) }) };
+  }
+  async playlist(id) { if (!/^[\w-]{10,60}$/.test(id)) throw new Error('This playlist could not be found.'); return extractVideos(pageData(await this._page(`/playlist?list=${encodeURIComponent(id)}`)).contents).slice(0, 100); }
+  async related(id) { return extractVideos((await this._watch(id)).contents || {}).filter(v => v.id !== id).slice(0, 30); }
   async channelUploads(channel) {
     const xml = await this.fetchPage(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.id)}`).catch(() => ''); if (/<feed|<entry>/.test(xml)) return parseFeed(xml, channel);
     // The feed does not answer: the channel's own page has the same videos

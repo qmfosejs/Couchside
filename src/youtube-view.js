@@ -16,7 +16,7 @@ const JUST_VIDEO = `html:has(#movie_player),html:has(#movie_player) body{overflo
 const ONLY_THIS = `.ytp-endscreen-content,.ytp-ce-element,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-suggestion-set,.ytp-videowall-still,.ytp-fullscreen-grid,.ytp-cards-teaser,.ytp-cards-button,.ytp-watermark,.ytp-title,.ytp-chrome-top,.ytp-share-panel,.ytp-overflow-panel,.ytp-youtube-button,.ytp-impression-link,.ytp-paid-content-overlay,.ytp-contextmenu,.ytp-show-cards-title,.ytp-modern-videowall-still,.ytp-autonav-endscreen-upnext-container{display:none!important}`;
 
 class YouTubeView {
-  constructor(win, emit, skipsFor) { this.win = win; this.emit = emit; this.skipsFor = skipsFor; this.focusUi = () => { }; this.side = false; this.view = null; this.immersive = false; win.on('resize', () => this.layout()); }
+  constructor(win, emit, skipsFor, chaptersFor) { this.chaptersFor = chaptersFor; this.win = win; this.emit = emit; this.skipsFor = skipsFor; this.focusUi = () => { }; this.side = false; this.view = null; this.immersive = false; win.on('resize', () => this.layout()); }
 
   layout() {
     if (!this.view || this.isAway?.()) return;
@@ -30,7 +30,8 @@ class YouTubeView {
   // The controller drives either the video or the sidebar, never both
   focus(video) { if (!this.view) return; this.view.webContents.send('pad', video); if (video) this.view.webContents.focus(); else this.focusUi(); }
   async sendSkips() { const id = this.video.id, wc = this.view?.webContents, r = await this.skipsFor(id); if (this.view?.webContents === wc && this.video.id === id) wc.send('skips', r.list, r.mode); }
-  changed(video) { this.video = video; this.emit('yt-video', video); this.sendSkips(); }
+  async sendChapters() { if (this.kid || !this.chaptersFor) return; const id = this.video.id, wc = this.view?.webContents, l = await this.chaptersFor(id).catch(() => []); if (this.view?.webContents === wc && this.video.id === id) { wc.send('chapters', l.map(c => c.start)); this.emit('yt-chapters', { id, list: l }); } }
+  changed(video) { this.video = video; this.emit('yt-video', video); this.sendSkips(); this.sendChapters(); }
 
   async open(profileId, video, start, referrer, kid = false) {
     this.close();
@@ -56,7 +57,7 @@ class YouTubeView {
     });
     wc.on('will-navigate', e => { if (kid) return e.preventDefault(); if (isShort(e.url) || !/^https:\/\/([\w-]+\.)*(youtube|youtube-nocookie|google)\.com\//.test(e.url)) e.preventDefault(); });
     wc.on('did-navigate-in-page', (_e, url, main) => { if (main && isShort(url)) wc.navigationHistory.goBack(); });
-    wc.on('dom-ready', () => { if (kid) wc.insertCSS(ONLY_THIS).catch(() => { }); wc.insertCSS(HIDE_SHORTS).catch(() => { }); if (this.full && this.justVideo && /^https:\/\/www\.youtube\.com\/watch/.test(wc.getURL())) wc.insertCSS(JUST_VIDEO).then(() => wc.executeJavaScript("dispatchEvent(new Event('resize'))")).catch(() => { }); this.sendSkips(); });
+    wc.on('dom-ready', () => { if (kid) wc.insertCSS(ONLY_THIS).catch(() => { }); wc.insertCSS(HIDE_SHORTS).catch(() => { }); if (this.full && this.justVideo && /^https:\/\/www\.youtube\.com\/watch/.test(wc.getURL())) wc.insertCSS(JUST_VIDEO).then(() => wc.executeJavaScript("dispatchEvent(new Event('resize'))")).catch(() => { }); this.sendSkips(); this.sendChapters(); });
     wc.on('focus', () => { if (this.view === view) { wc.send('pad', true); this.emit('yt-focus'); } });
     wc.on('enter-html-full-screen', () => { this.setImmersive(true); this.win.setFullScreen(true); });
     wc.on('leave-html-full-screen', () => { this.setImmersive(false); this.win.setFullScreen(false); });

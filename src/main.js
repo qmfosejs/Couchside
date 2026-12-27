@@ -227,6 +227,7 @@ const buildApi = () => ({
   },
   youtubeSide: on => { yt.setSide(!!on); store.updateProfile(profile().id, { sidebar: !!on }); },
   youtubeSideWidth(px, keep) { if (!Number.isFinite(px)) return; yt.setWidth(px); if (keep) store.updateProfile(profile().id, { sideWidth: px }); },
+  youtubeSeek(t) { if (Number.isFinite(t) && t >= 0) yt.view?.webContents.send('seek', t); },
   youtubeSideOnce: on => yt.setSide(!!on),
   youtubeFocus: video => yt.focus(!!video),
 
@@ -337,7 +338,7 @@ app.whenReady().then(async () => {
   frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   ui = appView(); ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
-  yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; });
+  yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; }, id => shared.api.youtubeChapters(id));
   mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.view });
   mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };

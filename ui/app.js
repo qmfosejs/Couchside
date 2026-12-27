@@ -263,15 +263,37 @@ function laterRow() {
   slot.refresh(); return slot;
 }
 
+// Following a channel in Couchside, unless this profile's YouTube account is subscribed already
+function followButton(c, cls = 'follow') {
+  if (!c.id || yt.subscribed?.includes(c.id)) return null; const on = () => follows.some(f => f.id === c.id), b = h('button', { class: cls, onclick: guard(async () => { const now = await call('follow', { id: c.id, name: c.name }); follows = now ? [...follows, { id: c.id, name: c.name }] : follows.filter(f => f.id !== c.id); b.textContent = now ? `Following ${c.name}` : `Follow ${c.name}`; }) }, on() ? `Following ${c.name}` : `Follow ${c.name}`); return b;
+}
+// A channel's name that opens the channel. Kid profiles only see its name
+const channelName = v => !v.channel ? null : kid || !v.channelId ? v.channel : h('a', { class: 'chan', title: `Open ${v.channel}`, onclick: e => { e.preventDefault(); e.stopPropagation(); openChannel({ id: v.channelId, name: v.channel }); } }, v.channel);
+const between = l => l.filter(Boolean).flatMap((x, i) => i ? [', ', x] : [x]);
+// One channel: its videos, live streams and playlists, and a search through them. Shorts are left out here as everywhere
+function openChannel(c) {
+  const before = document.activeElement, body = h('div', { class: 'page channel' }), sheet = h('div', { class: 'sheet channel-sheet', role: 'dialog', 'aria-label': c.name }, h('button', { class: 'icon close', 'aria-label': 'Back', onclick: () => close() }, icon('back')), body);
+  const close = () => { sheet.remove(); sheetStack = sheetStack.filter(x => x !== close); if (before?.isConnected) before.focus(); }; sheetStack.push(close); document.body.append(sheet);
+  const top = h('header', { class: 'channel-top' }), out = h('div', { class: 'channel-out' }), tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Parts of this channel' }), look = searchBar(`Search ${c.name}`, async (q, fresh) => { if (!q) return show(tab); mark(null); await fill(() => call('youtubeChannel', c.id, 'search', q), r => r.videos, `Nothing on ${c.name} matches “${q}”.`, fresh); }); let tab = 'videos', run = 0, drawn = false;
+  const mark = id => { for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.t === id)); }, grid = vs => h('div', { class: 'grid wide' }, vs.map(v => videoCard(v)));
+  const head = r => { if (drawn || !r.name) return; drawn = true; c.name = r.name; const pic = h('span', { class: 'channel-pic' }, (r.name[0] || '?').toUpperCase(), r.avatar && h('img', { src: r.avatar, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() })), subbed = yt.subscribed?.includes(c.id);
+    top.replaceChildren(...[r.banner && h('img', { class: 'channel-banner', src: r.banner, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() }), h('div', { class: 'channel-who' }, pic, h('div', {}, h('h1', {}, r.name), h('p', { class: 'note' }, [r.fans, subbed && 'You are subscribed on YouTube'].filter(Boolean).join('. '))), followButton(c, 'btn'))].filter(Boolean));
+    const has = n => !r.tabs.length || r.tabs.includes(n); tabs.replaceChildren(...[['videos', 'Videos', true], ['live', 'Live', r.tabs.includes('Live')], ['playlists', 'Playlists', has('Playlists')]].filter(x => x[2]).map(([id, l]) => h('button', { 'data-t': id, onclick: () => { look.querySelector('input').value = ''; show(id); } }, l))); mark(tab); };
+  async function fill(ask, pick, none, fresh = () => true) { const mine = ++run; out.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8))); try { const r = await ask(); if (mine !== run || !fresh() || !sheet.isConnected) return; head(r); const l = pick(r); out.replaceChildren(l.length ? grid(l) : h('p', { class: 'note' }, none)); } catch (e) { if (mine === run) out.replaceChildren(h('p', { class: 'note' }, e.message), h('button', { class: 'btn', onclick: () => show(tab) }, 'Try again')); } }
+  async function show(id) { tab = id; mark(id); if (id !== 'playlists') return fill(() => call('youtubeChannel', c.id, id), r => r.videos, id === 'live' ? 'No live streams here.' : 'No videos here yet.'); const mine = ++run; out.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8)));
+    try { const r = await call('youtubeChannel', c.id, 'playlists'); if (mine !== run) return; head(r); out.replaceChildren(r.playlists.length ? h('div', { class: 'grid wide' }, r.playlists.map(p => { const pic = art(p.thumb, p.title); if (p.count) pic.append(h('span', { class: 'len' }, p.count)); return h('div', { class: 'clipcard' }, h('button', { onclick: () => list(p) }, pic, h('div', { class: 'under' }, h('b', {}, p.title)))); })) : h('p', { class: 'note' }, 'No playlists here.')); } catch (e) { if (mine === run) out.replaceChildren(h('p', { class: 'note' }, e.message)); } }
+  async function list(p) { const back = h('button', { class: 'btn quiet', onclick: () => show('playlists') }, icon('back'), 'All playlists'); await fill(() => call('youtubePlaylist', p.id), l => l, 'This playlist has nothing that can play here.'); if (sheet.isConnected) { out.prepend(h('div', { class: 'line playlist-line' }, back, h('h2', {}, p.title))); back.focus(); } }
+  body.append(top, look, tabs, out); show('videos'); focusFirst(sheet);
+}
+
 function videoCard(v, { onRemove, progress, from = 'Continue watching' } = {}) {
   const pic = art(v.thumb, v.title);
   const pct = progress ?? v.watched;
   if (v.length || v.live) pic.append(h('span', { class: 'len' }, v.live ? 'Live' : v.length));
   if (pct) pic.append(bar(pct));
-  const followed = () => follows.some(f => f.id === v.channelId);
-  const fb = v.channelId && !yt.subscribed?.includes(v.channelId) && h('button', { class: 'follow', onclick: guard(async () => { const on = await call('follow', { id: v.channelId, name: v.channel }); follows = on ? [...follows, { id: v.channelId, name: v.channel }] : follows.filter(f => f.id !== v.channelId); fb.textContent = on ? `Following ${v.channel}` : `Follow ${v.channel}`; }) }, followed() ? `Following ${v.channel}` : `Follow ${v.channel}`);
+  const fb = followButton({ id: v.channelId, name: v.channel });
   return h('div', { class: 'clipcard' }, h('button', { onclick: () => watchYouTube(v, v.resume ?? (v.watched && v.duration ? v.duration * v.watched / 100 : 0)) }, pic,
-    h('div', { class: 'under' }, h('b', {}, v.title), h('span', {}, [v.channel, v.published || v.views].filter(Boolean).join(', ')), videoStars(v.id))),
+    h('div', { class: 'under' }, h('b', {}, v.title), h('span', {}, between([channelName(v), v.published || v.views])), videoStars(v.id))),
     onRemove && h('button', { class: 'corner', 'aria-label': `Remove ${v.title} from ${from}`, onclick: onRemove }, icon('x')), h('div', { class: 'tools' }, saveButtons(() => v, 'tool').els), fb);
 }
 function continueCard(r, refresh) {
@@ -698,9 +720,9 @@ function play(item, video, episodes, start) { playedFrom = document.activeElemen
 async function watchYouTube(v, start) {
   nowYouTube?.dispose();
   const before = document.activeElement; let inSide = false, open = false;
-  const title = h('b', {}), sideBtn = h('button', { class: 'btn grown', onclick: () => setSide(!open) });
-  const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onSettings: async () => { await close(); toSetting('#yt-settings'); } });
-  const barEl = h('div', { class: 'ytbar' }, h('div', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', 'data-first': '', onclick: () => goBack() }, icon('back')), title,
+  const title = h('b', {}), byline = h('button', { class: 'btn quiet by', onclick: async () => { const c = { id: current.channelId, name: current.channel }; await goBack(); openChannel(c); } }), sideBtn = h('button', { class: 'btn grown', onclick: () => setSide(!open) });
+  const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onChannel: async c => { await goBack(); openChannel(c); }, onSeek: t => call('youtubeSeek', t), onSettings: async () => { await close(); toSetting('#yt-settings'); } });
+  const barEl = h('div', { class: 'ytbar' }, h('div', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', 'data-first': '', onclick: () => goBack() }, icon('back')), h('span', { class: 'what' }, title, byline),
     h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('span', { class: 'saves' }),
     h('button', { class: 'btn quiet grown', onclick: () => call('youtubeFullPage') }, 'Open the full YouTube page'), h('button', { class: 'icon', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')), !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), sideBtn, h('button', { class: 'btn', onclick: () => { call('youtubeImmersive', true); call('fullscreen', true); } }, 'Full screen'), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: () => close() }, icon('x'))), h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'note away-note' }, 'Playing in the small window')), side.el);
   barEl.append(sideEdge(barEl, me)); let current = v; const saves = saveButtons(() => current, 'icon');
@@ -714,7 +736,7 @@ async function watchYouTube(v, start) {
     if (inSide) {
       if (a === 'back') { toVideo(); return true; }
       if (a === 'x') { setSide(false); return true; }
-      if (a === 'lb' || a === 'rb') { const t = [...side.el.querySelectorAll('[role=tab]')].find(b => b.getAttribute('aria-selected') !== 'true'); t.click(); t.focus(); return true; }
+      if (a === 'lb' || a === 'rb') { const l = [...side.el.querySelectorAll('[role=tab]')].filter(b => !b.hidden), t = l[(l.findIndex(b => b.getAttribute('aria-selected') === 'true') + (a === 'rb' ? 1 : -1) + l.length) % l.length]; t.click(); t.focus(); return true; }
       return !['up', 'down', 'left', 'right', 'accept'].includes(a);
     }
     if (a === 'back') goBack(); return true;
@@ -728,14 +750,16 @@ async function watchYouTube(v, start) {
   const close = async () => { if (nowYouTube !== self) return; self.dispose(); call('keepAwake', false); await call('closeYouTube'); if (before?.isConnected) before.focus(); refreshAfterWatching(); };
   // While it is playing, going back keeps it going in the small window. Trailers just close.
   const goBack = async where => { if (!v.trailer && await call('browseWhilePlaying', where || null).catch(() => false)) return; await close(); if (where) listeners.goto(where); };
+  const who = () => { byline.textContent = current.channel || ''; byline.style.display = current.channel && current.channelId && !v.trailer ? '' : 'none'; };
   async function load(x, at) {
-    current = x; saves.draw(); title.textContent = x.title; inSide = false; suspendPad(true); if (open) side.load(x);
+    current = x; saves.draw(); title.textContent = x.title; who(); inSide = false; suspendPad(true); if (open) side.load(x);
     try { const r = await call('openYouTube', { id: x.id, title: x.title, channel: x.channel, channelId: x.channelId, thumb: x.thumb, length: x.length, duration: x.duration }, at || 0); if (!r.guarded) toast('Ad blocking did not start. Restart Couchside to turn it back on.'); }
     catch (e) { close(); toast(e.message); }
   }
   listeners['yt-back'] = () => goBack(); listeners['yt-error'] = () => { close(); toast('That video could not load. Check your internet connection and try again.'); };
   listeners['yt-panel'] = toSide; listeners['yt-focus'] = () => { inSide = false; suspendPad(true); };
-  listeners['yt-video'] = x => { if (nowYouTube !== self) return; current = x; saves.draw(); if (x.title) title.textContent = x.title; if (open) side.load(x); };
+  listeners['yt-video'] = x => { if (nowYouTube !== self) return; current = x; saves.draw(); if (x.title) title.textContent = x.title; who(); if (open) side.load(x); };
+  listeners['yt-chapters'] = r => { if (nowYouTube === self && r.id === current.id) side.chapters(r.id, r.list); }; listeners['yt-progress'] = p => { if (nowYouTube === self && p.video?.id === current.id) side.at(p.time); };
   nowYouTube = self; document.body.append(barEl); off = onAction(actions); call('keepAwake', true);
   setSide(me.sidebar !== false && !v.trailer, !v.trailer); if (v.trailer) call('youtubeSideOnce', false);
   load(v, start);

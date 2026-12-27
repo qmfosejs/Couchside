@@ -1,23 +1,10 @@
-Couchside 1.28
+Couchside 1.29
 
 New
-- Travel posters show the real place and time of each story, and Vintage posters are here
-- Light, Dark or Match Windows, for every theme (Settings, Look)
-- 4K, HDR and Dolby Atmos in small print on posters
-- Not interested button on recommendations, with Undo
-- YouTube search suggests as you type
-- Drag the edge of the YouTube comments to resize them
-- Featured titles in Large, Medium or Small
-- Filler episodes carry a red !
+- Channel pages: press a channel's name on any video, in the comments or at the top while watching to see its videos, live streams and playlists, search it, and follow it. No Shorts, as always
+- Chapters: when a creator cut a video into parts, they are listed beside it. The one playing is lit, and pressing one goes there. The parts also show on the timeline
+- React to a comment with an emoji. It is posted as a reply everyone can see, because YouTube does not let apps like comments
+- Like it on YouTube opens that comment in your browser, where the real like works
 
 Better
-- What people are saying fills in by itself, and faster
-- Smaller info and one row of buttons on title pages
-- Home says whose page it is, with the park as a footnote
-- Settings fold up when you leave
-- Review summaries now use free Gemini only
-
-Fixed
-- Gap on the YouTube page
-- Clipped time boxes under the trees
-- Weather box out of line
+- Pages about a video load once instead of twice, so chapters and Up next come up quicker

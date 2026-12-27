@@ -29,6 +29,14 @@ if (window === window.top) {
   }
   ipcRenderer.on('skips', (_e, list, m) => { segs = list; mode = m; done.clear(); hide(); });
 
+  // Chapters: small gaps on YouTube's timeline where each part begins, unless YouTube draws them itself
+  let marks = []; ipcRenderer.on('chapters', (_e, l) => { marks = l; document.querySelector('.cs-chapters')?.remove(); drawMarks(); }); ipcRenderer.on('seek', (_e, t) => { const v = video(); if (v) { v.currentTime = t; v.play().catch(() => { }); } });
+  function drawMarks() {
+    const line = document.querySelector('.ytp-progress-bar'), v = video(), was = document.querySelector('.cs-chapters'); if (!line || !v?.duration || marks.length < 2 || line.querySelectorAll('.ytp-chapter-hover-container').length > 1) return was?.remove(); if (was?.parentElement === line) return; was?.remove();
+    const el = document.createElement('div'); el.className = 'cs-chapters'; el.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:60'; for (const t of marks) if (t > 0 && t < v.duration) { const i = document.createElement('i'); i.style.cssText = `position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#111;left:${t / v.duration * 100}%`; el.append(i); } line.append(el);
+  }
+  setInterval(drawMarks, 1500);
+
   // What friends in a watch party do
   let said = null, saidTimer; ipcRenderer.on('say', (_e, t) => { said?.remove(); clearTimeout(saidTimer); said = document.createElement('div'); said.textContent = String(t).slice(0, 160); said.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:24px;z-index:2147483647;background:#241b31;color:#f6f1fa;font:600 16px "Segoe UI",sans-serif;padding:12px 18px;border-radius:8px;box-shadow:0 10px 30px #0008;pointer-events:none;max-width:80vw'; (document.fullscreenElement || document.documentElement).append(said); saidTimer = setTimeout(() => said?.remove(), 4000); });
 

@@ -107,7 +107,7 @@ class Account {
   }
   async byIds(ids) { return ids.length ? ((await this._get('videos', { part: 'snippet,contentDetails', id: ids.slice(0, 50).join(','), maxResults: '50' })).items || []).map(v => this._video(v)) : []; }
   me() { return this._cached('me', 6 * 3600e3, async () => (await this._get('channels', { part: 'snippet', mine: 'true' })).items?.[0]?.snippet?.title || null); }
-  _comment(c, replies = 0, canReply = true) { const s = c.snippet; return { id: c.id, author: s.authorDisplayName || 'Someone', avatar: s.authorProfileImageUrl || null, text: s.textOriginal || s.textDisplay || '', likes: s.likeCount || 0, when: ago(new Date(s.publishedAt)), replies, canReply }; }
+  _comment(c, replies = 0, canReply = true) { const s = c.snippet; return { id: c.id, author: s.authorDisplayName || 'Someone', channelId: s.authorChannelId?.value || null, avatar: s.authorProfileImageUrl || null, text: s.textOriginal || s.textDisplay || '', likes: s.likeCount || 0, when: ago(new Date(s.publishedAt)), replies, canReply }; }
   async comments(videoId, order, pageToken) {
     const j = await this._get('commentThreads', { part: 'snippet', videoId, order: order === 'time' ? 'time' : 'relevance', textFormat: 'plainText', maxResults: '30', ...(pageToken && { pageToken }) });
     return { items: (j.items || []).map(t => this._comment(t.snippet.topLevelComment, t.snippet.totalReplyCount, t.snippet.canReply)), next: j.nextPageToken || null };
