@@ -2,12 +2,12 @@
 // Everything Couchside does that is the same on a PC and on a phone. Each app passes in its own way of
 // saving secrets, reaching YouTube and playing video.
 const addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
-const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), reviews = require('./reviews'), sync = require('./sync'), link = require('./link');
+const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
 const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
-const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false; const plays = new Map();
+const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false, reading = false, aheadDay = { day: '', n: 0 }; const plays = new Map(), writing = new Map();
 // ---- shaping data for the interface ----
 const refOf = e => `${group(e.type)}|${e.imdb || e.ids[0].id}`;
 const view = e => ({ ref: refOf(e), type: e.type, name: e.name, live: addons.isLive(e.type), year: e.year, imdb: e.imdb, ids: e.ids, sources: e.sources, poster: e.poster, background: e.background, logo: e.logo, description: e.description, genres: e.genres, rating: e.rating });
@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -77,10 +77,16 @@ async function findPlay(item, video) {
     e.ids.forEach(i => add(i.type, i.id)); add(e.type, item.defaultVideoId);
   }
   const [{ asked, streams }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
+  if (!addons.isLive(e.type)) marks.learn(markKey(e), streams);
   const mode = profile().langs?.[refOf(e)] || profile().lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
   return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, streams, original, mode, list: rank(streams, profile().maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
 }
+const markKey = e => e.imdb || refOf(e);
+const marks = new Marks({ file: d.marksFile, busy: () => Date.now() - watching < 45000 || !current, pause: d.marksPause ?? 7000, tell: x => emit('marks', x), find: async t => { const r = await addons.fetchStreams(store.data.addons, [t]); if (!r.asked) throw new Error('No add-on to ask'); return r.streams; } });
+const placeFacts = new Facts(d.factsFile || null); let watching = 0;
 const ahead = createAhead({ find: (item, video) => findPlay(item, video), warm: d.warm || (async () => ({ ok: false })), now: h => d.torrentNow ? d.torrentNow(h) : null, health });
+// Summaries once came from a paid service as well. A key saved for it is deleted, with what it wrote
+{ const s = store.data.ai && unseal(store.data.ai), old = store.data.summaries || {}, keep = Object.fromEntries(Object.entries(old).filter(([, x]) => x.none || x.by === 'Gemini')); if (s && s.kind !== 'gemini') store.data.ai = null; if (s && s.kind !== 'gemini' || Object.keys(keep).length !== Object.keys(old).length) { store.data.summaries = keep; store.soon(); } }
 function readKey() { if (sessionKey) return sessionKey; const k = store.data.authKey; try { return k ? d.decrypt(k) : null; } catch { return null; } }
 // Picks up add-ons added or removed in Stremio: at start, when coming back to Couchside, and now and then in between
 let syncedAt = 0, triedAt = 0, syncProblem = null, syncing = false, skipped = [], email = null;
@@ -225,6 +231,11 @@ const api = {
     return [...out, ...last].slice(0, 40);
   },
   async youtubeTrending() { const a = account(profile()); return a ? a.trending(d.country) : []; },
+  // For the drawn posters: where and when these titles take place, and the Japanese cover of an anime
+  posterFacts: ids => placeFacts.many(ids),
+  async animeCover(item) { const e = entry(item); return filler.cover({ name: e.name, year: e.year, key: refOf(e) }, store); },
+  // 4K, HDR and Dolby Atmos, for the titles on the page
+  marks(items) { return marks.look((Array.isArray(items) ? items : []).slice(0, 150).filter(i => i && typeof i.ref === 'string' && !addons.isLive(i.type)).map(i => { const imdb = /^tt\d+$/.test(i.imdb || '') ? i.imdb : null; return { key: imdb || i.ref, target: !imdb ? null : i.type === 'movie' ? { type: 'movie', id: imdb } : { type: 'series', id: `${imdb}:1:1` } }; })); },
   // Looks up which episodes of an anime are filler. The answer is kept for two weeks
   async filler(item) {
     const e = entry(item), key = refOf(e), was = store.data.filler?.[key]; if (was && Date.now() - was.at < 14 * 864e5) return was.ids.length;
@@ -239,7 +250,7 @@ const api = {
     const f = fillerOf(e), hidden = f.hide ? vids.filter(v => f.ids.has(v.id)) : [];
     const trailer = m?.trailerStreams?.[0]?.ytId || m?.trailers?.[0]?.source || null;
     return {
-      ...view(e), metaType: m?.type || e.type, videos: m?.type === 'movie' ? [] : hidden.length ? vids.filter(v => !f.ids.has(v.id)) : vids, trailer, anime: filler.isAnime(m) || !!m && e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)), filler: f.ids.size ? { hide: f.hide, count: f.ids.size } : null,
+      ...view(e), metaType: m?.type || e.type, videos: m?.type === 'movie' ? [] : hidden.length ? vids.filter(v => !f.ids.has(v.id)) : f.ids.size ? vids.map(v => f.ids.has(v.id) ? { ...v, filler: true } : v) : vids, trailer, anime: filler.isAnime(m) || !!m && e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)), filler: f.ids.size ? { hide: f.hide, count: f.ids.size } : null,
       description: m?.description || e.description, runtime: m?.runtime || null, cast: (m?.cast || []).slice(0, 5),
       about: { directors: [].concat(m?.director || []).slice(0, 3), writers: [].concat(m?.writer || []).slice(0, 4), awards: m?.awards || null, country: m?.country || null, released: m?.released || null, status: m?.status || null }, year: m?.releaseInfo || e.year,
       rating: m?.imdbRating || e.rating, genres: (m?.genres || m?.genre || e.genres || []).slice(0, 4), defaultVideoId: m?.behaviorHints?.defaultVideoId || null,
@@ -321,7 +332,7 @@ const api = {
   async subtitleText(token, n) { const s = plays.get(token)?.subs?.[n]; if (!s) return null; const r = await fetch(s.url, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('Those subtitles could not be loaded. Pick another language.'); return d.toVtt(await r.text()); },
 
   // progress and lists
-  saveProgress: rec => { if (rec?.kind === 'mark') countWatching('t', rec.key, rec.time, rec.ref || null); else if (rec?.item) store.remember(profile().id, rec.item); store.setProgress(profile().id, rec); },
+  saveProgress: rec => { watching = Date.now(); if (rec?.kind === 'mark') countWatching('t', rec.key, rec.time, rec.ref || null); else if (rec?.item) store.remember(profile().id, rec.item); store.setProgress(profile().id, rec); },
   forgetProgress: key => store.forgetProgress(profile().id, key),
   // A show is done only after its last released episode. This also brings a show back when a new one comes out.
   async continueCheck() {
@@ -451,6 +462,8 @@ const api = {
   youtubeForgetClient() { dropGoogle(profile(), false); },
   youtubeRecheck() { accounts.delete(profile().id); },
   unfollowAll() { profile().follows = []; store.save(); },
+  // What YouTube itself offers while typing. Only the letters typed are sent, with no account
+  async youtubeSuggest(q) { q = String(q || '').trim().slice(0, 100); if (q.length < 2) return []; const r = await addons.getJson(`https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=en&q=${encodeURIComponent(q)}`, { timeout: 5000, ttl: 6e5 }); return (Array.isArray(r?.[1]) ? r[1] : []).filter(x => typeof x === 'string' && x && !/#?shorts\b/i.test(x)).slice(0, 8); },
   youtubeSearch: q => youtube(profile().id).search(q),
   async youtubeUploads() {
     const p = profile(), a = account(p); let subs = [], problem = null;
@@ -471,14 +484,21 @@ const api = {
   setYouTubeLater: (id, on) => needAccount().setLater(id, !!on),
   async youtubeLibrary() { const a = account(profile()); return a ? a.library() : []; },
   follow: ch => store.toggleFollow(profile().id, ch),
-  // review summaries: cost money, so only ever made when the button is pressed, then kept for a month
-  reviewState(ref) { const k = store.data.summaries?.[ref]; const ai = unseal(store.data.ai); return { ready: !!ai, kind: ai ? ai.kind || 'claude' : null, free: gemini.allowed(d.country), saved: k && Date.now() - k.at < 30 * 864e5 ? k : null }; },
-  async reviewSummary(title) {
-    const ai = unseal(store.data.ai); if (!ai) throw new Error('Add a key for review summaries in Settings first.');
-    const made = { ...await (ai.kind === 'gemini' ? gemini : reviews).summarize(ai, title), at: Date.now() }, all = { ...store.data.summaries, [title.ref]: made };
-    store.data.summaries = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 200)); store.save(); return made;
+  // Review summaries, free with a Gemini key: made as a title opens or a little ahead of that, then kept for a month
+  reviewState(ref) { const k = store.data.summaries?.[ref]; const ai = unseal(store.data.ai); return { ready: ai?.kind === 'gemini', free: gemini.allowed(d.country), saved: k && !k.none && Date.now() - k.at < 30 * 864e5 ? k : null, none: !!k?.none && Date.now() - k.at < 14 * 864e5 }; },
+  reviewSummary(title) { const on = writing.get(title.ref); if (on) return on; const p = api.writeReview(title).finally(() => writing.delete(title.ref)); writing.set(title.ref, p); return p; },
+  // Titles someone is likely to open next, one after another and never more than forty a day
+  async reviewsAhead(list) {
+    if (reading || unseal(store.data.ai)?.kind !== 'gemini') return; reading = true; const day = new Date().toDateString(); if (aheadDay.day !== day) aheadDay = { day, n: 0 };
+    try { for (const t of (list || []).slice(0, 12)) { const s = t?.ref && api.reviewState(t.ref); if (!s || s.saved || s.none || writing.has(t.ref)) continue; if (aheadDay.n++ >= 40) break; try { await api.reviewSummary({ ref: t.ref, name: t.name, type: t.type, year: parseInt(t.year) || null, imdb: t.imdb }); } catch (e) { if (!e.none) break; } await new Promise(r => setTimeout(r, d.aheadPause ?? 4000)); } } finally { reading = false; }
   },
-  async saveAiKey(key) { const mine = /^\s*sk-/.test(String(key || '')); if (!mine && !gemini.allowed(d.country)) throw new Error('Google does not offer free Gemini keys in your country. A Claude key works here.'); const s = seal(await (mine ? reviews : gemini).checkKey(key)); if (!s) throw new Error('The key could not be protected, so it was not saved. Restart and try again.'); store.data.ai = s; store.save(); return true; },
+  async writeReview(title) {
+    const ai = unseal(store.data.ai); if (ai?.kind !== 'gemini') throw new Error('Add a free Gemini key in Settings first.');
+    let got; try { got = await gemini.summarize(ai, title); } catch (e) { if (!e.none) throw e; got = { none: true }; }
+    const made = { ...got, at: Date.now() }, all = { ...store.data.summaries, [title.ref]: made };
+    store.data.summaries = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 400)); store.save(); if (made.none) throw Object.assign(new Error('No written reviews were found for this title.'), { none: true }); return made;
+  },
+  async saveAiKey(key) { if (!gemini.allowed(d.country)) throw new Error('Google does not offer free Gemini keys in your country.'); const s = seal(await gemini.checkKey(key)); if (!s) throw new Error('The key could not be protected, so it was not saved. Restart and try again.'); store.data.ai = s; store.save(); return true; },
   removeAiKey() { store.data.ai = null; store.save(); },
 
   // comments: posted only from these two calls, which the Comment and Reply buttons make

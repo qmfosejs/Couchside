@@ -110,13 +110,6 @@ t('skip times: best source used, doubtful ones never automatic, right YouTube vi
   } finally { globalThis.fetch = real; }
 });
 
-t('review summary keeps each source with the words it supports, and drops unsafe links and preamble', () => {
-  const { shape } = require('../src/core/reviews'), T = (text, ...urls) => ({ type: 'text', text, citations: urls.map(url => ({ url, title: 'T ' + url })) });
-  const r = shape([T('Let me search.'), { type: 'server_tool_use' }, { type: 'web_search_tool_result' }, T('## Overall\n'), T('Mostly liked', 'https://a.com/1'), T('.\n## What people like\n- '), T('The cast', 'https://a.com/1', 'https://b.com/2'), T('\n- '), T('Pacing', 'javascript:alert(1)'), T('\n## Common complaints\n')]);
-  a.deepEqual(r.sources.map(s => s.url), ['https://a.com/1', 'https://b.com/2']); a.deepEqual(r.sections.map(s => [s.title, s.items.length]), [['Overall', 1], ['What people like', 2]]);
-  a.deepEqual(r.sections[0].items[0].parts.map(p => [p.text, p.cites]), [['Mostly liked', [0]], ['.', []]]);
-  const li = r.sections[1].items[0]; a.ok(li.bullet); a.deepEqual(li.parts.filter(p => p.text), [{ text: 'The cast', cites: [0, 1] }]); a.equal(shape([T('No search')]).sections.length, 0);
-});
 
 t('a show stays in Continue watching when the next episode has only just started', () => {
   const s = new Store(`/tmp/cs-${process.pid}-n${Date.now()}.json`), b = s.createProfile({ name: 'B' }), item = { ref: 'series|tt1', type: 'series', name: 'X' };
@@ -424,7 +417,8 @@ t('HDR: read from the name, wanted only where it can be seen, Dolby Vision alone
 
 t('Gemini: models, the right parts of an article, answers with their sources', () => {
   const a = require('node:assert/strict'), G = require('../src/core/gemini'), M = n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] });
-  a.deepEqual(G.pick(['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'].map(M)), ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+  a.deepEqual(G.pick(['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'].map(M)), ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash']);
   a.equal(G.reception('Intro\n== Plot ==\nEnd\n== Reception ==\nTop\n=== Critical response ===\nGood\n==== Season 2 ====\nBetter\n=== Accolades ===\nPrize\n=== Audience response ===\nLoud\n== Legacy ==\nNo\n== Critical reception ==\nMore'), 'Top\nGood\nBetter\nLoud\nMore');
   a.ok(G.allowed('US')); a.ok(!G.allowed('GB')); a.ok(!G.allowed('de')); a.deepEqual(G.shape('nonsense', []).sections, []); a.deepEqual(G.shape('{"overall":{"text":"","sources":[]},"like":[],"complaints":[],"fit":{"text":"x","sources":[]}}', [{ url: 'u', title: 't' }]).sections, []);
 });
+t('Poster small print: only real versions count, and Atmos is read', () => { const a = require('node:assert/strict'), { marksOf, names } = require('../src/core/marks'), S = o => ({ kind: 'direct', resolution: 1080, hdr: null, atmos: false, ...o }); a.deepEqual(names(marksOf([S({ resolution: 2160, poor: true }), S({ atmos: true, waiting: true })])), []); a.deepEqual(names(marksOf([S({ resolution: 2160 }), S({ hdr: 'hdr' }), S({ hdr: 'dv' }), S({ atmos: true })])), ['4K', 'HDR', 'Dolby Atmos']); a.deepEqual(names(marksOf([S({ hdr: 'dv' })])), []); });

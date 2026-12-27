@@ -2,6 +2,14 @@
 import { videoStars } from './stars.js';
 import { h, icon, call, toast, art } from './lib.js';
 
+// The edge between the video and the panel. Drag it, or use the arrow keys on it; a double click puts it back
+export function sideEdge(bar, me) {
+  const most = () => Math.max(300, Math.min(900, Math.round(innerWidth * .6))), edge = h('div', { class: 'side-edge', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the sidebar', title: 'Drag to resize. Double-click to reset' }); let w = 400, frame = 0;
+  const set = (x, keep) => { w = Math.min(most(), Math.max(300, Math.round(x))); bar.style.setProperty('--side', w + 'px'); edge.setAttribute('aria-valuenow', String(w)); if (keep) { me.sideWidth = w; call('youtubeSideWidth', w, true).catch(() => { }); } else { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => call('youtubeSideWidth', w, false).catch(() => { })); } };
+  edge.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); edge.setPointerCapture(e.pointerId); edge.classList.add('on'); const from = e.clientX, was = w; const move = e => set(was + from - e.clientX), up = () => { edge.classList.remove('on'); edge.removeEventListener('pointermove', move); cancelAnimationFrame(frame); set(w, true); }; edge.addEventListener('pointermove', move); edge.addEventListener('lostpointercapture', up, { once: true }); });
+  edge.addEventListener('dblclick', () => set(400, true)); edge.addEventListener('keydown', e => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); set(w + d, true); } });
+  if (!me.kid) set(me.sideWidth || 400); return edge;
+}
 export function createSidebar({ onPlay, onHide, onSettings }) {
   let video = null, tab = 'comments', order = 'relevance', run = 0;
   const body = h('div', { class: 'side-body' });

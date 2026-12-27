@@ -41,16 +41,18 @@ class Store {
     if (COLORS.includes(patch.color)) p.color = patch.color;
     if ([0, 720, 1080, 2160].includes(patch.maxResolution)) p.maxResolution = patch.maxResolution;
     if (['auto', 'ask', 'off'].includes(patch.skip)) p.skip = patch.skip; if (typeof patch.noFiller === 'boolean') { p.noFiller = patch.noFiller; delete p.filler; } // the same for every anime again
+    if (['large', 'medium', 'small'].includes(patch.hero)) p.hero = patch.hero;
     if (typeof patch.pip === 'boolean') p.pip = patch.pip;
     if (patch.pic === null) delete p.pic; else if (goodPic(patch.pic)) p.pic = patch.pic;
     if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
     if (['classic', 'live', 'bookshop', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
-    if (['theme', 'original', 'travel'].includes(patch.posters)) p.posters = patch.posters;
+    if (['theme', 'original', 'travel', 'vintage'].includes(patch.posters)) p.posters = patch.posters;
     if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; if (['on', 'quiet', 'off'].includes(patch.hello)) p.hello = patch.hello; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
     if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off), on: ids(patch.rows.on) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length && !v.on.length) delete p.rows[patch.rows.page]; }
     if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
     if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }
     if (typeof patch.votes === 'boolean') p.votes = patch.votes;
+    if (['theme', 'light', 'dark', 'system'].includes(patch.tone)) p.tone = patch.tone; if (Number.isFinite(patch.sideWidth)) p.sideWidth = Math.min(900, Math.max(300, Math.round(patch.sideWidth)));
     if (typeof patch.sidebar === 'boolean') p.sidebar = patch.sidebar;
     this.save(); return p;
   }

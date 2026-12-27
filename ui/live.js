@@ -1,5 +1,6 @@
 // The National park theme: a park poster behind the page that keeps in step with the sun, the season and the weather outside.
 import { h, call } from './lib.js';
+import { lit } from './tone.js';
 import { moment, weatherNow, placeNow, trialNow, watchOutside, weatherFx, tell } from './outside.js';
 export { liveNow, onLive, placeChanged, tryLive, words } from './outside.js';
 let box = null, worker = null, stop = null, n = 0, last = '', fx = null, day = true;
@@ -11,8 +12,9 @@ export function startLive() {
 }
 export function stopLive() { if (!box) return; stop?.(); stop = null; worker.terminate(); removeEventListener('resize', soon); document.removeEventListener('visibilitychange', wake); fx?.stop(); fx = null; box.remove(); box = worker = null; last = ''; delete root.dataset.light; for (const v of VARS) root.style.removeProperty(v); }
 let wait; const soon = () => { clearTimeout(wait); wait = setTimeout(() => draw(true), 250); }, wake = () => fx?.wake();
+export const relight = () => draw(true);
 function draw(fresh) {
-  if (fresh) last = ''; if (!box || document.hidden && last) return; const m = moment(), w = weatherNow(), k = Math.min(1, 1920 / innerWidth), W = Math.max(640, Math.round(innerWidth * k / 8) * 8), H = Math.max(400, Math.round(innerHeight * k / 8) * 8);
+  if (fresh) last = ''; if (!box || document.hidden && last) return; const m = trialNow() ? moment() : lit(moment()), w = weatherNow(), k = Math.min(1, 1920 / innerWidth), W = Math.max(640, Math.round(innerWidth * k / 8) * 8), H = Math.max(400, Math.round(innerHeight * k / 8) * 8);
   const env = { place: sceneOf(), alt: m.alt, sunX: m.sunX, moon: m.moon, season: m.season, cloud: w.cloud, fog: w.fog, snow: Math.max(w.ground || 0, w.snow > .3 ? .8 : 0), storm: w.storm }; const key = [env.place, env.alt.toFixed(1), env.sunX.toFixed(2), env.season.toFixed(1), env.cloud.toFixed(1), env.fog, env.snow.toFixed(1), env.storm, env.alt < -3 ? (env.moon.x * 50 | 0) : '', W, H].join(); if (key === last) return; last = key; worker.postMessage({ id: ++n, W, H, env });
   fx ||= weatherFx(box.querySelector('.live-fx'), () => day); fx.set({ rain: w.rain, snow: w.snow, storm: w.storm, wind: w.wind, leaves: env.season > 2.55 && env.season < 3.5 && ['woods', 'plains', 'pnw', 'smoky', 'rainier', 'yosemite'].includes(env.place) && w.wind > 4 ? .5 : 0 });
 }
@@ -22,7 +24,7 @@ function show({ data: { id, out, look } }) {
 }
 export const away = on => { document.body.classList.toggle('live-away', on); fx?.wake(); };
 // The park's name across the sky, lettered like a poster
-export function parkName() {
-  const el = h('div', { class: 'park-name' }), draw = () => { const p = placeNow()?.park; el.parentElement?.classList.toggle('named', !!p); if (el.dataset.p === (p?.id || '')) return; el.dataset.p = p?.id || ''; el.style.setProperty('--n', Math.max(8, (p?.name || '').length)); el.replaceChildren(...p ? [h('b', {}, p.name), h('span', {}, p.kind || 'National Park')] : []); };
+export function parkName(who) { // whose page this is, and above it, small, the park in the picture
+  const el = h('div', { class: 'park-name' }), draw = () => { const p = placeNow()?.park; el.parentElement?.classList.toggle('named', !!p); if (el.dataset.p === (p?.id || '')) return; el.dataset.p = p?.id || ''; el.style.setProperty('--n', Math.max(14, who.length + 12)); el.replaceChildren(...p ? [h('span', {}, `${p.name} ${p.kind || 'National Park'}`), h('b', {}, `${who}’s home page`)] : []); };
   const off = (f => { f = () => el.isConnected || !el.dataset.on ? draw() : gone(); return f; })(); let gone = () => { }; import('./outside.js').then(o => { gone = o.onLive(off); }); queueMicrotask(() => { el.dataset.on = '1'; draw(); }); return el;
 }

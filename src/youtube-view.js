@@ -21,10 +21,11 @@ class YouTubeView {
   layout() {
     if (!this.view || this.isAway?.()) return;
     const { y, width, height } = this.area(), top = this.immersive ? 0 : BAR;
-    this.view.setBounds({ x: 0, y: y + top, width: this.side && !this.immersive ? width - SIDE : width, height: Math.max(0, height - top) });
+    this.view.setBounds({ x: 0, y: y + top, width: this.side && !this.immersive ? width - Math.min(this.wide || SIDE, Math.max(300, Math.round(width * .6))) : width, height: Math.max(0, height - top) });
   }
   setImmersive(on) { this.immersive = on; this.layout(); this.emit('yt-immersive', on); }
 
+  setWidth(px) { this.wide = Math.min(900, Math.max(300, Math.round(px) || SIDE)); this.layout(); }
   setSide(on) { this.side = on; this.layout(); }
   // The controller drives either the video or the sidebar, never both
   focus(video) { if (!this.view) return; this.view.webContents.send('pad', video); if (video) this.view.webContents.focus(); else this.focusUi(); }

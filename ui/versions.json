@@ -1,7 +1,32 @@
 [
  {
+  "v": "1.28",
+  "on": "2026-12-27T17:47:31Z",
+  "notes": [
+   "New",
+   "Travel posters show the real place and time of each story, and Vintage posters are here",
+   "Light, Dark or Match Windows, for every theme (Settings, Look)",
+   "4K, HDR and Dolby Atmos in small print on posters",
+   "Not interested button on recommendations, with Undo",
+   "YouTube search suggests as you type",
+   "Drag the edge of the YouTube comments to resize them",
+   "Featured titles in Large, Medium or Small",
+   "Filler episodes carry a red !",
+   "Better",
+   "What people are saying fills in by itself, and faster",
+   "Smaller info and one row of buttons on title pages",
+   "Home says whose page it is, with the park as a footnote",
+   "Settings fold up when you leave",
+   "Review summaries now use free Gemini only",
+   "Fixed",
+   "Gap on the YouTube page",
+   "Clipped time boxes under the trees",
+   "Weather box out of line"
+  ]
+ },
+ {
   "v": "1.27",
-  "on": "2026-12-27T08:23:37Z",
+  "on": "2026-12-27T08:58:33Z",
   "notes": [
    "Smarter skipping, no filler, HDR and free review summaries.",
    "Intros nobody has listed: Couchside learns a show's intro by its music from two episodes, then skips it. Or press the flag in the player and mark it once yourself",

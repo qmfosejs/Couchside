@@ -226,6 +226,7 @@ const buildApi = () => ({
     const fresh = google.parseTakeout(text).filter(c => !p.follows.some(f => f.id === c.id)); p.follows.push(...fresh.slice(0, 1000)); store.save(); return fresh.length;
   },
   youtubeSide: on => { yt.setSide(!!on); store.updateProfile(profile().id, { sidebar: !!on }); },
+  youtubeSideWidth(px, keep) { if (!Number.isFinite(px)) return; yt.setWidth(px); if (keep) store.updateProfile(profile().id, { sideWidth: px }); },
   youtubeSideOnce: on => yt.setSide(!!on),
   youtubeFocus: video => yt.focus(!!video),
 
@@ -305,7 +306,8 @@ let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { b
 
 app.whenReady().then(async () => {
   store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
-  shared = createShared({ ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  const kept = n => path.join(app.getPath('userData'), n);
+  shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
     async youtubePage(id, url) {

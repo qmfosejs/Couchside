@@ -1,5 +1,5 @@
 'use strict';
-// The same summary as in reviews.js, written by Google's Gemini with a free key. The free kind cannot search the web,
+// A spoiler-free summary of what critics and viewers say, written by Google's Gemini with a free key. The free kind cannot search the web,
 // so Couchside brings the reading along: what Wikipedia's articles say about how a title was received.
 const { normTitle } = require('./merge');
 const API = 'https://generativelanguage.googleapis.com/v1beta/', WIKI = 'https://en.wikipedia.org/w/api.php?format=json&action=query&';
@@ -18,10 +18,10 @@ async function request(path, key, body, timeout, get) {
   const r = await get(API + path, { ...(body && { method: 'POST', body: JSON.stringify(body) }), headers: { 'x-goog-api-key': key, 'content-type': 'application/json' }, signal: AbortSignal.timeout(timeout) }), j = await r.json().catch(() => null);
   if (!r.ok || !j) throw Object.assign(new Error(explain(r.status, j)), { status: r.status }); return j;
 }
-// Newest plain Flash first, then older and lighter ones, for when one is busy or used up
+// The light one first: it answers within seconds and has the most free use. Then the bigger ones, newest first, for when it is busy or used up
 function pick(models) {
   const l = models.filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => /^models\/(gemini-(\d+(?:\.\d+)?)-flash(-lite)?)$/.exec(m.name || '')).filter(Boolean).map(m => ({ id: m[1], v: parseFloat(m[2]), lite: !!m[3] }));
-  return [...new Set(l.sort((a, b) => a.lite - b.lite || b.v - a.v).map(m => m.id))].filter((id, i, a) => i < 2 || id === a.find(x => /lite/.test(x))).slice(0, 3);
+  return [...new Set(l.sort((a, b) => b.lite - a.lite || b.v - a.v).map(m => m.id))].filter((id, i, a) => i === 0 || !/lite/.test(id)).slice(0, 3);
 }
 async function checkKey(input, get = fetch) {
   const key = String(input || '').trim(); if (!/^[\w.-]{30,200}$/.test(key) || /^sk-/.test(key)) throw new Error('That does not look like a Gemini API key. Copy it from Google AI Studio.');
@@ -52,9 +52,11 @@ Never reveal plot twists, endings, deaths or anything past the basic premise. Us
 overall: one or two plain sentences on the general reception. like: two to four short points people like. complaints: two to four short complaints, fewer or none if the texts have none. fit: one sentence that starts with "If you like". For each, sources lists the numbers of the texts it comes from.`;
 const point = { type: 'OBJECT', properties: { text: { type: 'STRING' }, sources: { type: 'ARRAY', items: { type: 'INTEGER' } } }, required: ['text', 'sources'] }, SHAPE = { type: 'OBJECT', properties: { overall: point, like: { type: 'ARRAY', items: point }, complaints: { type: 'ARRAY', items: point }, fit: point }, required: ['overall', 'like', 'complaints', 'fit'] };
 async function summarize({ key, models }, title, get = fetch) {
-  const texts = await reading(title, get); if (!texts.length) throw new Error('No written reviews were found for this title.');
+  const texts = await reading(title, get); if (!texts.length) throw Object.assign(new Error('No written reviews were found for this title.'), { none: true });
   const body = { systemInstruction: { parts: [{ text: RULES }] }, contents: [{ role: 'user', parts: [{ text: `Title: ${title.name}\nType: ${title.type === 'movie' ? 'film' : 'TV show'}\nYear: ${title.year || 'unknown'}\n\n${texts.map((t, i) => `[Text ${i + 1}: ${t.title}]\n${t.text}`).join('\n\n')}` }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 8000, responseMimeType: 'application/json', responseSchema: SHAPE } };
-  let last; for (const m of models) { try { const j = await request(`models/${m}:generateContent`, key, body, 90000, get), out = shape((j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''), texts); if (out.sections.length) return out; last = new Error('Gemini could not summarize this title.'); } catch (e) { last = e; if (![404, 429, 500, 503].includes(e.status)) throw e; } } throw last;
+  // Little thinking keeps it quick. A model that does not know the setting is asked again without it
+  const send = async m => { const quick = { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } }; try { return await request(`models/${m}:generateContent`, key, /lite/.test(m) ? body : quick, 45000, get); } catch (e) { if (e.status !== 400 || /lite/.test(m)) throw e; return request(`models/${m}:generateContent`, key, body, 60000, get); } };
+  let last; for (const m of [...models].sort((a, b) => /lite/.test(b) - /lite/.test(a))) { try { const j = await send(m), out = shape((j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''), texts); if (out.sections.length) return out; last = new Error('Gemini could not summarize this title.'); } catch (e) { last = e; if (![404, 429, 500, 503].includes(e.status)) throw e; } } throw last;
 }
 function shape(raw, texts) {
   let j; try { j = JSON.parse(raw); } catch { return { sections: [], sources: [] }; } const line = (p, bullet) => { const text = String(p?.text || '').replace(/[*#`]/g, '').trim().slice(0, 400); if (!text) return null; const cites = [...new Set((p.sources || []).map(n => n - 1).filter(n => texts[n]))]; return { bullet, parts: [{ text, cites: cites.length || texts.length > 1 ? cites : [0] }] }; };

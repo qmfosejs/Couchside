@@ -33,10 +33,6 @@
 [data-theme=bookshop] .top nav [aria-current=page]{border-radius:0}
 /* shelves: the board sits right under the pictures, and the names read like shelf labels below it */
 /* the featured title, framed */
-/* ---- travel posters ---- */
-@font-face{font-family:Krona One;src:url(vendor/krona-one-latin-400-normal.woff2)}
-.travel{container-type:inline-size;background:#0b0a0c}.travel-text{position:absolute;left:5cqw;right:5cqw;bottom:0;height:39cqw;display:grid;align-content:center;justify-items:center;gap:2.500cqw;text-align:center;color:var(--ink)}
-.travel-text b{font:400 calc(var(--t)*1cqw)/1.160 'Krona One','Arial Black',sans-serif;text-transform:uppercase;letter-spacing:.05em;text-wrap:balance;margin-right:-.05em}.travel-text small{font:400 3.700cqw/1 'Krona One',sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.75}
 /* choosing a theme */
 .themes{display:flex;flex-wrap:wrap;gap:14px}.theme-card{width:236px;border-radius:8px;overflow:hidden;background:#ffffff14}.theme-card[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}.theme-card i{display:grid;grid-template-columns:3fr 2fr 1fr;height:74px}.theme-card>span{display:grid;padding:11px 14px 13px}.theme-card>span small{color:var(--dim);font-size:14px}
 [data-theme=bookshop] :is(.tub strong,.clock,.digits){font-family:'Playpen Sans',sans-serif;font-weight:700;font-variant-numeric:lining-nums tabular-nums}

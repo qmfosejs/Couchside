@@ -11,6 +11,8 @@ import { hello, noGreeting } from './hello.js';
 import { padPicture, cardAction } from './pad.js';
 import { away as liveAway, words as liveWords, onLive, tryLive, placeChanged } from './live.js';
 import { liveSettings, shopSettings, townSettings } from './live-settings.js';
+import { TONES } from './tone.js';
+import { gotMarks } from './print.js';
 import { applyTheme, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
 import { walkthrough } from './welcome.js';
@@ -21,7 +23,7 @@ import { h, icon, call, toast, art, clock } from './lib.js';
 import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
-import { createSidebar } from './sidebar.js';
+import { createSidebar, sideEdge } from './sidebar.js';
 
 const app = document.querySelector('#app'), phone = !!window.couchside.phone; // the same interface runs on both
 let me = null, page = 'home', main = null, sheetStack = [], browseToken = 0, follows = [], ytSigned = false, yt = {}, colors = [];
@@ -35,6 +37,7 @@ listeners.mini = m => {
   else if (!m.on && m.youtube && !m.ended) nowYouTube?.unstash();
 };
 let nowYouTube = null; // the open video's bar and sidebar, kept while it floats
+listeners.marks = gotMarks;
 listeners['yt-gone'] = () => nowYouTube?.dispose();
 listeners['stage-closed'] = () => { tvBtn.style.display = 'none'; if (playedFrom?.isConnected) playedFrom.focus(); refreshAfterWatching(); };
 listeners['play-youtube'] = v => watchYouTube(v, 0);
@@ -181,6 +184,7 @@ function shell() {
   app.replaceChildren(h('div', { class: 'shell' }, top, main));
 }
 function go(id) {
+  if (id === 'settings' && page !== id) openGroups.clear(); // tidy again each time
   page = id; browseToken++; main.scrollTop = 0; main.classList.remove('named');
   for (const b of document.querySelectorAll('[data-tab]')) b.dataset.tab === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   main.replaceChildren(); if (kid) { (kid[id] || kid.home)(); if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true }); return; }
@@ -223,6 +227,14 @@ function rateButtons(what, cls) {
 const slim = ({ id, title, channel, channelId, thumb, length, duration }) => ({ id, title, channel, channelId, thumb, length, duration });
 const rateVideo = (get, cls) => rateButtons(() => { const v = get(); return v && { key: videoRef(v.id), kind: 'youtube', video: slim(v) }; }, cls);
 const pickCard = i => h('div', { class: 'rated' }, posterCard(i), h('div', { class: 'tools' }, rateButtons(() => ({ key: i.ref, kind: 'title', item: i }), 'tool').els));
+// A recommended title or video with a way to say no. The row closes the gap, and the taste of this profile learns from it
+function skippable(card, what, name) {
+  const no = h('button', { class: 'corner nope', title: 'Not interested', 'aria-label': `Not interested in ${name}`, onclick: guard(async () => {
+    const w = what(), line = card.parentElement, next = card.nextElementSibling, near = (card.nextElementSibling || card.previousElementSibling)?.querySelector('button'); await call('rate', w, -1); ratings[w.key] = -1; card.remove(); near?.focus({ preventScroll: true });
+    toast('Got it. Expect less like this', guard(async () => { await call('rate', w, 0); delete ratings[w.key]; if (line.isConnected) line.insertBefore(card, next?.isConnected ? next : null); })); }) }, icon('x'), h('span', {}, 'Not interested'));
+  card.querySelector('.corner')?.remove(); card.append(no); return card;
+}
+const skipVideo = v => skippable(videoCard(v), () => ({ key: videoRef(v.id), kind: 'youtube', video: slim(v) }), v.title), skipTitle = (card, i) => skippable(card, () => ({ key: i.ref, kind: 'title', item: i }), i.name);
 const alertCard = a => { const c = h('div', { class: 'rated alert' }, posterCard(a.item), h('button', { class: 'corner', 'aria-label': `Dismiss alert for ${a.item.name}`, title: 'Dismiss', onclick: guard(async () => { await call('dismissAlert', a.key); const sec = c.closest('.row'); c.remove(); if (!sec.querySelector('.alert')) sec.remove(); }) }, icon('x')));
   c.querySelector('.under b').after(h('span', { class: `news${a.out ? '' : ' soon'}` }, a.text)); return c; };
 function saveButtons(get, cls) {
@@ -339,9 +351,9 @@ function customRowForm(r, where) {
     h('div', { class: 'actions' }, h('button', { class: 'btn main' }, r ? 'Save' : 'Add row'), h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Cancel'), r && h('button', { class: 'btn quiet', type: 'button', onclick: guard(async () => { await call('removeCustomRow', r.id); close(); done(); }) }, 'Delete row'))); draw();
   const close = modal(h('h2', {}, r ? 'Edit row' : 'Add your own row'), form);
 }
-function videoRow(label, method) {
+function videoRow(label, method, card = videoCard) {
   const slot = h('div');
-  call(method).then(vs => { if (vs.length) slot.append(row(label, vs.map(v => videoCard(v)))); }).catch(() => { });
+  call(method).then(vs => { if (vs.length) slot.append(row(label, vs.map(v => card(v)))); }).catch(() => { });
   return slot;
 }
 function libraryRows() {
@@ -409,11 +421,11 @@ function helloChip() {
 async function browsePage(type) {
   const id = type || 'home', token = ++browseToken, b = board(id, me), slots = [], live = () => token === browseToken, home = !type;
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
-  const front = home && homeFront(); if (front) main.append(front); main.append(editRows(b, id), b.el); if (home) main.append(helloChip()); main.cont = slots;
+  const front = home && homeFront(me); if (front) main.append(front); main.append(editRows(b, id), b.el); if (home) main.append(helloChip()); main.cont = slots;
   // Every title has one place on the page: the row that comes first keeps it, whichever loads first
   const owner = new Map(), claim = (rank, refs) => { for (const r of refs) { const was = owner.get(r); if (was !== undefined && was < rank) continue; if (was !== undefined && was > rank) for (const c of b.el.querySelectorAll(`[data-claim="${was}"] [data-ref="${CSS.escape(r)}"]`)) { const row = c.closest('.row'); (c.closest('.rated') || c).remove(); if (!row.querySelector('.poster,.clipcard')) row.remove(); } owner.set(r, rank); } }, free = (rank, ref) => !owner.has(ref) || owner.get(ref) === rank;
   let shown = 0; const jobs = [];
-  const fill = (key, label, def, ask, extra) => b.add(key, label, def, () => { const el = h('div', { class: 'recs', 'data-claim': def }, row(label, ghosts())); jobs.push(ask().catch(() => []).then(l => { if (!live()) return; const fresh = l.filter(x => { const ref = x.ref || x.item?.ref; return !ref || !owner.has(ref) || owner.get(ref) > def; }); claim(def, fresh.map(x => x.ref || x.item?.ref).filter(Boolean)); el.replaceChildren(...fresh.length ? [row(label, fresh.map(x => x.video ? videoCard(x.video) : topCard(x.item || x)))] : []); if (fresh.length) shown++; return fresh; })); return el; }, extra);
+  const fill = (key, label, def, ask, extra) => b.add(key, label, def, () => { const el = h('div', { class: 'recs', 'data-claim': def }, row(label, ghosts())); jobs.push(ask().catch(() => []).then(l => { if (!live()) return; const fresh = l.filter(x => { const ref = x.ref || x.item?.ref; return !ref || !owner.has(ref) || owner.get(ref) > def; }); claim(def, fresh.map(x => x.ref || x.item?.ref).filter(Boolean)); el.replaceChildren(...fresh.length ? [row(label, fresh.map(x => key === 'recs' ? x.video ? skipVideo(x.video) : skipTitle(topCard(x.item || x), x.item || x) : x.video ? videoCard(x.video) : topCard(x.item || x)))] : []); if (fresh.length) shown++; return fresh; })); return el; }, extra);
   const heroSlot = h('div', { class: 'hero-slot', style: { 'min-height': '74vh' } }), pool = new Map(), put = (l, label) => (l || []).map(x => x.item || x).filter(i => i.ref && !i.by && (i.background || i.imdb) && !i.live).slice(0, 40).forEach((i, k) => pool.has(i.ref) || pool.set(i.ref, { i, k, row: label }));
   if (home) { slot('couch', 'Couch time', 0, () => couchTime(span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); slot('continue', 'Continue watching', 2, () => continueRow('')); fill('recs', `Recommended for ${me.name}`, 3, () => call('homeRecs')); fill('fresh', 'New releases', 4, () => call('homeFresh')); b.add('hero', 'Featured title', 10, () => heroSlot, { opt: true }); }
   else { const noun = type === 'movie' ? 'movies' : 'shows'; b.add('hero', 'Featured title', 0, () => heroSlot); slot('continue', 'Continue watching', 1, () => continueRow(type)); fill('trend', `Top 30 ${noun} right now`, 2, () => call('topRow', 'trending', type)); fill('fresh', 'New releases', 3, () => call('topRow', 'fresh', type)); fill('recs', `Recommended for ${me.name}`, 4, () => call('pageRecs', type)); fill('anime', 'Anime', 5, () => call('animeRow', type)); }
@@ -430,15 +442,17 @@ async function browsePage(type) {
   main.querySelector('.row-controls')?.before(h('div', { class: 'empty', style: { padding: '30px var(--edge)' } }, h('h2', {}, 'Nothing came through'), h('p', { class: 'note' }, 'Check your internet connection, then try again.'), h('button', { class: 'btn main', onclick: () => go(page) }, 'Try again')));
 }
 // Five titles take turns in the big spot. They change once a day, and when a friend sends something
-let heroTimer = null;
+let heroTimer = null, drawnAhead = false, readTimer = null;
+// Has the reviews of what is on the page summed up quietly, so they are there when a title is opened
+function soonRead(items) { if (kid || phone) return; clearTimeout(readTimer); readTimer = setTimeout(() => call('reviewsAhead', items.map(i => ({ ref: i.ref, name: i.name, type: i.type, year: i.year, imdb: i.imdb }))).catch(() => { }), 6000); }
 async function showHero(slot, pool, token, kind) {
   clearInterval(heroTimer); const page = () => [...pool.values()].filter(x => !(ratings[x.i.ref] < 0)).map(x => x.i); let list = await call('featured', kind, page()).catch(() => []); if (token !== browseToken) return; if (!list.length) list = page().slice(0, 5).map(item => ({ item })); if (!list.length) return;
-  let at = 0, drawn = 0, still = false; const got = new Map(), load = x => got.get(x.item.ref) || got.set(x.item.ref, call('details', x.item).catch(() => x.item)).get(x.item.ref), stage = h('div', { class: 'hero-turn' }), dots = h('div', { class: 'hero-dots', role: 'group', 'aria-label': 'Featured titles' });
+  drawnAhead = false; let at = 0, drawn = 0, still = false; const got = new Map(), load = x => got.get(x.item.ref) || got.set(x.item.ref, call('details', x.item).catch(() => x.item)).get(x.item.ref), stage = h('div', { class: 'hero-turn' }), dots = h('div', { class: 'hero-dots', role: 'group', 'aria-label': 'Featured titles' });
   const show = async (n, hold) => {
     at = (n + list.length) % list.length; const mine = ++drawn, x = list[at], d = await load(x); if (mine !== drawn || token !== browseToken) return; const had = stage.contains(document.activeElement) ? document.activeElement.dataset.h : null;
     const no = h('button', { class: 'btn quiet', 'data-h': 'no', onclick: guard(async e => { e.currentTarget.disabled = true; list = await call('notInterested', kind, x.item, page()); ratings[x.item.ref] = -1; toast('Got it. Expect less like this'); if (!list.length) return slot.replaceChildren(); await show(Math.min(at, list.length - 1), true); stage.querySelector('[data-h=no]')?.focus({ preventScroll: true }); }) }, icon('x'), 'Not interested');
     const why = x.by ? h('p', { class: 'hero-why friend' }, icon('friends'), `Recommended by ${x.by}`) : x.why ? h('p', { class: 'hero-why' }, x.why) : null, hero = heroBlock(d, why, h('p', { class: 'clip' }, d.description || ''), h('div', { class: 'actions' }, playButton(d), h('button', { class: 'btn', 'data-h': 'more', onclick: () => details(d) }, 'More about this'), no)); hero.querySelector('.btn.main')?.setAttribute('data-h', 'play');
-    slot.style.minHeight = ''; stage.replaceChildren(hero); if (had) stage.querySelector(`[data-h="${had}"]`)?.focus({ preventScroll: true }); dots.replaceChildren(...list.length > 1 ? list.map((y, i) => h('button', { 'aria-label': `${y.item.name}, ${i + 1} of ${list.length}`, title: y.item.name, 'aria-pressed': String(i === at), onclick: () => { still = true; show(i, true); } })) : []); if (list.length > 1) load(list[(at + 1) % list.length]).then(z => { if (z.background) new Image().src = z.background; });
+    slot.style.minHeight = ''; if (!drawnAhead) { drawnAhead = true; soonRead(list.map(y => y.item)); } stage.replaceChildren(hero); if (had) stage.querySelector(`[data-h="${had}"]`)?.focus({ preventScroll: true }); dots.replaceChildren(...list.length > 1 ? list.map((y, i) => h('button', { 'aria-label': `${y.item.name}, ${i + 1} of ${list.length}`, title: y.item.name, 'aria-pressed': String(i === at), onclick: () => { still = true; show(i, true); } })) : []); if (list.length > 1) load(list[(at + 1) % list.length]).then(z => { if (z.background) new Image().src = z.background; });
   };
   slot.replaceChildren(stage, dots); await show(0);
   heroTimer = setInterval(() => { if (!slot.isConnected || token !== browseToken) return clearInterval(heroTimer); if (still || list.length < 2 || document.hidden || slot.matches(':hover') || slot.contains(document.activeElement) || sheetStack.length || document.querySelector('.modal,.ytbar') || document.body.classList.contains('live-away') || main.scrollTop > innerHeight) return; show(at + 1); }, 12000);
@@ -459,7 +473,7 @@ function playButton(d) { const r = resumePoint(d); return h('button', { class: '
 
 function youtubePage() {
   const results = h('div'), b = board('youtube', me), cont = b.add('continue', 'Continue watching', 0, () => continueRow('youtube')), token = ++browseToken; b.add('trending', 'Trending', 1, () => videoRow('Trending', 'youtubeTrending'));
-  b.add('uploads', 'New from channels you follow', 2, () => uploadsRow()); b.add('picks', 'Recommended', 3, () => h('div', { class: 'recs' }, videoRow('Recommended', 'youtubePicks'))); b.add('later', 'Watch Later', 4, laterRow);
+  b.add('uploads', 'New from channels you follow', 2, () => uploadsRow()); b.add('picks', 'Recommended', 3, () => h('div', { class: 'recs' }, videoRow('Recommended', 'youtubePicks', skipVideo))); b.add('later', 'Watch Later', 4, laterRow);
   const seen = b.add('history', 'History', 5, historyRow, { opt: true }); b.add('library', 'Your playlists and liked videos', 81, libraryRows, { opt: true }); main.cont = [cont, seen].filter(Boolean); const rest = h('div', {}, editRows(b, 'youtube'), b.el, rowControls(b, 'youtube'));
   call('customRows').then(l => { if (token === browseToken) l.filter(r => r.page === 'youtube').forEach((r, i) => b.add(`mine:${r.id}`, r.name, 20 + i, () => customRow(r, 'youtube'), { custom: r })); }).catch(() => { });
   main.append(h('div', { class: 'page' }, h('h1', {}, 'YouTube'), searchBar('Search YouTube', async (q, fresh) => {
@@ -467,14 +481,24 @@ function youtubePage() {
     results.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8)));
     try { const v = await call('youtubeSearch', q); if (fresh()) results.replaceChildren(v.length ? h('div', { class: 'grid wide' }, v.map(x => videoCard(x))) : h('p', { class: 'note' }, `No YouTube videos match “${q}”.`)); }
     catch (e) { if (fresh()) results.replaceChildren(h('p', { class: 'note' }, e.message)); }
-  }), results, rest));
+  }, false, null, q => call('youtubeSuggest', q)), results, rest));
 }
-function searchBar(label, run, autofocus, enter) {
+// Suggestions under a search field while typing. Arrows walk through them, Enter takes one, Escape puts them away
+function offers(box, input, fire, offer) {
+  const list = h('div', { class: 'offers', role: 'listbox', 'aria-label': 'Suggestions' }); let t, n = 0, at = -1, typed = ''; box.append(list); input.setAttribute('autocomplete', 'off'); input.setAttribute('aria-expanded', 'false');
+  const hide = () => { clearTimeout(t); n++; at = -1; list.replaceChildren(); input.setAttribute('aria-expanded', 'false'); }, take = q => { input.value = q; hide(); fire(); };
+  const mark = i => { const l = [...list.children]; at = i; l.forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-selected', String(k === i)); }); input.value = i < 0 ? typed : l[i].dataset.q; };
+  const line = q => { const same = q.toLowerCase().startsWith(typed.toLowerCase()) ? typed.length : 0; return h('button', { type: 'button', role: 'option', 'data-q': q, onpointerdown: e => e.preventDefault(), onclick: () => { take(q); input.focus(); } }, icon('search'), h('span', {}, q.slice(0, same), h('b', {}, q.slice(same)))); };
+  input.addEventListener('input', () => { typed = input.value.trim(); clearTimeout(t); const mine = ++n; if (typed.length < 2) return hide(); t = setTimeout(async () => { const l = await offer(typed).catch(() => []); if (mine !== n || !input.isConnected || document.activeElement !== input) return; at = -1; list.replaceChildren(...l.filter(q => q.toLowerCase() !== typed.toLowerCase()).map(line)); input.setAttribute('aria-expanded', String(!!list.childElementCount)); }, 140); });
+  input.addEventListener('keydown', e => { const c = list.childElementCount; if (e.key === 'Enter') return hide(); if (!c) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); mark(e.key === 'ArrowDown' ? at + 1 >= c ? -1 : at + 1 : at < 0 ? c - 1 : at - 1); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(); } });
+  input.addEventListener('done', hide); box.addEventListener('focusout', e => { if (!box.contains(e.relatedTarget)) hide(); });
+}
+function searchBar(label, run, autofocus, enter, offer) {
   let t, n = 0, last = '';
   const fire = () => { clearTimeout(t); const q = input.value.trim(); if (q === last) return; last = q; const mine = ++n; run(q, () => mine === n && input.isConnected); };
   const input = h('input', { class: 'field', type: 'search', placeholder: label, 'aria-label': label, spellcheck: 'false', oninput: () => { clearTimeout(t); t = setTimeout(fire, 450); }, onkeydown: e => { if (e.key === 'Enter') { fire(); enter?.(input.value.trim()); } }, ondone: () => { fire(); enter?.(input.value.trim()); } });
   if (autofocus) queueMicrotask(() => input.focus());
-  return h('div', { class: 'searchbar' }, icon('search'), input);
+  const box = h('div', { class: 'searchbar' }, icon('search'), input); if (offer) offers(box, input, fire, offer); return box;
 }
 // ---------- streaming services ----------
 let serviceList = null, service = null;
@@ -604,6 +628,7 @@ async function listPage() {
 }
 
 // ---------- details ----------
+const fillMark = () => h('i', { class: 'fill-mark', role: 'img', title: 'Filler episode', 'aria-label': 'Filler episode' }, '!');
 function closeSheets() { while (sheetStack.length) sheetStack.at(-1)(); }
 async function details(item) {
   const before = document.activeElement, body = h('div', {}, heroBlock(item, h('div', { class: 'spin' })));
@@ -617,11 +642,11 @@ async function details(item) {
     const label = on => listBtn.replaceChildren(icon(on ? 'check' : 'plus'), on ? 'On my list' : 'Add to my list'); label(d.inList);
     const seasons = [...new Set(d.videos.map(v => v.season))].sort((a, b) => (a || 999) - (b || 999)), eps = h('div', { class: 'eps' });
     let cur = d.last?.video?.season ?? seasons[0];
-    const showSeason = s => { cur = s; for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.s === String(s))); eps.replaceChildren(...d.videos.filter(v => v.season === s).map(v => { const p = d.progress[v.id], pic = art(v.thumb, String(v.episode)); if (p?.duration) pic.append(bar(p.time / p.duration * 100)); return h('button', { class: 'ep', onclick: () => play(d, v, d.videos, p && p.time / p.duration < 0.93 ? p.time : 0) }, pic, h('div', {}, h('b', {}, `${v.episode}. ${v.name || 'Episode ' + v.episode}`), v.overview && h('p', { class: 'clip' }, v.overview))); })); };
+    const showSeason = s => { cur = s; for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.s === String(s))); eps.replaceChildren(...d.videos.filter(v => v.season === s).map(v => { const p = d.progress[v.id], pic = art(v.thumb, String(v.episode)); if (p?.duration) pic.append(bar(p.time / p.duration * 100)); if (v.filler) pic.append(fillMark()); return h('button', { class: 'ep', onclick: () => play(d, v, d.videos, p && p.time / p.duration < 0.93 ? p.time : 0) }, pic, h('div', {}, h('b', {}, `${v.episode}. ${v.name || 'Episode ' + v.episode}`), v.overview && h('p', { class: 'clip' }, v.overview))); })); };
     const tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Seasons' }, seasons.map(s => h('button', { 'data-s': String(s), onclick: () => showSeason(s) }, s ? `Season ${s}` : 'Specials')));
     // Anime: episodes that are not part of the original story can be left out, here and in “Next episode”
-    const fill = h('div', { class: 'filler' }), fillBtn = f => { const b = h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(f.hide), 'aria-label': 'Hide filler episodes', onclick: guard(async () => { await call('fillerHide', d.ref, !f.hide); await sheet.refresh(); sheet.querySelector('.filler .toggle')?.focus(); }) }); fill.replaceChildren(b, h('span', {}, h('b', {}, 'Hide filler episodes'), h('small', {}, `${f.count} ${f.count === 1 ? 'episode is' : 'episodes are'} not part of the original story${f.hide ? ', and left out' : ''}`))); };
-    if (d.filler) fillBtn(d.filler); else if (d.anime && !phone && d.videos.length > 1) call('filler', { type: d.type, name: d.name, year: parseInt(d.year) || null, imdb: d.imdb, ids: d.ids, ref: d.ref }).then(n => { if (!n || !fill.isConnected) return; if (me.noFiller) sheet.refresh(); else fillBtn({ hide: false, count: n }); }).catch(() => { });
+    const fill = h('div', { class: 'filler' }), fillBtn = f => { const b = h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(f.hide), 'aria-label': 'Hide filler episodes', onclick: guard(async () => { await call('fillerHide', d.ref, !f.hide); await sheet.refresh(); sheet.querySelector('.filler .toggle')?.focus(); }) }); fill.replaceChildren(b, h('span', {}, h('b', {}, 'Hide filler episodes'), h('small', {}, `${f.count} ${f.count === 1 ? 'episode is' : 'episodes are'} not part of the original story${f.hide ? ', and left out' : ', marked with '}`, f.hide ? '' : fillMark()))); };
+    if (d.filler) fillBtn(d.filler); else if (d.anime && !phone && d.videos.length > 1) call('filler', { type: d.type, name: d.name, year: parseInt(d.year) || null, imdb: d.imdb, ids: d.ids, ref: d.ref }).then(n => { if (!n || !fill.isConnected) return; sheet.refresh(); }).catch(() => { });
     body.replaceChildren(heroBlock(d, h('div', { class: 'facts' }, [String(d.year || '').replace(/[-–]$/, ''), d.runtime, d.rating && `IMDb ${d.rating}`, d.genres?.join(', ')].filter(Boolean).map(x => h('span', {}, String(x)))), h('p', { class: 'clip', style: { '-webkit-line-clamp': '5' } }, d.description || ''),
       h('div', { class: 'actions' }, playButton(d), phone && pcLinked && pcButton(() => ({ item: { ...d, videos: undefined }, video: d.type === 'movie' ? null : d.last?.video || d.videos.find(v => v.season > 0) || null, at: d.last?.time || 0 })), listBtn, !phone && !d.live && ['movie', 'series', 'anime'].includes(d.type) && party.shareButton(() => { const v = resumePoint(d); return { kind: 'title', item: { type: d.type, name: d.name, year: parseInt(d.year) || null, imdb: d.imdb, ids: d.ids, ref: d.ref }, video: v.video || null, art: d.background || d.poster || null }; }, () => { const v = resumePoint(d); play(d, v.video, d.videos || [], v.time); }), rateButtons(() => { const { videos, progress, last, ...keep } = d; return { key: d.ref, kind: 'title', item: { ...keep, year: parseInt(d.year) || null } }; }, 'btn thumb').els, anyKids && h('button', { class: 'btn', onclick: guard(() => hideFromKids({ modal, d })) }, 'Kids'), (isListed(d.ref) || coming(d)) && remindButton(d, null, notes.refresh), d.trailer && h('button', { class: 'btn', onclick: () => watchYouTube({ id: d.trailer, title: `${d.name} trailer`, channel: '', thumb: d.background, trailer: true }, 0) }, 'Trailer')),
       soonLine(d), d.sources?.length ? h('p', { class: 'note' }, `Found in ${where(d)}`) : null), ...aboutTitle(d), reviewSummary(d), ...seasons.length ? [fill, tabs, eps] : [], reviewsRow(d));
@@ -636,7 +661,7 @@ function soonLine(d) { if (!isListed(d.ref) && !coming(d)) return null; const p 
 function coming(d) { const later = t => t && new Date(t) > new Date(); return d.live ? false : d.type === 'movie' ? later(d.about?.released) || !d.about?.released && parseInt(d.year) >= new Date().getFullYear() : /continu|return|production/i.test(d.about?.status || '') || d.videos.some(v => later(v.released)); }
 function aboutTitle(d) {
   const a = d.about || {}, day = a.released && !isNaN(new Date(a.released)) ? new Date(a.released).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : null;
-  const facts = [['IMDb rating', d.rating && `${d.rating} out of 10`], ['Directed by', a.directors?.join(', ')], ['Written by', a.writers?.join(', ')], ['Cast', d.cast?.join(', ')], ['Awards', a.awards], ['First released', day], ['Country', a.country], ['Status', a.status]].filter(([, v]) => v);
+  const facts = [['Directed by', a.directors?.join(', ')], ['Written by', a.writers?.join(', ')], ['Cast', d.cast?.join(', ')], ['Awards', a.awards], ['First released', day], ['Country', a.country], ['Status', a.status]].filter(([, v]) => v);
   const ask = encodeURIComponent(`${d.name} ${parseInt(d.year) || ''} ${d.type === 'movie' ? 'movie' : 'show'} discussion`);
   return [facts.length ? h('dl', { class: 'about' }, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, String(v))))) : '',
     h('div', { class: 'actions about-links' }, d.imdb && h('button', { class: 'btn', onclick: () => call('openExternal', `https://www.imdb.com/title/${d.imdb}/`) }, 'IMDb page'), h('button', { class: 'btn', onclick: () => call('openExternal', `https://www.reddit.com/search/?q=${ask}`) }, 'Reddit discussions'))];
@@ -644,7 +669,7 @@ function aboutTitle(d) {
 function reviewSummary(d) {
   const sec = h('section', { class: 'verdict' }), head = h('h2', {}, 'What people are saying');
   const make = async () => {
-    sec.replaceChildren(head, h('div', { class: 'line' }, h('div', { class: 'spin small' }), h('p', { class: 'note' }, 'Reading reviews. This can take up to a minute.')));
+    sec.replaceChildren(head, h('div', { class: 'line' }, h('div', { class: 'spin small' }), h('p', { class: 'note' }, 'Reading the reviews…')));
     try { draw(await call('reviewSummary', { ref: d.ref, name: d.name, type: d.type, year: parseInt(d.year) || null, imdb: d.imdb })); }
     catch (e) { sec.replaceChildren(head, h('p', { class: 'note' }, e.message), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: make }, 'Try again'))); }
   };
@@ -652,7 +677,8 @@ function reviewSummary(d) {
     h('p', { class: 'note tiny' }, `Written by ${r.by || 'AI'} from ${r.sources.length === 1 ? '1 source' : `${r.sources.length} sources`} on ${new Date(r.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}. AI can get things wrong. The numbers open the sources in your browser.`), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: make }, 'Write it again')));
   call('reviewState', d.ref).then(s => {
     if (s.saved) draw(s.saved);
-    else if (s.ready) sec.replaceChildren(head, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: make }, 'Summarize reviews'), h('span', { class: 'note' }, s.kind === 'gemini' ? 'Spoiler-free, and free with your Gemini key.' : 'Spoiler-free. Usually costs 3 to 5 cents.')));
+    else if (s.none) sec.replaceChildren(head, h('p', { class: 'note' }, 'No written reviews yet for this title.'));
+    else if (s.ready) make(); // by itself, a few seconds after the page opens
     else sec.replaceChildren(head, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { toSetting('#ai-settings'); } }, 'Set up AI review summaries')));
   }).catch(() => { });
   return sec;
@@ -677,7 +703,7 @@ async function watchYouTube(v, start) {
   const barEl = h('div', { class: 'ytbar' }, h('div', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', 'data-first': '', onclick: () => goBack() }, icon('back')), title,
     h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('span', { class: 'saves' }),
     h('button', { class: 'btn quiet grown', onclick: () => call('youtubeFullPage') }, 'Open the full YouTube page'), h('button', { class: 'icon', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')), !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), sideBtn, h('button', { class: 'btn', onclick: () => { call('youtubeImmersive', true); call('fullscreen', true); } }, 'Full screen'), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: () => close() }, icon('x'))), h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'note away-note' }, 'Playing in the small window')), side.el);
-  let current = v; const saves = saveButtons(() => current, 'icon');
+  barEl.append(sideEdge(barEl, me)); let current = v; const saves = saveButtons(() => current, 'icon');
   function setSide(on, remember = true) {
     open = on; barEl.classList.toggle('with-side', on); sideBtn.textContent = on ? 'Hide sidebar' : 'Comments and more'; if (remember) { me.sidebar = on; call('youtubeSide', on); } if (on) side.load(current); else toVideo();
   }
@@ -792,14 +818,14 @@ function youtubeSection() {
 const GROUPS = [['You', 'Profile, password and kids', '#my-settings,#kid-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controller and phone', 'What each button does', '[data-g=pad],#phone-settings'], ['Help', 'Setup guide and connection test', '#guide,#connection-settings']];
 let openGroups = new Set();
 function fold(wrap) {
-  try { openGroups = new Set(JSON.parse(localStorage.getItem('settings-open')) || []); } catch { /* as they are */ }
+  try { const t = JSON.parse(localStorage.getItem('test-settings')); if (t) openGroups = new Set(t); } catch { /* as they are */ }
   const all = [...wrap.children], last = all.pop(), left = new Set(all), out = [];
   for (const [name, about, sel] of GROUPS) { const mine = all.filter(x => left.has(x) && x.matches?.(sel)); if (!mine.length) continue; mine.forEach(x => left.delete(x)); out.push(group(name, about, mine)); }
   if (left.size) out.push(group('More', 'Everything else', [...left])); wrap.replaceChildren(...out, last);
 }
 function group(name, about, parts) {
   const inside = h('div', { class: 'fold-in' }, parts), btn = h('button', { class: 'fold-head', 'aria-expanded': 'false', onclick: () => set(inside.hidden) }, h('span', {}, h('b', {}, name), h('small', {}, about)), icon('down2')), el = h('div', { class: 'fold', 'data-group': name }, btn, inside);
-  const set = on => { inside.hidden = !on; btn.setAttribute('aria-expanded', String(on)); on ? openGroups.add(name) : openGroups.delete(name); try { localStorage.setItem('settings-open', JSON.stringify([...openGroups])); } catch { /* only for now */ } }; el.unfold = () => set(true); inside.hidden = !openGroups.has(name); btn.setAttribute('aria-expanded', String(!inside.hidden)); return el;
+  const set = on => { inside.hidden = !on; btn.setAttribute('aria-expanded', String(on)); on ? openGroups.add(name) : openGroups.delete(name); }; el.unfold = () => set(true); inside.hidden = !openGroups.has(name); btn.setAttribute('aria-expanded', String(!inside.hidden)); return el;
 }
 // Goes to one part of Settings, opening the group it is in
 function toSetting(sel) { closeSheets(); if (page !== 'settings') go('settings'); let n = 0; const look = () => { const el = document.querySelector(sel); if (!el) return ++n < 30 && setTimeout(look, 100); el.closest('.fold')?.unfold(); el.scrollIntoView({ block: 'start' }); main.scrollTop -= 90; el.querySelector('button:not(:disabled),input,select')?.focus({ preventScroll: true }); }; setTimeout(look, 60); }
@@ -841,6 +867,8 @@ async function settingsPage() {
       h('section', { 'data-g': 'watch' }, h('h2', {}, `Picture in picture for ${me.name}`), h('p', { class: 'note' }, phone ? 'Keeps shows, movies and YouTube playing in a corner when you go back to the menus, and in a small window over your other apps when you leave Couchside.' : 'Keeps shows, movies and YouTube playing in a small window on top when you go back to the menus, minimize Couchside or switch to another window. The button in its corner brings it back to full size.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Automatic'], [false, 'Only when I press the button']].map(([v, l]) => h('button', { 'aria-pressed': String(me.pip === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { pip: v }); draw(); }) }, l)))),
       kidSection({ modal, colors, pictureField, face: faceOf, me, confirmBox, changed: () => { } }),
       h('section', { id: 'theme-settings' }, h('h2', {}, `Theme for ${me.name}`), h('div', { class: 'themes', role: 'group' }, THEMES.map(t => h('button', { class: 'theme-card', 'aria-pressed': String(me.theme === t.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { theme: t.id }); applyTheme(me); draw(); }) }, h('i', {}, t.dots.map(c => h('b', { style: { background: c } }))), h('span', {}, h('b', {}, t.name), h('small', {}, t.about))))),
+        h('h3', {}, 'Light or dark'), h('p', { class: 'note' }, 'Works with every theme. In the National park, dark is always night and light is always day. The bookshop keeps its painted walls and changes the street outside.'), h('div', { class: 'choices', id: 'tone', role: 'group', 'aria-label': 'Light or dark' }, TONES.map(([v, l]) => h('button', { 'aria-pressed': String((me.tone || 'theme') === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { tone: v }); applyTheme(me); draw(); }) }, l))),
+        h('h3', {}, 'Featured titles'), h('p', { class: 'note' }, 'How big the featured show or movie is on your pages.'), h('div', { class: 'choices', role: 'group', id: 'hero-size', 'aria-label': 'Featured titles' }, [['large', 'Large'], ['medium', 'Medium'], ['small', 'Small']].map(([v, l]) => h('button', { 'aria-pressed': String(document.documentElement.dataset.hero === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { hero: v }); applyTheme(me); draw(); }) }, l))),
         h('h3', {}, 'Posters'), h('p', { class: 'note' }, 'For shows and movies, with any theme. YouTube thumbnails always stay as they are.'), h('div', { class: 'themes', id: 'poster-styles', role: 'group', 'aria-label': 'Posters' }, posterChoices(me).map(c => h('button', { class: 'theme-card', 'data-style': c.id, 'aria-pressed': String(me.posters === c.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { posters: c.id }); applyTheme(me); draw(); }) }, h('div', { class: 'samples', 'aria-hidden': 'true' }, c.pics), h('span', {}, h('b', {}, c.name), h('small', {}, c.about)))))),
       ...me.theme === 'live' ? [liveSettings()] : me.theme === 'bookshop' ? [shopSettings(me, guard(async patch => { me = await call('updateProfile', me.id, patch); applyTheme(me); }))] : phone || me.kid ? [] : [townSettings()],
       ...phone || me.kid ? [] : [h('section', { id: 'hello-settings' }, h('h2', {}, 'Welcome message'), h('p', { class: 'note' }, 'A short “Welcome back” when you open Couchside, with a sound that fits your theme: the weather outside, or the bell over the shop door. It never plays when you only switch profiles.'), h('div', { class: 'choices', role: 'group', 'aria-label': 'Welcome message' }, [['on', 'With sound'], ['quiet', 'Without sound'], ['off', 'Off']].map(([v, l]) => h('button', { 'aria-pressed': String((me.hello || 'on') === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { hello: v }); draw(); }) }, l))))],
@@ -853,17 +881,16 @@ async function settingsPage() {
       h('section', { id: 'service-settings' }, h('h2', {}, `Streaming services for ${me.name}`), h('p', { class: 'note' }, 'Choose which buttons show on your Home page. You can open any of them from search too.'), servicePicker()),
       h('section', { 'data-g': 'yt' }, h('h2', {}, `YouTube like ratings for ${me.name}`), h('p', { class: 'note' }, 'Shows stars and the share of likes under YouTube videos. YouTube hides dislikes, so these are estimates from Return YouTube Dislike. Its website is sent the ID of each video you scroll past, but not your name or account.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Show'], [false, 'Hide']].map(([v, l]) => h('button', { 'aria-pressed': String(me.votes === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { votes: v }); document.body.classList.toggle('novotes', !v); draw(); }) }, l))), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: () => call('openExternal', 'https://returnyoutubedislike.com') }, 'About Return YouTube Dislike'))),
       (() => {
-        const key = h('input', { class: 'field', type: 'password', placeholder: ai.free ? 'Paste your Gemini or Claude key' : 'Paste your Claude API key', 'aria-label': 'Key for review summaries', autocomplete: 'off' }), aiErr = h('p', { class: 'err' }), open = (t, url, main) => h('button', { class: `btn${main ? ' main' : ''}`, type: 'button', onclick: () => call('openExternal', url) }, t);
-        return h('section', { id: 'ai-settings' }, h('h2', {}, 'AI review summaries'), aiOn
-          ? [h('p', { class: 'note' }, ai.kind === 'gemini' ? 'On for every profile, with your free Gemini key. Open a movie or show and choose Summarize reviews. Each summary is kept for a month.' : 'On for every profile. Open a movie or show and choose Summarize reviews. Each one usually costs 3 to 5 cents, charged to your Claude Console account, and is kept for a month.'), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: guard(async () => { await call('removeAiKey'); ai = await call('reviewState', ''); aiOn = false; draw(); toast('Key removed'); }) }, 'Remove key'))]
+        const key = h('input', { class: 'field', type: 'password', placeholder: 'Paste your Gemini key', 'aria-label': 'Key for review summaries', autocomplete: 'off' }), aiErr = h('p', { class: 'err' }), open = (t, url, main) => h('button', { class: `btn${main ? ' main' : ''}`, type: 'button', onclick: () => call('openExternal', url) }, t);
+        if (!ai.free && !aiOn) return ''; return h('section', { id: 'ai-settings' }, h('h2', {}, 'AI review summaries'), aiOn
+          ? [h('p', { class: 'note' }, 'On for every profile, with your free Gemini key. Every movie and show page sums up its reviews by itself. The first time takes a few seconds, and each summary is kept for a month.'), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: guard(async () => { await call('removeAiKey'); ai = await call('reviewState', ''); aiOn = false; draw(); toast('Key removed'); }) }, 'Remove key'))]
           : [h('p', { class: 'note' }, 'Sums up what critics and viewers say about a title, without spoilers. It needs a key of your own. The key is encrypted and stays on this PC.'),
-            ai.free && h('div', { class: 'ai-way' }, h('h3', {}, 'Free, with Google Gemini'), h('ol', {}, h('li', {}, 'Press the button and sign in with your Google account. You have to be 18 or older.'), h('li', {}, 'Choose Create API key, then copy it.'), h('li', {}, 'Paste it below and press Save key.')), h('p', { class: 'note' }, 'It costs nothing and needs no card. It reads what Wikipedia says about the reviews, so small titles may have nothing yet. With a free key, Google may use what is sent to improve its products. Couchside sends only the title and those public texts, nothing about you.'), h('div', { class: 'actions' }, open('Get a free Gemini key', 'https://aistudio.google.com/apikey', true))),
-            h('div', { class: 'ai-way' }, h('h3', {}, 'Paid, with Claude'), h('p', { class: 'note' }, 'Searches the whole web for reviews. Usually 3 to 5 cents each, paid in the Claude Console, separately from a Claude subscription.'), h('div', { class: 'actions' }, open('Get a Claude key', 'https://platform.claude.com/settings/keys'))),
+            h('div', { class: 'ai-way' }, h('h3', {}, 'Free, with Google Gemini'), h('ol', {}, h('li', {}, 'Press the button and sign in with your Google account. You have to be 18 or older.'), h('li', {}, 'Choose Create API key, then copy it.'), h('li', {}, 'Paste it below and press Save key.')), h('p', { class: 'note' }, 'It costs nothing and needs no card. It reads what Wikipedia says about the reviews, so small titles may have nothing yet. With a free key, Google may use what is sent to improve its products. Couchside sends only the title and those public texts, nothing about you.'), h('div', { class: 'actions' }, open('Get a free Gemini key', 'https://aistudio.google.com/apikey', true))),
             h('form', { onsubmit: async e => { e.preventDefault(); const b = e.submitter; if (b) b.disabled = true; aiErr.textContent = ''; try { await call('saveAiKey', key.value); ai = await call('reviewState', ''); aiOn = true; toast('Review summaries are on'); draw(); } catch (x) { aiErr.textContent = x.message; } finally { if (b) b.disabled = false; } } }, key, aiErr, h('div', { class: 'actions' }, h('button', { class: 'btn' }, 'Save key')))]);
       })(),
       phone ? h('section', {}, h('h2', {}, 'Your PC'), h('p', { class: 'note' }, pcLinked ? 'This phone is connected to your PC. Everything stays the same on both while they are on the same Wi-Fi.' : 'Connect to Couchside on your PC to use this phone as its remote and keep everything the same on both.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => openRemote(listeners) }, pcLinked ? 'Open the remote' : 'Connect to my PC'), pcLinked && h('button', { class: 'btn', onclick: guard(async () => { await call('pcSync'); toast('Everything is up to date'); }) }, 'Sync now'))) : PHONES ? phoneSection({ modal, confirmBox, listeners }) : '', phone ? '' : browserSection({ modal, confirmBox, listeners, guide: openFirefoxGuide, start: startFirefox }),
       !phone && h('section', { 'data-g': 'pad' }, h('h2', {}, 'Xbox controller'), padPicture()),
-      h('section', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => whoPage(true) }, 'Edit profiles'), h('button', { class: 'btn quiet', onclick: () => call('quit') }, 'Quit Couchside')), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', id: 'version', title: 'See what changed in every version', onclick: () => showVersions(version) }, `Couchside version ${version}`), h('button', { class: 'btn quiet', onclick: guard(async () => { await lookForUpdate() ? updateForm() : toast('You have the newest version'); }) }, 'Check for updates')), h('p', { class: 'note' }, phone ? 'Couchside for Android' : 'Ads are blocked by uBlock Origin 1.78.2 by Raymond Hill and contributors, used under the GPLv3 license. Skip times come from SkipDB (skipdb.tv), IntroDB (introdb.app) and SponsorBlock (sponsor.ajay.app), made by their contributors. YouTube like ratings come from Return YouTube Dislike (returnyoutubedislike.com). Show premieres in the calendar come from TVmaze (tvmaze.com, CC BY-SA 4.0). Filler episodes come from MyAnimeList viewers, through Tenrai (tenrai.org). Movie dates and sequels are looked up in Wikidata by IMDb title number.')));
+      h('section', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => whoPage(true) }, 'Edit profiles'), h('button', { class: 'btn quiet', onclick: () => call('quit') }, 'Quit Couchside')), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', id: 'version', title: 'See what changed in every version', onclick: () => showVersions(version) }, `Couchside version ${version}`), h('button', { class: 'btn quiet', onclick: guard(async () => { await lookForUpdate() ? updateForm() : toast('You have the newest version'); }) }, 'Check for updates')), h('p', { class: 'note' }, phone ? 'Couchside for Android' : 'Ads are blocked by uBlock Origin 1.78.2 by Raymond Hill and contributors, used under the GPLv3 license. Skip times come from SkipDB (skipdb.tv), IntroDB (introdb.app) and SponsorBlock (sponsor.ajay.app), made by their contributors. YouTube like ratings come from Return YouTube Dislike (returnyoutubedislike.com). Show premieres in the calendar come from TVmaze (tvmaze.com, CC BY-SA 4.0). Filler episodes come from MyAnimeList viewers, through Tenrai (tenrai.org). Movie dates, sequels and where stories take place are looked up in Wikidata by IMDb title number. Poster lettering uses fonts under the SIL Open Font License.')));
     fold(wrap); main.scrollTop = at;
   };
   draw();

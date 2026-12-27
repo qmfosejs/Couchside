@@ -42,7 +42,7 @@ function describe(stream, addonName) {
     trackers: [].concat(stream.sources || stream.announce || []),
     headers: hints.proxyHeaders?.request || null,
     subtitles: stream.subtitles || [],
-    resolution: resolutionOf(text), hdr: hdrOf(text), speech: languageHints(text),
+    resolution: resolutionOf(text), hdr: hdrOf(text), atmos: /\batmos\b/i.test(text), speech: languageHints(text),
     seeds: seeds ? Number(seeds[1]) : null,
     size: hints.videoSize || (size ? Number(size[1]) * (/^g/i.test(size[2]) ? 1e9 : 1e6) : 0),
     poor: /\b(cam|camrip|hdcam|telesync|hdts|telecine|hdtc|screener|dvdscr)\b/i.test(text) || /[\s.\[]TS[\s.\]]/.test(text) || /\b(3d|h-?sbs|half-?ou)\b/i.test(text),

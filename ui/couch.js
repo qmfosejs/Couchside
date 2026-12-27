@@ -20,7 +20,7 @@ function tub(label, { t, s = 0, y, full }, open, n) {
   const kernels = PIECES.slice(0, k).map(([x, py, a], i) => `<g class="k" style="--d:${i * 11}ms"><use href="#${kinds[i]}" transform="translate(${x.toFixed(1)} ${py.toFixed(1)}) rotate(${kinds[i] === 'mallow' ? a % 50 - 25 : a})"/></g>`).join('');
   const pic = h('div', { class: 'tub-pic', 'aria-hidden': 'true' }), text = `${hours(Math.max(0, t - s))} of movies, ${hours(s)} of shows, ${hours(y)} of YouTube`;
   if (themed() === 'bookshop') pic.innerHTML = vase(n, { all, full, movies: Math.max(0, t - s), shows: s, tube: y }); else if (themed() === 'live') pic.innerHTML = plant(n, kind, { full, movies: Math.max(0, t - s), shows: s, tube: y }); else pic.innerHTML = `<svg viewBox="0 0 160 190"><path class="back" d="M16 56h128l-17 128H33z"/>${kernels}<path class="glass" d="M16 56h128l-17 128H33z"/><path class="stripe" d="M38 56h17l5 128H46zM71.500 56h17l-2 128h-13zM105 56h17l-8 128h-14z"/><path class="rim" d="M13 56h134"/></svg>`;
-  return h('button', { class: 'tub', title: `${text}. Press to see what`, onclick: open }, pic, h('strong', {}, hours(all)), h('span', {}, label), h('span', { class: 'sr' }, text));
+  return h('button', { class: 'tub', title: `${text}. Press to see what`, onclick: open }, pic, h('div', { class: 'cap' }, h('strong', {}, hours(all)), h('span', {}, label)), h('span', { class: 'sr' }, text));
 }
 const line = s => { const year = (s.year.t + s.year.y) / 3600; if (themed() === 'bookshop' && words(year)) return words(year); if (themed() === 'live' && plantWords(year, kind)) return plantWords(year, kind);
   if (year < 0.02) return 'Counting starts now. Watch something and the tubs begin to fill.';

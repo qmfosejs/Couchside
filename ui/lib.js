@@ -24,7 +24,7 @@ const P = {
 };
 const S = { play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };
 export function icon(name) { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"${S[name] ? ' class="solid"' : ''}>${S[name] || P[name]}</svg>`; return t.content.firstChild; }
-export function toast(msg) { const d = h('div', {}, msg); document.querySelector('#toasts').append(d); setTimeout(() => d.remove(), 5000); }
+export function toast(msg, undo) { const d = h('div', {}, msg, undo && h('button', { class: 'undo', onclick: () => { d.remove(); undo(); } }, 'Undo')); document.querySelector('#toasts').append(d); setTimeout(() => d.remove(), 5000); }
 export const clock = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60) % 60, x = Math.floor(s / 3600); return (x ? x + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 export function art(src, alt) {
   const box = h('div', { class: 'art' }, h('span', { class: 'noart' }, alt));
