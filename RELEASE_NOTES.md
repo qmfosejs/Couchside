@@ -1,8 +1,12 @@
-Couchside 1.25.1
+Couchside 1.26
 
-A quick fix for YouTube.
+A calmer Home and a warm welcome.
 
-- "New from channels you follow" works again when YouTube's channel feeds don't answer
-- If Google signs you out, your new videos stay in the row, with a Connect again button right there
-- Couchside tries again after a short internet hiccup before showing a message
-- Signed out every week? A short guide shows the one Google setting that stops it
+- Home is now your welcome page: town, time, weather, watch time, services, Continue watching, recommendations and new releases
+- Shows and Movies each get a Top 30 with service logos, New releases, Recommended and an Anime row
+- Add-on rows start hidden. Edit rows shows any of them, or brings your old layout back
+- "Welcome back" with a sound for the weather or the shop bell, once when the app opens. Settings can turn it off
+- Settings fold into groups. Click the version to read every update
+- Xbox controller: a picture with arrows, one stop per YouTube video, and buttons for like, dislike and follow
+- Continue watching shows how far you are again
+- Fixed: add-on rows that sometimes didn't appear on Home

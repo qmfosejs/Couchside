@@ -3,7 +3,9 @@ import { h } from './lib.js';
 const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.sheet,.shell,.who';
 const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
-const targets = root => [...root.querySelectorAll('button,input,textarea,select,a[href]')].filter(usable);
+// The small buttons on a card are not stops on the way: each has its own button on the controller, and its own key
+const extra = el => { const c = el.closest('.clipcard'); return !!c && el !== c.querySelector('button') && el !== document.activeElement; };
+const targets = root => [...root.querySelectorAll('button,input,textarea,select,a[href]')].filter(usable).filter(el => !extra(el));
 
 export function focusFirst(root = layer()) { (root.querySelector('[data-first]') || targets(root)[0])?.focus({ preventScroll: true }); }
 
@@ -33,12 +35,13 @@ export function move(dir) {
 const handlers = [];
 // A handler returns true when it dealt with the action.
 export function onAction(fn) { handlers.push(fn); return () => { const i = handlers.indexOf(fn); if (i >= 0) handlers.splice(i, 1); }; }
-export function act(name) {
-  for (let i = handlers.length - 1; i >= 0; i--) if (handlers[i](name)) return;
+export function act(name, again) {
+  for (let i = handlers.length - 1; i >= 0; i--) if (handlers[i](name, again)) return;
   if (['up', 'down', 'left', 'right'].includes(name)) move(name);
   else if (name === 'accept') { const el = document.activeElement; if (el?.matches('input:not([type=range]),textarea')) keyboard(el); else el?.click(); }
 }
 
+const CARD = { l: 'rt', d: 'lt', f: 'view', m: 'x', delete: 'r3' }; // like, dislike, follow, My list, remove
 addEventListener('keydown', e => {
   const typing = e.target.matches?.('input:not([type=range])');
   if (e.target.matches?.('textarea') && e.key !== 'Escape') return; // arrows move the cursor while writing
@@ -47,10 +50,11 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') { e.preventDefault(); act('back'); }
   else if (e.key === ' ' && document.querySelector('.player') && !e.target.matches('button')) { e.preventDefault(); act('toggle'); }
   else if (e.key === '/' && !typing) { e.preventDefault(); act('search'); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.target.closest?.('.clipcard,.rated') && CARD[e.key.toLowerCase()]) act(CARD[e.key.toLowerCase()]);
 });
 addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
 
-const MAP = { 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const MAP = { 8: 'view', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const held = new Map(); let wanted = false, away = false, suspended = false;
 export const suspendPad = on => { wanted = on; suspended = wanted || away; };
 export const setAway = on => { away = on; suspended = wanted || away; };
@@ -66,7 +70,7 @@ function poll() {
   for (const a of down) {
     const t = held.get(a);
     if (t === undefined) { held.set(a, now + 380); if (!suspended) { document.body.classList.add('pad'); act(a); } }
-    else if (now > t && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(a)) { held.set(a, now + 110); if (!suspended) act(a); }
+    else if (now > t && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(a)) { held.set(a, now + 110); if (!suspended) act(a, true); }
   }
   for (const a of held.keys()) if (!down.has(a)) held.delete(a);
 }

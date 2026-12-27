@@ -1,0 +1,35 @@
+// The controller: a drawing that shows what every button does, and the small reminders at the bottom while browsing with one.
+import { h } from './lib.js';
+const MODES = {
+  browse: ['Browsing', { LT: 'Dislike', RT: 'Like', LB: 'Tab to the left', RB: 'Tab to the right', View: 'Follow the channel|or all episodes', Menu: 'Settings', X: 'Add to My list', Y: 'Search', B: 'Go back', A: 'Open or play', L: 'Move around', D: 'Move around', R: 'Scroll the page|Press in: remove' }],
+  show: ['Shows and movies', { LT: 'Back 1 minute', RT: 'Ahead 1 minute', LB: 'Back 10 seconds', RB: 'Ahead 10 seconds', Menu: 'Full screen', Y: 'Sound and subtitles', B: 'Back to the menus', A: 'Pause or play', L: 'Choose a button', D: 'Choose a button' }],
+  youtube: ['YouTube videos', { LT: 'Back 1 minute', RT: 'Ahead 1 minute', LB: 'Back 10 seconds', RB: 'Ahead 10 seconds', X: 'Sidebar|Again: hide it', Y: 'Full screen', B: 'Back to the menus', A: 'Pause or play', L: 'Move in the sidebar', D: 'Move in the sidebar' }],
+};
+// Where each label sits, the line from it, and which button of the controller lights it up
+const AT = { LT: [232, 44, 'end', 'M240 50H350V84', 6], RT: [768, 44, 'start', 'M760 50H650V84', 7], LB: [232, 104, 'end', 'M240 110H300L326 128', 4], RB: [768, 104, 'start', 'M760 110H700L674 128', 5], View: [232, 166, 'end', 'M240 172H290L452 220', 8], Menu: [500, 28, 'middle', 'M504 62L533 208', 9], X: [768, 386, 'start', 'M760 392H648L602 250', 2],
+  Y: [768, 176, 'start', 'M760 182H716L648 190', 3], B: [768, 246, 'start', 'M760 252H726L682 234', 1], A: [768, 316, 'start', 'M760 322H730L645 270', 0], L: [232, 240, 'end', 'M240 246H280L334 232', null], D: [232, 330, 'end', 'M240 336H300L402 310', 12], R: [768, 436, 'start', 'M760 442H680L578 336', 11] };
+const NAME = { L: 'Left stick', D: 'Arrow pad', R: 'Right stick' }, ns = 'http://www.w3.org/2000/svg';
+const BODY = `<path class="pad-body" d="M360 152C400 137 600 137 640 152 690 162 715 217 735 302 755 387 745 457 700 462 655 467 630 397 590 372H410C370 397 345 467 300 462 255 457 245 387 265 302 285 217 310 162 360 152Z"/><g class="pad-top"><path data-b="6" d="M322 118q2-32 30-34h34q12 0 11 12l-1 12q-42 0-74 10z"/><path data-b="7" d="M678 118q-2-32-30-34h-34q-12 0-11 12l1 12q42 0 74 10z"/><path data-b="4" d="M306 146q14-24 60-27l48-2q12 0 11 12v6q-70 0-119 11z"/><path data-b="5" d="M694 146q-14-24-60-27l-48-2q-12 0-11 12v6q70 0 119 11z"/></g>
+<g><circle class="well" cx="372" cy="227" r="40"/><circle data-b="s" cx="372" cy="227" r="27"/><circle class="well" cx="560" cy="307" r="38"/><circle data-b="11" cx="560" cy="307" r="25"/></g><g><circle class="well" cx="440" cy="307" r="42"/><path data-b="d" d="M430 275h20v22h22v20h-22v22h-20v-22h-22v-20h22z"/></g><rect data-b="8" x="452" y="216" width="26" height="14" rx="7"/><rect data-b="9" x="522" y="216" width="26" height="14" rx="7"/><circle class="well" cx="500" cy="180" r="15"/>
+<g class="abxy"><g data-b="0"><circle cx="628" cy="261" r="17"/><text x="628" y="267">A</text></g><g data-b="1"><circle cx="662" cy="227" r="17"/><text x="662" y="233">B</text></g><g data-b="2"><circle cx="594" cy="227" r="17"/><text x="594" y="233">X</text></g><g data-b="3"><circle cx="628" cy="193" r="17"/><text x="628" y="199">Y</text></g></g>`;
+export function padPicture() {
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '86 8 850 486'); svg.setAttribute('role', 'img'); const list = h('ul', { class: 'sr' }); let timer = null;
+  const tabs = h('div', { class: 'choices', role: 'group', 'aria-label': 'When' }, Object.entries(MODES).map(([k, [l]]) => h('button', { 'data-m': k, onclick: () => draw(k) }, l)));
+  const draw = m => { const labels = MODES[m][1]; for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.m === m)); svg.setAttribute('aria-label', `What each button does: ${MODES[m][0]}`);
+    svg.innerHTML = `<defs><marker id="pad-tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.500" markerHeight="6.500" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${BODY}${Object.entries(labels).map(([k, t]) => { const [x, y, a, line] = AT[k], [one, two] = t.split('|'); return `<path class="pad-line" d="${line}" marker-end="url(#pad-tip)"/><text class="pad-name" x="${x}" y="${y}" text-anchor="${a}">${NAME[k] || k}</text><text class="pad-text" x="${x}" y="${y + 21}" text-anchor="${a}">${one}</text>${two ? `<text class="pad-text" x="${x}" y="${y + 41}" text-anchor="${a}">${two}</text>` : ''}`; }).join('')}`;
+    list.replaceChildren(...Object.entries(labels).map(([k, t]) => h('li', {}, `${NAME[k] || k}: ${t.replace('|', '. ')}`))); };
+  draw('browse'); const box = h('div', { class: 'pad-help' }, tabs, svg, list, h('p', { class: 'note' }, 'Press a button on your controller and it lights up here.'));
+  // The real one, pressed right now
+  timer = setInterval(() => { if (!box.isConnected) { if (box.dataset.on) clearInterval(timer); return; } box.dataset.on = '1'; if (!box.offsetParent) return; const on = new Set(); for (const p of navigator.getGamepads()) { if (!p) continue; p.buttons.forEach((b, i) => { if (b.pressed) on.add(i >= 12 && i <= 15 ? 'd' : i === 10 ? 's' : String(i)); }); if (Math.hypot(p.axes[0] || 0, p.axes[1] || 0) > .5) on.add('s'); if (Math.hypot(p.axes[2] || 0, p.axes[3] || 0) > .5) on.add('11'); } for (const e of svg.querySelectorAll('[data-b]')) e.classList.toggle('on', on.has(e.dataset.b)); }, 60);
+  return box;
+}
+// ---- one card at a time: the main button is the only stop, and the rest have buttons of their own ----
+const card = () => document.activeElement?.closest?.('.clipcard,.rated'), find = c => c && { x: c.querySelector('.save-list'), rt: c.querySelector('.rate-up'), lt: c.querySelector('.rate-down'), view: c.querySelector('.follow'), r3: c.querySelector('.corner') };
+export function cardAction(a, again) { const b = find(card())?.[a]; if (!b) return false; if (!again) { b.click(); setTimeout(hints, 350); } return true; }
+let bar = null; const real = () => [...navigator.getGamepads()].some(Boolean);
+export function hints() {
+  const f = document.body.classList.contains('pad') && real() && !document.querySelector('.modal,.osk,body:not(.docked) .player,.ytbar') ? find(card()) : null; if (!f) { bar?.remove(); bar = null; return; } const on = b => b?.classList.contains('on');
+  const l = [['A', 'Play'], f.x && ['X', on(f.x) ? 'Take off My list' : 'My list'], f.rt && ['RT', on(f.rt) ? 'Liked' : 'Like'], f.lt && ['LT', on(f.lt) ? 'Disliked' : 'Dislike'], f.view && ['View', f.view.textContent === 'All episodes' ? 'All episodes' : /^Following/.test(f.view.textContent) ? 'Unfollow' : 'Follow'], f.r3 && ['Right stick', 'Remove']].filter(Boolean);
+  bar ||= document.body.appendChild(h('div', { class: 'pad-hints', 'aria-hidden': 'true' })); const key = l.join(); if (bar.dataset.k === key) return; bar.dataset.k = key; bar.replaceChildren(...l.map(([k, t]) => h('span', {}, h('b', { class: k.length === 1 ? `k${k}` : '' }, k), t)));
+}
+document.addEventListener('focusin', hints); addEventListener('mousemove', () => bar && setTimeout(hints, 30));

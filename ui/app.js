@@ -6,8 +6,11 @@ import { firefoxGuide } from './firefox-guide.js';
 import { board, arrange } from './rows.js';
 import { spill } from './spill.js';
 import { order, plain } from './search-order.js';
+import { watchOutside } from './outside.js';
+import { hello, noGreeting } from './hello.js';
+import { padPicture, cardAction } from './pad.js';
 import { away as liveAway, words as liveWords, onLive, tryLive, placeChanged } from './live.js';
-import { liveSettings, shopSettings } from './live-settings.js';
+import { liveSettings, shopSettings, townSettings } from './live-settings.js';
 import { applyTheme, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
 import { walkthrough } from './welcome.js';
@@ -143,6 +146,7 @@ async function unlock(p) {
 async function enter(p) {
   const opened = await unlock(p).catch(e => { toast(e.message); return null; }); if (!opened) return; me = opened; document.body.classList.toggle('kid-on', !!me.kid); document.body.classList.toggle('novotes', !me.votes);
   applyTheme(me); // each profile has its own look and color
+  if (phone || me.kid) noGreeting(); else hello(me);
   yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));
   if (me.kid) { await kidStart(); go('home'); if (me.up) kidUp(); return; }
   call('kidList').then(l => { anyKids = l.length > 0; }, () => { }); await loadReminders(); shell(); go('home'); if (!phone) party.start().then(notes.refresh); notes.refresh(); lookAtFirefox(); const who = me.id; setTimeout(() => { if (me?.id === who) call('calendar', true).then(notes.refresh, () => { }); }, 8000);
@@ -177,14 +181,14 @@ function shell() {
   app.replaceChildren(h('div', { class: 'shell' }, top, main));
 }
 function go(id) {
-  page = id; browseToken++; main.scrollTop = 0;
+  page = id; browseToken++; main.scrollTop = 0; main.classList.remove('named');
   for (const b of document.querySelectorAll('[data-tab]')) b.dataset.tab === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   main.replaceChildren(); if (kid) { (kid[id] || kid.home)(); if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true }); return; }
   ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, list: listPage, friends: () => party.friendsPage(main), calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
   if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true });
 }
-onAction(a => {
-  if (a === 'x' && me) { const b = document.activeElement?.closest('.clipcard')?.querySelector('.save-list'); if (b) { b.click(); return true; } }
+onAction((a, again) => {
+  if (['x', 'lt', 'rt', 'view', 'r3'].includes(a) && me && !document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar') && cardAction(a, again)) return true;
   if (!me || document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar')) return false;
   if (a === 'back') { if (sheetStack.length) sheetStack.at(-1)(); else if (page !== 'home') go('home'); else whoPage(); return true; }
   if (a === 'search') { closeSheets(); go('search'); return true; }
@@ -262,7 +266,8 @@ function continueCard(r, refresh) {
   const remove = guard(async () => { await call('forgetProgress', r.key); refresh(); });
   const pct = r.duration ? r.time / r.duration * 100 : 0;
   if (r.kind === 'youtube') return videoCard({ ...r.video, resume: r.time, watched: 0 }, { progress: pct, onRemove: remove });
-  const pic = art(r.video?.thumb || r.item.background || r.item.poster, r.item.name); // always the real picture, whatever the poster style if (pct) pic.append(bar(pct));
+  const pic = art(r.video?.thumb || r.item.background || r.item.poster, r.item.name); // always the real picture, whatever the poster style
+  if (pct) pic.append(bar(pct));
   const line = r.video ? `Season ${r.video.season}, episode ${r.video.episode}` : r.duration ? `${clock(r.duration - r.time)} left` : '';
   return h('div', { class: 'clipcard' }, h('button', { onclick: guard(async () => { const full = r.video ? await call('details', r.item) : r.item; play(full, r.video, full.videos || [], r.time); }) }, pic,
     h('div', { class: 'under' }, h('b', {}, r.item.name), h('span', {}, r.next || (r.video && r.time <= 20) ? `Up next: ${line.toLowerCase()}` : line), titleStars(r.item))),
@@ -296,7 +301,7 @@ function continueRow(kind) {
 function ytFix(p, then) {
   const err = h('p', { class: 'err' }), kids = [h('p', { class: 'note' }, p.message)], go1 = (l, f, main) => h('button', { class: `btn small${main ? ' main' : ''}`, onclick: async e => { const b = e.currentTarget, was = b.textContent; b.disabled = true; err.textContent = ''; try { await f(b); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; b.textContent = was; } } }, l);
   const connect = go1('Connect again', async b => { b.textContent = 'Waiting for your browser…'; if (await call('youtubeConnect')) { toast('YouTube is connected again'); await loadYouTube(); then(); } }, true), why = go1('Signed out every week?', async () => weekly());
-  if (p.code === 'expired' || p.code === 'refused') kids.push(connect, why); else if (p.code === 'quota') { /* it comes back by itself */ } else if (p.code === 'sealed' || p.code === 'api-off') kids.push(go1('Fix it in Settings', async () => { closeSheets(); go('settings'); setTimeout(() => document.querySelector('#yt-settings')?.scrollIntoView({ block: 'start' }), 400); }, true)); else kids.push(go1('Try again', async () => { await call('youtubeRecheck').catch(() => { }); then(); }, true));
+  if (p.code === 'expired' || p.code === 'refused') kids.push(connect, why); else if (p.code === 'quota') { /* it comes back by itself */ } else if (p.code === 'sealed' || p.code === 'api-off') kids.push(go1('Fix it in Settings', async () => { toSetting('#yt-settings'); }, true)); else kids.push(go1('Try again', async () => { await call('youtubeRecheck').catch(() => { }); then(); }, true));
   return h('div', { class: 'yt-fix', role: 'status' }, kids, err);
 }
 function weekly() {
@@ -312,7 +317,7 @@ function uploadsRow(grid = false) {
     if (r.videos.length) return slot.replaceChildren(grid ? wrap(h('div', { class: 'grid wide' }, r.videos.map(v => videoCard(v)))) : row('New from channels you follow', r.videos.map(v => videoCard(v))));
     const msg = { none: 'Connect your YouTube account to see new videos from the channels you subscribe to, or follow channels from YouTube search.', ok: 'No new videos right now.', problem: r.problem?.message, error: r.message }[r.state];
     slot.replaceChildren(h('section', { class: 'row' }, h('header', {}, h('h2', {}, 'New from channels you follow')), h('div', { class: 'empty' }, h('p', { class: 'note' }, msg),
-      r.state === 'ok' ? null : r.state === 'error' ? h('button', { class: 'btn', onclick: fill }, 'Try again') : h('button', { class: 'btn main', onclick: () => { closeSheets(); go('settings'); setTimeout(() => document.querySelector('#yt-settings')?.scrollIntoView({ block: 'start' }), 300); } }, r.state === 'problem' ? 'Fix it in Settings' : 'Connect YouTube'))));
+      r.state === 'ok' ? null : r.state === 'error' ? h('button', { class: 'btn', onclick: fill }, 'Try again') : h('button', { class: 'btn main', onclick: () => { toSetting('#yt-settings'); } }, r.state === 'problem' ? 'Fix it in Settings' : 'Connect YouTube'))));
   };
   fill(); return slot;
 }
@@ -392,40 +397,37 @@ function rowControls(b, id) {
   const open = b.edit = () => arrange({ page: id, name: PAGE_NAMES[id], b, me, modal, saved: p => { me = p; }, done: () => page === id && go(id), addRow: () => customRowForm(null, id), editRow: r => customRowForm(r, id), deleteRow: r => call('removeCustomRow', r.id) });
   return h('div', { class: 'actions row-controls' }, h('button', { class: 'btn', onclick: () => customRowForm(null, id) }, icon('plus'), 'Add your own row'), h('button', { class: 'btn', onclick: open }, 'Arrange rows'));
 }
+// Where a title can be watched, as a small mark on its poster
+const onMark = o => o && SITES[o.id] ? h('span', { class: 'on-mark', title: `On ${o.name}` }, h('img', { src: `https://www.google.com/s2/favicons?sz=64&domain=${SITES[o.id]}`, alt: `On ${o.name}`, loading: 'lazy', referrerpolicy: 'no-referrer', onerror: e => e.target.parentElement.remove(), onload: e => e.target.naturalWidth < 32 && e.target.parentElement.classList.add('small') })) : null;
+const topCard = i => { const c = pickCard(i), m = onMark(i.on); if (m) c.querySelector('.art').append(m); if (i.by) c.querySelector('.under b').after(h('span', { class: 'from-friend' }, icon('friends'), `From ${i.by}`)); return c; };
+// The time, and what it is like outside, at the top of Home
+function helloChip() {
+  const chip = h('button', { class: 'live-chip', title: 'Town and weather settings', onclick: () => toSetting('#live-settings,#shop-settings,#town-settings') }); let stop = null, gone = false;
+  const draw = () => { if (!chip.isConnected && chip.dataset.on) { if (!gone) { gone = true; off(); clearInterval(timer); stop?.(); } return; } chip.dataset.on = '1'; const w = liveWords(); chip.replaceChildren(h('b', { class: 'hour' }, new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })), h('span', { class: 'sky-line' }, ...w ? [h('b', {}, w.temp), h('span', {}, w.text), h('small', {}, w.town)] : [h('span', {}, 'Set your town')])); };
+  const off = onLive(draw), timer = setInterval(draw, 5000); watchOutside(draw).then(f => { gone ? f() : stop = f; }); queueMicrotask(draw); return chip;
+}
 async function browsePage(type) {
-  const id = type || 'home', token = ++browseToken, b = board(id, me), heroSlot = h('div', { class: 'hero-slot', style: { 'min-height': '74vh' } }), recommended = new Set(), loading = row('Loading', ghosts()), slots = [];
+  const id = type || 'home', token = ++browseToken, b = board(id, me), slots = [], live = () => token === browseToken, home = !type;
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
-  const front = !type && homeFront(); if (front) main.append(front); main.append(editRows(b, id), b.el, loading); const news = h('div', { id: 'news' }), picks = h('div', { class: 'recs' });
-  if (!type && me.theme === 'live') { const chip = h('button', { class: 'live-chip', title: 'Town and park settings', onclick: () => { go('settings'); setTimeout(() => document.querySelector('#live-settings')?.scrollIntoView({ block: 'start' }), 400); } }), draw = () => { if (chip.isConnected || !chip.dataset.on) { chip.dataset.on = '1'; const w = liveWords(); chip.replaceChildren(...w ? [h('b', {}, w.temp), h('span', {}, w.text), h('small', {}, w.town)] : [h('span', {}, 'Set your town')]); } else off(); }, off = onLive(draw); draw(); main.append(chip); }
-  if (!type) { slot('couch', 'Couch time', 0, () => couchTime(span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); }
-  b.add('hero', 'Featured title', 2, () => heroSlot); if (!type) b.add('news', 'New seasons and sequels', 3, () => news);
-  slot('continue', 'Continue watching', 4, () => continueRow(type || 'titles')); if (!type) { slot('continue-yt', 'Continue watching on YouTube', 5, () => continueRow('youtube')); b.add('uploads', 'New from channels you follow', 6, () => uploadsRow()); b.add('picks', 'Recommended', 7, () => picks); }
-  main.cont = slots; const cats = () => [...b.el.querySelectorAll('[data-row^="cat:"],[data-row^="mine:"]')];
-  // keeps every title to one place on the page
-  const only = (boxes, refs) => { for (const box of boxes) for (const c of box.querySelectorAll('.poster')) if (refs.has(c.dataset.ref) && c !== document.activeElement) { const sec = c.closest('.row'); (c.closest('.rated') || c).remove(); if (!sec.querySelector('.poster')) sec.remove(); } };
-  call('customRows').then(l => { if (token === browseToken) l.filter(r => r.page === id).forEach((r, i) => b.add(`mine:${r.id}`, r.name, 20 + i, () => customRow(r, id, refs => { refs.forEach(x => recommended.add(x)); only([...b.el.querySelectorAll('[data-row^="cat:"]')], refs); }), { custom: r })); }).catch(() => { });
-  if (news.isConnected) call('alerts').then(list => {
-    if (token !== browseToken || !list.length) return;
-    const refs = new Set(list.map(a => a.item.ref)); refs.forEach(r => recommended.add(r)); only([picks, ...cats()], refs); news.append(row('New seasons and sequels', list.map(alertCard)));
-  }).catch(() => { });
-  if (picks.isConnected) call('recommend').then(list => {
-    if (token !== browseToken) return;
-    for (const r of list) { const items = r.items.filter(i => !news.querySelector(`[data-ref="${CSS.escape(i.ref)}"]`)); items.forEach(i => recommended.add(i.ref)); if (items.length) picks.append(row(r.label, items.map(pickCard))); }
-    only(cats(), recommended);
-  }).catch(() => { });
-  let hero = !heroSlot.isConnected, n = 0; const heroOn = !hero, pool = new Map(), later = hero ? null : setTimeout(() => feature(), 2600), feature = () => { clearTimeout(later); if (hero || token !== browseToken || !pool.size) return; hero = true; showHero(heroSlot, pool, token, type || 'home'); };
-  listeners.row = r => {
-    if (r.token !== token || token !== browseToken) return;
-    if (heroOn) { r.items.slice(0, 40).filter(i => (i.background || i.imdb) && !i.live).forEach((i, k) => pool.has(i.ref) || pool.set(i.ref, { i, k, row: r.label })); if (!hero && pool.size > 90) feature(); }
-    const fresh = r.items.filter(i => !recommended.has(i.ref)); n++;
-    if (fresh.length) b.add(`cat:${r.label}`, r.label, 100 + n, () => row(r.label, fresh.map(posterCard)));
-  };
-  let res; try { res = await call('browse', token, type); } catch (e) { res = { rows: 0, failed: 0, error: e.message }; }
-  if (token !== browseToken) return;
-  loading.remove();
-  feature(); if (!hero && heroOn) heroSlot.replaceChildren(h('div', { style: { height: '96px' } })), heroSlot.style.minHeight = 0;
-  if (!n) main.append(h('div', { class: 'empty', style: { padding: '30px var(--edge)' } }, h('h2', {}, res.rows ? 'Your add-ons are not answering' : 'Nothing to browse yet'), h('p', { class: 'note' }, res.error || (res.rows ? 'Check your internet connection, then try again.' : 'Connect your Stremio account to bring in your add-ons.')), res.rows ? h('button', { class: 'btn main', onclick: () => go(page) }, 'Try again') : h('button', { class: 'btn main', onclick: () => go('settings') }, 'Connect Stremio')));
-  main.append(rowControls(b, id));
+  const front = home && homeFront(); if (front) main.append(front); main.append(editRows(b, id), b.el); if (home) main.append(helloChip()); main.cont = slots;
+  // Every title has one place on the page: the row that comes first keeps it, whichever loads first
+  const owner = new Map(), claim = (rank, refs) => { for (const r of refs) { const was = owner.get(r); if (was !== undefined && was < rank) continue; if (was !== undefined && was > rank) for (const c of b.el.querySelectorAll(`[data-claim="${was}"] [data-ref="${CSS.escape(r)}"]`)) { const row = c.closest('.row'); (c.closest('.rated') || c).remove(); if (!row.querySelector('.poster,.clipcard')) row.remove(); } owner.set(r, rank); } }, free = (rank, ref) => !owner.has(ref) || owner.get(ref) === rank;
+  let shown = 0; const jobs = [];
+  const fill = (key, label, def, ask, extra) => b.add(key, label, def, () => { const el = h('div', { class: 'recs', 'data-claim': def }, row(label, ghosts())); jobs.push(ask().catch(() => []).then(l => { if (!live()) return; const fresh = l.filter(x => { const ref = x.ref || x.item?.ref; return !ref || !owner.has(ref) || owner.get(ref) > def; }); claim(def, fresh.map(x => x.ref || x.item?.ref).filter(Boolean)); el.replaceChildren(...fresh.length ? [row(label, fresh.map(x => x.video ? videoCard(x.video) : topCard(x.item || x)))] : []); if (fresh.length) shown++; return fresh; })); return el; }, extra);
+  const heroSlot = h('div', { class: 'hero-slot', style: { 'min-height': '74vh' } }), pool = new Map(), put = (l, label) => (l || []).map(x => x.item || x).filter(i => i.ref && !i.by && (i.background || i.imdb) && !i.live).slice(0, 40).forEach((i, k) => pool.has(i.ref) || pool.set(i.ref, { i, k, row: label }));
+  if (home) { slot('couch', 'Couch time', 0, () => couchTime(span => spill(modal, span, i => details(i)))); b.add('services', 'Streaming services', 1, serviceRow); slot('continue', 'Continue watching', 2, () => continueRow('')); fill('recs', `Recommended for ${me.name}`, 3, () => call('homeRecs')); fill('fresh', 'New releases', 4, () => call('homeFresh')); b.add('hero', 'Featured title', 10, () => heroSlot, { opt: true }); }
+  else { const noun = type === 'movie' ? 'movies' : 'shows'; b.add('hero', 'Featured title', 0, () => heroSlot); slot('continue', 'Continue watching', 1, () => continueRow(type)); fill('trend', `Top 30 ${noun} right now`, 2, () => call('topRow', 'trending', type)); fill('fresh', 'New releases', 3, () => call('topRow', 'fresh', type)); fill('recs', `Recommended for ${me.name}`, 4, () => call('pageRecs', type)); fill('anime', 'Anime', 5, () => call('animeRow', type)); }
+  if (home) { const news = h('div', { id: 'news' }); b.add('news', 'New seasons and sequels', 11, () => { call('alerts').then(l => { if (live() && l.length) { claim(-1, l.map(a => a.item.ref)); news.append(row('New seasons and sequels', l.map(alertCard))); } }).catch(() => { }); return news; }, { opt: true }); b.add('uploads', 'New from channels you follow', 12, () => uploadsRow(), { opt: true }); }
+  call('customRows').then(l => { if (live()) l.filter(r => r.page === id).forEach((r, i) => b.add(`mine:${r.id}`, r.name, 20 + i, () => { const el = h('div', { 'data-claim': 20 + i }); el.append(customRow(r, id, refs => claim(20 + i, refs))); return el; }, { custom: r })); }).catch(() => { });
+  // Everything the add-ons offer is there too, waiting in “Edit rows”
+  const labels = await call('rowLabels', type).catch(() => []); if (!live()) return; let any = false; labels.forEach((l, i) => { b.add(`cat:${l}`, l, 100 + i, null, { opt: true }); if (!b.off.has(`cat:${l}`)) { any = true; b.known.delete(`cat:${l}`); } });
+  if (any) {
+    listeners.row = r => { if (r.token !== token || !live()) return; const i = labels.indexOf(r.label), def = 100 + Math.max(0, i); if (!b.off.has(`cat:${r.label}`)) { const fresh = r.items.filter(x => free(def, x.ref)); if (fresh.length) { shown++; claim(def, fresh.map(x => x.ref)); if (b.known.get(`cat:${r.label}`)?.wait) b.known.delete(`cat:${r.label}`); b.add(`cat:${r.label}`, r.label, def, () => { const el = h('div', { 'data-claim': def }); el.append(row(r.label, fresh.map(posterCard))); return el; }, { opt: true }); } } };
+    jobs.push(call('browse', token, type, undefined, labels.filter(l => !b.off.has(`cat:${l}`))).then(() => { labels.forEach((l, i) => b.known.has(`cat:${l}`) || b.known.set(`cat:${l}`, { id: `cat:${l}`, label: l, rank: 1100 + i, opt: true, wait: true })); }).catch(() => { }));
+  }
+  if (heroSlot.isConnected) { const from = home ? [call('homeFresh'), call('homeRecs')] : [call('topRow', 'trending', type), call('topRow', 'fresh', type)]; const got = await Promise.all(from.map(p => p.catch(() => []))); if (!live()) return; got.forEach((l, i) => put(l, i ? 'New releases' : 'Trending')); if (pool.size) showHero(heroSlot, pool, token, id); else { heroSlot.replaceChildren(h('div', { style: { height: '96px' } })); heroSlot.style.minHeight = 0; } }
+  main.append(rowControls(b, id)); await Promise.all(jobs); if (!live() || shown || home && b.el.querySelector('.clipcard,.poster')) return;
+  main.querySelector('.row-controls')?.before(h('div', { class: 'empty', style: { padding: '30px var(--edge)' } }, h('h2', {}, 'Nothing came through'), h('p', { class: 'note' }, 'Check your internet connection, then try again.'), h('button', { class: 'btn main', onclick: () => go(page) }, 'Try again')));
 }
 // Five titles take turns in the big spot. They change once a day, and when a friend sends something
 let heroTimer = null;
@@ -456,9 +458,9 @@ function resumePoint(d) {
 function playButton(d) { const r = resumePoint(d); return h('button', { class: 'btn main', 'data-first': '', onclick: () => play(d, r.video, d.videos || [], r.time) }, icon('play'), r.label); }
 
 function youtubePage() {
-  const results = h('div'), b = board('youtube', me), cont = b.add('continue', 'Continue watching', 0, () => continueRow('youtube')), token = ++browseToken;
-  b.add('later', 'Watch Later', 1, laterRow); b.add('uploads', 'New from channels you follow', 2, () => uploadsRow()); const seen = b.add('history', 'History', 3, historyRow); b.add('picks', 'Recommended', 4, () => h('div', { class: 'recs' }, videoRow('Recommended', 'youtubePicks')));
-  b.add('trending', 'Trending', 80, () => videoRow('Trending', 'youtubeTrending')); b.add('library', 'Your playlists and liked videos', 81, libraryRows); main.cont = [cont, seen].filter(Boolean); const rest = h('div', {}, editRows(b, 'youtube'), b.el, rowControls(b, 'youtube'));
+  const results = h('div'), b = board('youtube', me), cont = b.add('continue', 'Continue watching', 0, () => continueRow('youtube')), token = ++browseToken; b.add('trending', 'Trending', 1, () => videoRow('Trending', 'youtubeTrending'));
+  b.add('uploads', 'New from channels you follow', 2, () => uploadsRow()); b.add('picks', 'Recommended', 3, () => h('div', { class: 'recs' }, videoRow('Recommended', 'youtubePicks'))); b.add('later', 'Watch Later', 4, laterRow);
+  const seen = b.add('history', 'History', 5, historyRow, { opt: true }); b.add('library', 'Your playlists and liked videos', 81, libraryRows, { opt: true }); main.cont = [cont, seen].filter(Boolean); const rest = h('div', {}, editRows(b, 'youtube'), b.el, rowControls(b, 'youtube'));
   call('customRows').then(l => { if (token === browseToken) l.filter(r => r.page === 'youtube').forEach((r, i) => b.add(`mine:${r.id}`, r.name, 20 + i, () => customRow(r, 'youtube'), { custom: r })); }).catch(() => { });
   main.append(h('div', { class: 'page' }, h('h1', {}, 'YouTube'), searchBar('Search YouTube', async (q, fresh) => {
     rest.style.display = q ? 'none' : ''; if (!q) return results.replaceChildren();
@@ -648,7 +650,7 @@ function reviewSummary(d) {
   call('reviewState', d.ref).then(s => {
     if (s.saved) draw(s.saved);
     else if (s.ready) sec.replaceChildren(head, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: make }, 'Summarize reviews'), h('span', { class: 'note' }, 'Spoiler-free. Usually costs 3 to 5 cents.')));
-    else sec.replaceChildren(head, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { closeSheets(); go('settings'); setTimeout(() => document.querySelector('#ai-settings')?.scrollIntoView({ block: 'start' }), 300); } }, 'Set up AI review summaries')));
+    else sec.replaceChildren(head, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { toSetting('#ai-settings'); } }, 'Set up AI review summaries')));
   }).catch(() => { });
   return sec;
 }
@@ -668,7 +670,7 @@ async function watchYouTube(v, start) {
   nowYouTube?.dispose();
   const before = document.activeElement; let inSide = false, open = false;
   const title = h('b', {}), sideBtn = h('button', { class: 'btn grown', onclick: () => setSide(!open) });
-  const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onSettings: async () => { await close(); closeSheets(); go('settings'); setTimeout(() => document.querySelector('#yt-settings')?.scrollIntoView({ block: 'start' }), 300); } });
+  const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onSettings: async () => { await close(); toSetting('#yt-settings'); } });
   const barEl = h('div', { class: 'ytbar' }, h('div', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', 'data-first': '', onclick: () => goBack() }, icon('back')), title,
     h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('span', { class: 'saves' }),
     h('button', { class: 'btn quiet grown', onclick: () => call('youtubeFullPage') }, 'Open the full YouTube page'), h('button', { class: 'icon', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')), !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), sideBtn, h('button', { class: 'btn', onclick: () => { call('youtubeImmersive', true); call('fullscreen', true); } }, 'Full screen'), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: () => close() }, icon('x'))), h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'note away-note' }, 'Playing in the small window')), side.el);
@@ -780,6 +782,26 @@ function youtubeSection() {
   }
   draw(); again(); return sec;
 }
+// Settings are folded into groups. Each remembers whether it was open, and a link to one of its parts opens it
+const GROUPS = [['You', 'Profile, password and kids', '#my-settings,#kid-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and picture in picture', '[data-g=watch]'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings,#ai-settings'], ['Controller and phone', 'What each button does', '[data-g=pad],#phone-settings'], ['Help', 'Setup guide and connection test', '#guide,#connection-settings']];
+let openGroups = new Set();
+function fold(wrap) {
+  try { openGroups = new Set(JSON.parse(localStorage.getItem('settings-open')) || []); } catch { /* as they are */ }
+  const all = [...wrap.children], last = all.pop(), left = new Set(all), out = [];
+  for (const [name, about, sel] of GROUPS) { const mine = all.filter(x => left.has(x) && x.matches?.(sel)); if (!mine.length) continue; mine.forEach(x => left.delete(x)); out.push(group(name, about, mine)); }
+  if (left.size) out.push(group('More', 'Everything else', [...left])); wrap.replaceChildren(...out, last);
+}
+function group(name, about, parts) {
+  const inside = h('div', { class: 'fold-in' }, parts), btn = h('button', { class: 'fold-head', 'aria-expanded': 'false', onclick: () => set(inside.hidden) }, h('span', {}, h('b', {}, name), h('small', {}, about)), icon('down2')), el = h('div', { class: 'fold', 'data-group': name }, btn, inside);
+  const set = on => { inside.hidden = !on; btn.setAttribute('aria-expanded', String(on)); on ? openGroups.add(name) : openGroups.delete(name); try { localStorage.setItem('settings-open', JSON.stringify([...openGroups])); } catch { /* only for now */ } }; el.unfold = () => set(true); inside.hidden = !openGroups.has(name); btn.setAttribute('aria-expanded', String(!inside.hidden)); return el;
+}
+// Goes to one part of Settings, opening the group it is in
+function toSetting(sel) { closeSheets(); if (page !== 'settings') go('settings'); let n = 0; const look = () => { const el = document.querySelector(sel); if (!el) return ++n < 30 && setTimeout(look, 100); el.closest('.fold')?.unfold(); el.scrollIntoView({ block: 'start' }); main.scrollTop -= 90; el.querySelector('button:not(:disabled),input,select')?.focus({ preventScroll: true }); }; setTimeout(look, 60); }
+// Every version and what it brought, newest first
+async function showVersions(now) {
+  const l = await fetch('versions.json').then(r => r.json()).catch(() => []), short = String(now).replace(/^(\d+\.\d+)\.0$/, '$1'); const item = (x, i) => { const inside = h('ul', {}, x.notes.map(n => h('li', {}, n))), b = h('button', { class: 'fold-head', 'aria-expanded': String(i === 0), ...(i === 0 && { 'data-first': '' }), onclick: () => { inside.hidden = !inside.hidden; b.setAttribute('aria-expanded', String(!inside.hidden)); } }, h('span', {}, h('b', {}, `Version ${x.v}`), h('small', {}, `${x.on ? new Date(x.on).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Just out'}${x.v === short ? ', the one you have' : ''}`)), icon('down2')); inside.hidden = i !== 0; return h('div', { class: 'fold version' }, b, inside); };
+  const close = modal(h('h2', {}, 'What changed in every version'), h('div', { class: 'versions' }, l.map(item)), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => close() }, 'Done')));
+}
 async function settingsPage() {
   const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap));
   let state = await call('addons'), aiOn = (await call('reviewState', '')).ready, version = await call('version'); const discordOn = !phone && await call('discordReady').catch(() => false);
@@ -789,7 +811,7 @@ async function settingsPage() {
         !phone && !me.kid ? h('button', { class: 'icon', 'aria-label': `Send ${a.name} to a friend`, title: 'Send to a friend', onclick: () => party.sendAddon(a) }, icon('friends')) : h('span'),
         a.fromAccount ? h('span') : h('button', { class: 'icon', 'aria-label': `Remove ${a.name}`, onclick: guard(async () => { state.addons = await call('removeAddon', a.url); draw(); }) }, icon('x')))));
   const draw = () => {
-    drawMine();
+    const at = main.scrollTop; drawMine();
     const err = h('p', { class: 'err' }), email = h('input', { class: 'field', type: 'email', placeholder: 'Stremio email', 'aria-label': 'Stremio email', autocomplete: 'off' }), pass = h('input', { class: 'field', type: 'password', placeholder: 'Stremio password', 'aria-label': 'Stremio password', autocomplete: 'off' });
     const link = h('input', { class: 'field', placeholder: 'Paste an add-on link', 'aria-label': 'Add-on link', spellcheck: 'false' }), linkErr = h('p', { class: 'err' });
     let found = ''; const whose = () => { const b = h('b', {}, 'the same account'); call('stremioEmail').then(e => { if (e) b.textContent = e; }).catch(() => { }); return b; };
@@ -805,15 +827,16 @@ async function settingsPage() {
         directory,
         h('form', { onsubmit: run(() => call('addAddon', link.value), linkErr, 'Add-on added') }, h('div', { class: 'line' }, link, h('button', { class: 'btn' }, 'Add')), linkErr)),
       youtubeSection(),
-      h('section', {}, h('h2', {}, `Picture quality for ${me.name}`), h('p', { class: 'note' }, 'Couchside picks the highest quality it can find. Set a limit if your internet struggles.'), h('div', { class: 'choices', role: 'group' }, q.map(([v, l]) => h('button', { 'aria-pressed': String(me.maxResolution === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { maxResolution: v }); draw(); }) }, l)))),
-      h('section', { id: 'lang-settings' }, h('h2', {}, `Language for ${me.name}`), h('p', { class: 'note' }, 'For shows and movies made in another language. If there is no English audio, English subtitles turn on instead. You can change one title while it plays, under Audio and subtitles, and Couchside remembers it.'), h('div', { class: 'choices', role: 'group' }, [['english', 'English audio'], ['original', 'Original audio, English subtitles']].map(([v, l]) => h('button', { 'aria-pressed': String(me.lang === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { lang: v }); draw(); }) }, l)))),
-      h('section', {}, h('h2', {}, `Skipping for ${me.name}`), h('p', { class: 'note' }, 'Skips recaps, intros and credits in shows, and intros, sponsor messages and end screens on YouTube, when other viewers have marked where they are.'), h('div', { class: 'choices', role: 'group' }, [['auto', 'Skip automatically'], ['ask', 'Show a skip button'], ['off', 'Off']].map(([v, l]) => h('button', { 'aria-pressed': String(me.skip === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { skip: v }); draw(); }) }, l)))),
+      h('section', { 'data-g': 'watch' }, h('h2', {}, `Picture quality for ${me.name}`), h('p', { class: 'note' }, 'Couchside picks the highest quality it can find. Set a limit if your internet struggles.'), h('div', { class: 'choices', role: 'group' }, q.map(([v, l]) => h('button', { 'aria-pressed': String(me.maxResolution === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { maxResolution: v }); draw(); }) }, l)))),
+      h('section', { id: 'lang-settings', 'data-g': 'watch' }, h('h2', {}, `Language for ${me.name}`), h('p', { class: 'note' }, 'For shows and movies made in another language. If there is no English audio, English subtitles turn on instead. You can change one title while it plays, under Audio and subtitles, and Couchside remembers it.'), h('div', { class: 'choices', role: 'group' }, [['english', 'English audio'], ['original', 'Original audio, English subtitles']].map(([v, l]) => h('button', { 'aria-pressed': String(me.lang === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { lang: v }); draw(); }) }, l)))),
+      h('section', { 'data-g': 'watch' }, h('h2', {}, `Skipping for ${me.name}`), h('p', { class: 'note' }, 'Skips recaps, intros and credits in shows, and intros, sponsor messages and end screens on YouTube, when other viewers have marked where they are.'), h('div', { class: 'choices', role: 'group' }, [['auto', 'Skip automatically'], ['ask', 'Show a skip button'], ['off', 'Off']].map(([v, l]) => h('button', { 'aria-pressed': String(me.skip === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { skip: v }); draw(); }) }, l)))),
       h('section', { id: 'connection-settings' }, h('h2', {}, 'Connections'), h('p', { class: 'note' }, 'Something slow to load? This tests your internet, each add-on, and the service or torrent behind the last video, and tells you which one is the problem. The speed test downloads a little from Cloudflare.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => go('connections') }, 'Check connections'))),
-      h('section', {}, h('h2', {}, `Picture in picture for ${me.name}`), h('p', { class: 'note' }, phone ? 'Keeps shows, movies and YouTube playing in a corner when you go back to the menus, and in a small window over your other apps when you leave Couchside.' : 'Keeps shows, movies and YouTube playing in a small window on top when you go back to the menus, minimize Couchside or switch to another window. The button in its corner brings it back to full size.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Automatic'], [false, 'Only when I press the button']].map(([v, l]) => h('button', { 'aria-pressed': String(me.pip === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { pip: v }); draw(); }) }, l)))),
+      h('section', { 'data-g': 'watch' }, h('h2', {}, `Picture in picture for ${me.name}`), h('p', { class: 'note' }, phone ? 'Keeps shows, movies and YouTube playing in a corner when you go back to the menus, and in a small window over your other apps when you leave Couchside.' : 'Keeps shows, movies and YouTube playing in a small window on top when you go back to the menus, minimize Couchside or switch to another window. The button in its corner brings it back to full size.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Automatic'], [false, 'Only when I press the button']].map(([v, l]) => h('button', { 'aria-pressed': String(me.pip === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { pip: v }); draw(); }) }, l)))),
       kidSection({ modal, colors, pictureField, face: faceOf, me, confirmBox, changed: () => { } }),
       h('section', { id: 'theme-settings' }, h('h2', {}, `Theme for ${me.name}`), h('div', { class: 'themes', role: 'group' }, THEMES.map(t => h('button', { class: 'theme-card', 'aria-pressed': String(me.theme === t.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { theme: t.id }); applyTheme(me); draw(); }) }, h('i', {}, t.dots.map(c => h('b', { style: { background: c } }))), h('span', {}, h('b', {}, t.name), h('small', {}, t.about))))),
         h('h3', {}, 'Posters'), h('p', { class: 'note' }, 'For shows and movies, with any theme. YouTube thumbnails always stay as they are.'), h('div', { class: 'themes', id: 'poster-styles', role: 'group', 'aria-label': 'Posters' }, posterChoices(me).map(c => h('button', { class: 'theme-card', 'data-style': c.id, 'aria-pressed': String(me.posters === c.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { posters: c.id }); applyTheme(me); draw(); }) }, h('div', { class: 'samples', 'aria-hidden': 'true' }, c.pics), h('span', {}, h('b', {}, c.name), h('small', {}, c.about)))))),
-      ...me.theme === 'live' ? [liveSettings()] : me.theme === 'bookshop' ? [shopSettings(me, guard(async patch => { me = await call('updateProfile', me.id, patch); applyTheme(me); }))] : [],
+      ...me.theme === 'live' ? [liveSettings()] : me.theme === 'bookshop' ? [shopSettings(me, guard(async patch => { me = await call('updateProfile', me.id, patch); applyTheme(me); }))] : phone || me.kid ? [] : [townSettings()],
+      ...phone || me.kid ? [] : [h('section', { id: 'hello-settings' }, h('h2', {}, 'Welcome message'), h('p', { class: 'note' }, 'A short “Welcome back” when you open Couchside, with a sound that fits your theme: the weather outside, or the bell over the shop door. It never plays when you only switch profiles.'), h('div', { class: 'choices', role: 'group', 'aria-label': 'Welcome message' }, [['on', 'With sound'], ['quiet', 'Without sound'], ['off', 'Off']].map(([v, l]) => h('button', { 'aria-pressed': String((me.hello || 'on') === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { hello: v }); draw(); }) }, l))))],
       ...phone || me.kid ? [] : [h('section', { id: 'message-settings' }, h('h2', {}, `Messages for ${me.name}`), ...[['chime', 'Chime when a message comes in', 'A soft sound when a friend writes or shares something. It stays quiet while you are watching.'], ['receipts', 'Read receipts', 'Friends see when you have read their messages, and you see when they have read yours. When this is off, neither of you does.']].map(([k, l, d]) => h('div', { class: 'switch-line' }, h('div', {}, h('b', {}, l), h('p', { class: 'note' }, d)), h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(me[k] !== false), 'aria-label': l, 'data-k': k, onclick: guard(async e => { const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true'; me = await call('updateProfile', me.id, { [k]: on }); b.setAttribute('aria-checked', String(on)); }) }))))],
       ...!discordOn ? [] : [h('section', { id: 'discord-settings' }, h('h2', {}, `Discord status for ${me.name}`), h('p', { class: 'note' }, me.discordName ? `Linked to ${me.discordName}. It only shows there while this profile is watching. If someone else is signed in to Discord on this PC, nothing is shown.` : 'Shows your Discord friends what you are watching, the way it shows a game. Each profile links to its own Discord account, so nobody else’s watching shows on yours. Open the Discord app on this PC, signed in as you, then link it.'),
         me.discordName ? [h('div', { class: 'choices', role: 'group', 'aria-label': 'Discord status' }, [['off', 'Off'], ['app', 'Only “Watching Couchside”'], ['title', 'What I’m watching']].map(([v, l]) => h('button', { 'aria-pressed': String(me.discord === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { discord: v }); draw(); }) }, l))), h('button', { class: 'btn quiet', onclick: guard(async () => { me = await call('discordUnlink'); draw(); }) }, 'Unlink Discord')]
@@ -821,7 +844,7 @@ async function settingsPage() {
       h('section', { id: 'tab-settings' }, h('h2', {}, `Tabs for ${me.name}`), h('p', { class: 'note' }, 'Choose which tabs show at the top. Press one to turn it off or on. Home always stays, and nothing you saved is lost.'), h('div', { class: 'choices', role: 'group' }, TABS.slice(1).map(([id, label]) => h('button', { 'aria-pressed': String(!me.hidden.includes(id)), onclick: guard(async e => {
         const b = e.currentTarget, off = me.hidden.includes(id) ? me.hidden.filter(x => x !== id) : [...me.hidden, id]; me = await call('updateProfile', me.id, { hidden: off }); b.setAttribute('aria-pressed', String(!off.includes(id))); drawTabs(); }) }, label)))),
       h('section', { id: 'service-settings' }, h('h2', {}, `Streaming services for ${me.name}`), h('p', { class: 'note' }, 'Choose which buttons show on your Home page. You can open any of them from search too.'), servicePicker()),
-      h('section', {}, h('h2', {}, `YouTube like ratings for ${me.name}`), h('p', { class: 'note' }, 'Shows stars and the share of likes under YouTube videos. YouTube hides dislikes, so these are estimates from Return YouTube Dislike. Its website is sent the ID of each video you scroll past, but not your name or account.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Show'], [false, 'Hide']].map(([v, l]) => h('button', { 'aria-pressed': String(me.votes === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { votes: v }); document.body.classList.toggle('novotes', !v); draw(); }) }, l))), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: () => call('openExternal', 'https://returnyoutubedislike.com') }, 'About Return YouTube Dislike'))),
+      h('section', { 'data-g': 'yt' }, h('h2', {}, `YouTube like ratings for ${me.name}`), h('p', { class: 'note' }, 'Shows stars and the share of likes under YouTube videos. YouTube hides dislikes, so these are estimates from Return YouTube Dislike. Its website is sent the ID of each video you scroll past, but not your name or account.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Show'], [false, 'Hide']].map(([v, l]) => h('button', { 'aria-pressed': String(me.votes === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { votes: v }); document.body.classList.toggle('novotes', !v); draw(); }) }, l))), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: () => call('openExternal', 'https://returnyoutubedislike.com') }, 'About Return YouTube Dislike'))),
       (() => {
         const key = h('input', { class: 'field', type: 'password', placeholder: 'Paste your Claude API key', 'aria-label': 'Claude API key', autocomplete: 'off' }), aiErr = h('p', { class: 'err' });
         return h('section', { id: 'ai-settings' }, h('h2', {}, 'AI review summaries'), aiOn
@@ -830,8 +853,9 @@ async function settingsPage() {
             h('form', { onsubmit: async e => { e.preventDefault(); const b = e.submitter; if (b) b.disabled = true; aiErr.textContent = ''; try { await call('saveAiKey', key.value); aiOn = true; toast('Review summaries are on'); draw(); } catch (x) { aiErr.textContent = x.message; } finally { if (b) b.disabled = false; } } }, key, aiErr, h('div', { class: 'actions' }, h('button', { class: 'btn main' }, 'Save key'), h('button', { class: 'btn', type: 'button', onclick: () => call('openExternal', 'https://platform.claude.com/settings/keys') }, 'Get a key')))]);
       })(),
       phone ? h('section', {}, h('h2', {}, 'Your PC'), h('p', { class: 'note' }, pcLinked ? 'This phone is connected to your PC. Everything stays the same on both while they are on the same Wi-Fi.' : 'Connect to Couchside on your PC to use this phone as its remote and keep everything the same on both.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => openRemote(listeners) }, pcLinked ? 'Open the remote' : 'Connect to my PC'), pcLinked && h('button', { class: 'btn', onclick: guard(async () => { await call('pcSync'); toast('Everything is up to date'); }) }, 'Sync now'))) : PHONES ? phoneSection({ modal, confirmBox, listeners }) : '', phone ? '' : browserSection({ modal, confirmBox, listeners, guide: openFirefoxGuide, start: startFirefox }),
-      !phone && h('section', {}, h('h2', {}, 'Xbox controller'), h('p', { class: 'note' }, 'A selects, B goes back, Y searches, X adds a YouTube video to My list, LB and RB change tabs, and the menu button opens Settings. While watching: A pauses, LB and RB skip 10 seconds, the triggers skip a minute, and Y opens subtitles or, on YouTube, full screen. On YouTube, X moves to the sidebar, B goes back to the video, and X again hides the sidebar.')),
-      h('section', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => whoPage(true) }, 'Edit profiles'), h('button', { class: 'btn quiet', onclick: () => call('quit') }, 'Quit Couchside')), h('div', { class: 'actions' }, h('p', { class: 'note' }, `Couchside version ${version}`), h('button', { class: 'btn quiet', onclick: guard(async () => { await lookForUpdate() ? updateForm() : toast('You have the newest version'); }) }, 'Check for updates')), h('p', { class: 'note' }, phone ? 'Couchside for Android' : 'Ads are blocked by uBlock Origin 1.78.2 by Raymond Hill and contributors, used under the GPLv3 license. Skip times come from SkipDB (skipdb.tv), IntroDB (introdb.app) and SponsorBlock (sponsor.ajay.app), made by their contributors. YouTube like ratings come from Return YouTube Dislike (returnyoutubedislike.com). Show premieres in the calendar come from TVmaze (tvmaze.com, CC BY-SA 4.0). Movie dates and sequels are looked up in Wikidata by IMDb title number.')));
+      !phone && h('section', { 'data-g': 'pad' }, h('h2', {}, 'Xbox controller'), padPicture()),
+      h('section', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => whoPage(true) }, 'Edit profiles'), h('button', { class: 'btn quiet', onclick: () => call('quit') }, 'Quit Couchside')), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', id: 'version', title: 'See what changed in every version', onclick: () => showVersions(version) }, `Couchside version ${version}`), h('button', { class: 'btn quiet', onclick: guard(async () => { await lookForUpdate() ? updateForm() : toast('You have the newest version'); }) }, 'Check for updates')), h('p', { class: 'note' }, phone ? 'Couchside for Android' : 'Ads are blocked by uBlock Origin 1.78.2 by Raymond Hill and contributors, used under the GPLv3 license. Skip times come from SkipDB (skipdb.tv), IntroDB (introdb.app) and SponsorBlock (sponsor.ajay.app), made by their contributors. YouTube like ratings come from Return YouTube Dislike (returnyoutubedislike.com). Show premieres in the calendar come from TVmaze (tvmaze.com, CC BY-SA 4.0). Movie dates and sequels are looked up in Wikidata by IMDb title number.')));
+    fold(wrap); main.scrollTop = at;
   };
   draw();
 }

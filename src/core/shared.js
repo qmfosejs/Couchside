@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, chime: p.chime !== false, shopHour: p.shopHour || 'auto', shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -137,8 +137,8 @@ const api = {
   selectProfile(id, code) { if (!store.profile(id)) throw new Error('That profile no longer exists.'); kids.open(id, code); d.onProfile(id); current = id; return publicProfile(store.profile(id)); },
 
   // browsing. Rows arrive as events, in order, with every title shown once per page.
-  async browse(token, type, group) {
-    const mine = index, rows = addons.catalogRows(store.data.addons, type, group), shown = new Set();
+  async browse(token, type, group, only) { // only: the names of the rows this page shows, so a hidden row never takes titles away from one that is seen
+    const mine = index, rows = addons.catalogRows(store.data.addons, type, group).filter(r => !only || only.includes(r.label)), shown = new Set();
     const jobs = rows.map(r => addons.fetchRow(r, mine).catch(() => null));
     let failed = 0;
     for (let i = 0; i < rows.length; i++) {
@@ -151,6 +151,30 @@ const api = {
     return { rows: rows.length, failed };
   },
   async sports() { const r = await addons.sports(store.data.addons, index); return { ...r, rows: r.rows.map(x => ({ label: x.sport, items: x.items.map(view) })) }; },
+  // The few rows every page starts with
+  rowLabels: type => [...new Set(addons.catalogRows(store.data.addons, type).map(r => r.label))],
+  async topRow(what, type) { // 'trending' or 'fresh', for shows or movies
+    const p = profile(), put = l => l.map(x => ({ ...view(x.entry), on: x.on })); try { const l = put(await services.wide(what, type, index, p.services || services.DEFAULTS)); if (l.length) return l; } catch { /* the add-ons stand in */ }
+    const r = addons.catalogRows(store.data.addons, type).find(r => what === 'fresh' ? /new|latest|recent/i.test(r.label) : /popular|trending|top/i.test(r.label)); return r ? (await addons.fetchRow(r, index).catch(() => [])).slice(0, 30).map(view) : [];
+  },
+  // One row of suggestions: what friends sent first, then what fits this profile
+  async pageRecs(type) {
+    const p = profile(), fits = i => i && !i.live && (type === 'movie' ? i.type === 'movie' : ['series', 'anime'].includes(i.type)), used = new Set(), out = [], put = (i, by) => { if (fits(i) && !used.has(i.ref) && !(p.ratings?.[i.ref]?.value < 0)) { used.add(i.ref); out.push(by ? { ...i, by } : i); } };
+    for (const x of (p.inbox || []).filter(x => x.content?.kind === 'title' && Date.now() - x.at < 45 * 864e5).slice(0, 8)) put(view(entry(x.content.item)), x.from); const rows = (await api.recommend().catch(() => [])).map(r => r.items); for (let i = 0; i < 30; i++) for (const r of rows) put(r[i]); return out.slice(0, 30);
+  },
+  // Anime from the Anime Kitsu add-on, when this person has it
+  async animeRow(type) {
+    const rows = addons.catalogRows(store.data.addons.filter(a => /kitsu/i.test(`${a.manifest?.id} ${a.manifest?.name}`))).filter(r => r.catalog.type === 'anime'); if (!rows.length) return [];
+    const got = await Promise.all(rows.slice(0, 4).map(r => addons.fetchRow(r, index).catch(() => []))), seen = new Set(), out = []; for (let i = 0; i < 60; i++) for (const l of got) { const e = l[i], v = e && view(e); if (v && !seen.has(v.ref) && (v.type === 'movie') === (type === 'movie')) { seen.add(v.ref); out.push(v); } } return out.slice(0, 30);
+  },
+  // Home: a bit of everything from every page
+  async homeRecs() {
+    const [s, m, y] = await Promise.all([api.pageRecs('series'), api.pageRecs('movie'), api.youtubePicks().catch(() => [])]), out = []; const all = [...s, ...m].filter(i => i.by), ss = s.filter(i => !i.by), mm = m.filter(i => !i.by); out.push(...all.map(item => ({ item })));
+    for (let i = 0; i < 12; i++) out.push(...[ss[i] && { item: ss[i] }, mm[i] && { item: mm[i] }, y[i] && { video: y[i] }].filter(Boolean)); return out.slice(0, 34);
+  },
+  async homeFresh() {
+    const [s, m, u] = await Promise.all([api.topRow('fresh', 'series').catch(() => []), api.topRow('fresh', 'movie').catch(() => []), api.youtubeUploads().catch(() => null)]), y = u?.videos || [], out = []; for (let i = 0; i < 12; i++) out.push(...[s[i] && { item: s[i] }, m[i] && { item: m[i] }, y[i] && { video: y[i] }].filter(Boolean)); return out;
+  },
   services: () => services.SERVICES.map(({ is, jw, ...s }) => s),
   serviceCountries: () => services.COUNTRIES,
   // Marvel's own order, for the Disney+ page

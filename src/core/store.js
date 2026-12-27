@@ -10,9 +10,11 @@ class Store {
   constructor(file) {
     this.file = file;
     this.data = { version: 1, addons: [], authKey: null, profiles: [] };
-    try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); }
+    try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); this.tidyRows(); }
     catch (e) { if (e.code !== 'ENOENT') { try { fs.copyFileSync(file, file + '.damaged'); } catch { } } }
   }
+  // 1.26 gave every page a few rows to start with. An older arrangement is kept to go back to, and what was hidden on purpose stays hidden
+  tidyRows() { for (const p of this.data.profiles) { if (p.rowsV >= 2) continue; p.rowsV = 2; const old = p.rows; if (!old || !Object.keys(old).length) continue; p.rowsOld = old; p.rows = {}; for (const [page, l] of Object.entries(old)) { const off = (l.off || []).filter(x => /^(couch|services|continue|mine:.*)$/.test(x)); if (off.length) p.rows[page] = { order: [], off, on: [] }; } } }
   save() {
     clearTimeout(this.t); this.t = null;
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -44,8 +46,8 @@ class Store {
     if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
     if (['classic', 'live', 'bookshop', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
     if (['theme', 'original', 'travel'].includes(patch.posters)) p.posters = patch.posters;
-    if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
-    if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length) delete p.rows[patch.rows.page]; }
+    if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; if (['on', 'quiet', 'off'].includes(patch.hello)) p.hello = patch.hello; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
+    if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off), on: ids(patch.rows.on) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length && !v.on.length) delete p.rows[patch.rows.page]; }
     if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
     if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }
     if (typeof patch.votes === 'boolean') p.votes = patch.votes;

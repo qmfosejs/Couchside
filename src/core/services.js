@@ -77,10 +77,20 @@ async function search(key, q, index) {
   const got = await Promise.allSettled(ways.map(searchQuery => watch(c, { packages, searchQuery }, { first: 40, ttl: 3600e3 }))); if (got.every(g => g.status === 'rejected')) throw got[0].reason;
   return [...new Set(got.flatMap(g => g.status === 'fulfilled' ? put(index, g.value.list) : []).map(x => x.entry))];
 }
+// What people watch now, and what just came out, over all the services above together. Each title says which service has it
+const WIDE = sort => `query Wide($c: Country!, $f: TitleFilter!, $n: Int!) { popularTitles(country: $c, filter: $f, first: $n, sortBy: ${sort}, sortRandomSeed: 0) { edges { node { objectType content(country: $c, language: "en") { title originalReleaseYear originalReleaseDate shortDescription genres { shortName } externalIds { imdbId } scoring { imdbScore } } offers(country: $c, platform: WEB) { monetizationType package { shortName } } } } } }`;
+const ALL = [...new Set(SERVICES.flatMap(s => s.jw))];
+// Of the services that have a title, one this person uses, else the first
+function home(offers, mine = []) { const l = [...new Set((offers || []).filter(o => ['FLATRATE', 'FREE', 'ADS'].includes(o.monetizationType)).map(o => SERVICES.find(s => s.jw.includes(o.package?.shortName))).filter(Boolean))]; const s = l.find(s => mine.includes(s.id)) || l[0]; return s ? { id: s.id, name: s.name } : null; }
+async function wide(what, type, index, mine, now = Date.now()) {
+  const fresh = what === 'fresh', f = { packages: ALL, objectTypes: [type === 'movie' ? 'MOVIE' : 'SHOW'], ...(fresh && { releaseYear: { min: new Date(now - 150 * DAY).getFullYear() } }) }, r = (await ask(WIDE(fresh ? 'POPULAR' : 'TRENDING'), { c: 'US', f, n: fresh ? 100 : 60 }, 3 * 3600e3)).popularTitles;
+  let l = (r?.edges || []).map(e => ({ m: meta(e.node), on: home(e.node.offers, mine) })).filter(x => x.m && x.on).map(x => ({ entry: index.add(x.m, null), on: x.on, out: Date.parse(x.m.released || '') || 0 })).filter(x => x.entry && x.out <= now); if (fresh) l = l.filter(x => now - x.out < 150 * DAY).sort((a, b) => b.out - a.out);
+  const seen = new Set(); return l.filter(x => !seen.has(x.entry) && seen.add(x.entry)).slice(0, 30);
+}
 async function smallCatalog(s, index) {
   const get = async type => { const { metas } = await getJson(`${BASE}/catalog/${type}/${s.id}.json`, { ttl: 3600e3, timeout: 20000 }); return put(index, (metas || []).map(m => ({ ...m, type }))); };
   const [shows, movies] = await Promise.allSettled([s.only === 'movie' ? [] : get('series'), get('movie')]);
   if (movies.status === 'rejected' && (shows.status === 'rejected' || s.only)) throw new Error('The list of what is on each service is not answering right now. Try again in a minute.');
   return { rows: arrange(shows.value || [], movies.value || []), partial: shows.status !== movies.status, whole: false };
 }
-module.exports = { SERVICES, DEFAULTS, IDS, COUNTRIES, arrange, catalog, more, search, split };
+module.exports = { SERVICES, DEFAULTS, IDS, COUNTRIES, arrange, catalog, more, search, split, wide, home };

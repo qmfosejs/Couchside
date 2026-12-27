@@ -1,0 +1,149 @@
+[
+ {
+  "v": "1.26",
+  "on": "2026-12-27T06:50:12Z",
+  "notes": [
+   "A calmer Home and a warm welcome.",
+   "Home is now your welcome page: town, time, weather, watch time, services, Continue watching, recommendations and new releases",
+   "Shows and Movies each get a Top 30 with service logos, New releases, Recommended and an Anime row",
+   "Add-on rows start hidden. Edit rows shows any of them, or brings your old layout back",
+   "\"Welcome back\" with a sound for the weather or the shop bell, once when the app opens. Settings can turn it off",
+   "Settings fold into groups. Click the version to read every update",
+   "Xbox controller: a picture with arrows, one stop per YouTube video, and buttons for like, dislike and follow",
+   "Continue watching shows how far you are again",
+   "Fixed: add-on rows that sometimes didn't appear on Home"
+  ]
+ },
+ {
+  "v": "1.25.1",
+  "on": "2026-12-27T05:26:27Z",
+  "notes": [
+   "A quick fix for YouTube.",
+   "\"New from channels you follow\" works again when YouTube's channel feeds don't answer",
+   "If Google signs you out, your new videos stay in the row, with a Connect again button right there",
+   "Couchside tries again after a short internet hiccup before showing a message",
+   "Signed out every week? A short guide shows the one Google setting that stops it"
+  ]
+ },
+ {
+  "v": "1.25",
+  "on": "2026-12-27T04:47:28Z",
+  "notes": [
+   "Watch parties work with any internet provider. Anyone can host, and invites no longer carry your home's internet address. Everyone in a party needs 1.25",
+   "Messages button at the top right. Read and reply without leaving the page",
+   "Shrink a chat into a floating bubble you can drag, or close it",
+   "Sent, Received and Read under your messages, and a soft chime for new ones. Both can be turned off in Settings",
+   "Subtitles too late or too early? Shift them in the subtitles menu. It's remembered for each title",
+   "The floating video always fits, with no black bars, and clicking Couchside no longer makes it jump to full size",
+   "Skipping ahead in a watch party no longer gets undone while a video loads"
+  ]
+ },
+ {
+  "v": "1.24",
+  "on": "2026-12-27T02:57:22Z",
+  "notes": [
+   "National park theme (was Live weather): the best known park near you, in the US and many other countries. Look up your ZIP code or pick any park. No gray box, no blur",
+   "Bookshop: sunrise, day, sunset, night, and your real weather",
+   "Friends: swap codes, then send messages, shows, add-ons and party invites. Your account keys are never sent",
+   "Streaming services list everything they have, with a country picker. Marvel in story order on Disney+",
+   "Discord status, linked to your own Discord for each profile",
+   "Drag a row to the edge and the list scrolls",
+   "Pausing on the TV pauses your watch party",
+   "New logo, and a picture button in Settings"
+  ]
+ },
+ {
+  "v": "1.23",
+  "on": "2026-12-27T01:12:12Z",
+  "notes": [
+   "Bookshop theme repainted: a painted shopfront, a sleepy cat, vases of flowers that fill up as you watch, visiting bees, and handwritten lettering",
+   "New Live weather theme: a park poster of your part of the world that follows the real sun, season and weather. Set your town in Settings",
+   "The featured spot now has five titles that change every day. \"Not interested\" teaches your recommendations, and picks from friends say who sent them",
+   "Search no longer hides titles. Spaces, accents and punctuation don't matter",
+   "Streaming service buttons show each logo, with the name centered"
+  ]
+ },
+ {
+  "v": "1.22",
+  "on": "2026-12-27T00:17:14Z",
+  "notes": [
+   "Slow episodes: Couchside now picks copies that plenty of people share, not just the sharpest one, and no longer waits for every add-on to answer",
+   "When a video hangs, a small box in the top right corner says why: nobody sharing the torrent, a slow connection, or your internet being down",
+   "It moves to another copy by itself much sooner and carries on from the same spot. Or press \"Try another now\" or \"Keep waiting\"",
+   "The next episode loads in the background while you watch. A dot on \"Next episode\" means it is ready",
+   "Outros: when an episode's credits are not listed, Couchside works them out from the episodes around it. If it can't, \"Next episode\" still shows up near the end",
+   "New versions are noticed within minutes, with a Windows notification when Couchside is in the background",
+   "Watch parties need 1.21 or newer for everyone"
+  ]
+ },
+ {
+  "v": "1.21",
+  "on": "2026-12-26T23:02:20Z",
+  "notes": [
+   "Watch parties: watch the same thing with friends in other homes. One person pauses, everyone pauses. Press the people icon to start",
+   "Plan a party for later, or share a show or movie with a link",
+   "Everyone's profile remembers where the group left off",
+   "Kid profiles: choose ages, ratings, services and YouTube channels. Titles without a rating stay hidden until you rate them",
+   "Two kid themes, plus topics like learning, science, animals and math",
+   "TV time: when it runs out, only the parent code opens it again",
+   "Passwords for profiles",
+   "The mouse pointer hides while you watch",
+   "Friends need version 1.21 too. If Windows asks about your network, choose Allow"
+  ]
+ },
+ {
+  "v": "1.20",
+  "on": "2026-12-26T22:06:13Z",
+  "notes": [
+   "Search the calendar for any upcoming show or movie, and set a reminder",
+   "More release dates: Couchside now checks several places, so \"Coming soon\" titles and title pages show when the next season starts",
+   "Titles with only a month or year announced are listed under the calendar until a day is set",
+   "Clearer steps for signing in to YouTube in Firefox",
+   "YouTube videos that only play on YouTube's own page, like many live games, now show as just the video",
+   "The ad blocker now keeps its lists up to date by itself"
+  ]
+ },
+ {
+  "v": "1.19",
+  "on": "2026-12-26T21:46:43Z",
+  "notes": [
+   "Bring in your real YouTube history: carry on videos you started on your phone or TV. Needs the free Firefox browser. A notification and the first-time setup walk you through it, and each person picks only their own account",
+   "The Firefox add-on is now signed by Mozilla, so it stays installed",
+   "New \"Edit rows\" button at the top of Home, Shows, Movies and YouTube"
+  ]
+ },
+ {
+  "v": "1.18",
+  "on": "2026-12-26T21:18:13Z",
+  "notes": [
+   "Calendar: see upcoming shows and movies day by day. Press \"Remind me\" on anything to be told when it comes out",
+   "Notifications: a new bell at the top shows your reminders as they come out, and new Couchside updates",
+   "Choose your posters: original or travel posters, with any theme, in Settings",
+   "The popcorn buckets are now centered on Home",
+   "Early test: bring in your YouTube history from Firefox, with a step-by-step guide in Settings"
+  ]
+ },
+ {
+  "v": "1.17",
+  "on": "2026-12-26T20:26:01Z",
+  "notes": [
+   "Cozy bookshop theme: every show and movie now gets its own original travel poster, drawn from its story and genre",
+   "Fixed a stray word in Settings"
+  ]
+ },
+ {
+  "v": "1.16",
+  "on": "2026-12-26T19:51:49Z",
+  "notes": [
+   "Everything new since 1.13.1",
+   "Themes: try Cozy bookshop, with 1950s-style posters for shows and movies",
+   "Arrange, hide or add your own rows on Home, Shows, Movies and YouTube",
+   "Couch time buckets: popcorn for movies, chocolate for shows, marshmallows for YouTube. Click one to see what you watched",
+   "Streaming service pages for Netflix, HBO Max, Disney+, Hulu and more, from Home or search",
+   "Connections page: find out if a slow video is your internet, an add-on, the service or the torrent",
+   "YouTube history: a searchable row, plus import from Google Takeout",
+   "Turn off tabs you don't use, such as Sports or Live",
+   "Themes, tabs and rows are saved separately for each profile"
+  ]
+ }
+]

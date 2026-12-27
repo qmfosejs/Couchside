@@ -32,3 +32,5 @@ export function shopSettings(me, save) {
   sec.append(h('h3', {}, 'Time of day'), h('p', { class: 'note' }, 'Follow the real sun, or keep the shop at the time you like best.'), group('Time of day', HOURS, me.shopHour, v => ({ shopHour: v })), h('h3', {}, 'Weather outside the shop'), h('p', { class: 'note' }, 'Rain, snow, fog and storms when you have them.'), group('Weather', [[true, 'On'], [false, 'Off']], me.shopWeather, v => ({ shopWeather: v })), h('h3', {}, 'Your town'), ...t.parts, h('p', { class: 'note fine' }, credit));
   const off = onLive(() => sec.isConnected ? t.line(liveNow().place) : off()); call('placeGet').catch(() => null).then(t.line); return sec;
 }
+// For the other themes: only the town, for the weather at the top of Home
+export function townSettings() { const t = town(), sec = h('section', { id: 'town-settings' }, h('h2', {}, 'Your town'), h('p', { class: 'note' }, 'For the weather at the top of Home.'), ...t.parts, h('p', { class: 'note fine' }, credit)); const off = onLive(() => sec.isConnected ? t.line(liveNow().place) : off()); call('placeGet').catch(() => null).then(t.line); return sec; }
