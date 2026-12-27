@@ -37,12 +37,12 @@ function premieres(list, country, { from, to }) {
   }
   return [...by.values()];
 }
-const shows = (country, span, get = fetch) => daily(`tv ${country} ${span.from}`, async () => { const r = await get('https://api.tvmaze.com/schedule/full', { headers: { accept: 'application/json', 'user-agent': 'Couchside (personal desktop media app)' }, signal: AbortSignal.timeout(45000) }); if (!r.ok) throw new Error('tvmaze'); return premieres(await r.json(), country, span); });
+const shows = (country, span, get = fetch) => daily(`tv ${country} ${span.from}`, async () => { const r = await get('https://api.tvmaze.com/schedule/full', { headers: { accept: 'application/json', 'user-agent': require('./who') }, signal: AbortSignal.timeout(45000) }); if (!r.ok) throw new Error('tvmaze'); return premieres(await r.json(), country, span); });
 
 // ---- movies ----
 const LAND = { US: 'Q30', CA: 'Q16', GB: 'Q145', AU: 'Q408', NZ: 'Q664', IE: 'Q27', DE: 'Q183', FR: 'Q142', ES: 'Q29', IT: 'Q38', NL: 'Q55', MX: 'Q96', BR: 'Q155', IN: 'Q668', SE: 'Q34', NO: 'Q20', DK: 'Q35', FI: 'Q33', PL: 'Q36' };
 async function wikidata(q, get) {
-  for (const host of ['query.wikidata.org', 'query-next.wikidata.org']) try { const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': 'Couchside (personal desktop media app)' }, signal: AbortSignal.timeout(25000) }); if (r.ok) return (await r.json()).results.bindings; } catch { /* the second address, or another day */ }
+  for (const host of ['query.wikidata.org', 'query-next.wikidata.org']) try { const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': require('./who') }, signal: AbortSignal.timeout(25000) }); if (r.ok) return (await r.json()).results.bindings; } catch { /* the second address, or another day */ }
   throw new Error('wikidata');
 }
 // Series, seasons, episodes, specials and games also have IMDb numbers

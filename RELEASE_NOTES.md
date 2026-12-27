@@ -1,10 +1,7 @@
-Couchside 1.29
+Couchside 1.29.1
 
-New
-- Channel pages: press a channel's name on any video, in the comments or at the top while watching to see its videos, live streams and playlists, search it, and follow it. No Shorts, as always
-- Chapters: when a creator cut a video into parts, they are listed beside it. The one playing is lit, and pressing one goes there. The parts also show on the timeline
-- React to a comment with an emoji. It is posted as a reply everyone can see, because YouTube does not let apps like comments
-- Like it on YouTube opens that comment in your browser, where the real like works
-
-Better
-- Pages about a video load once instead of twice, so chapters and Up next come up quicker
+Fixed
+- "What people are saying" often said Wikipedia did not answer. Couchside now asks it properly and one thing at a time, and finds the exact article by the title's IMDb number
+- When Wikipedia has little about a title, or is busy, the summary comes from its Rotten Tomatoes and Metacritic pages instead. The numbers still open the sources
+- Pressing the channel's round picture or name on a YouTube video did nothing. It now opens the channel in Couchside, and so do the pictures of people who comment
+- The desktop and Start menu icon kept showing the old logo

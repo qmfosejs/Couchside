@@ -90,6 +90,7 @@ export function createSidebar({ onPlay, onHide, onSettings, onChannel, onSeek })
     } });
     const label = () => c.replies === 1 ? '1 reply' : `${c.replies} replies`; if (many) many.textContent = label();
     const pic = h('span', { class: 'c-pic' }, (c.author.replace(/^@/, '')[0] || '?').toUpperCase()); if (c.avatar) pic.append(h('img', { src: c.avatar, alt: '', loading: 'lazy', onerror: e => e.target.remove() }));
+    if (c.channelId) { pic.classList.add('chan'); pic.title = `Open ${c.author}`; pic.addEventListener('click', () => onChannel({ id: c.channelId, name: c.author })); }
     const node = h('div', { class: 'comment' }, pic, h('div', {}, h('div', { class: 'c-who' }, c.channelId ? h('a', { class: 'chan', title: `Open ${c.author}`, onclick: () => onChannel({ id: c.channelId, name: c.author }) }, h('b', {}, c.author)) : h('b', {}, c.author), h('span', {}, c.when)), text, h('div', { class: 'c-acts' }, c.likes > 0 && h('span', {}, c.likes === 1 ? '1 like' : `${c.likes.toLocaleString('en-US')} likes`), expand, c.canReply !== false && reply, react, many), slot, kids));
     return node;
   }

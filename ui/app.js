@@ -272,11 +272,11 @@ const channelName = v => !v.channel ? null : kid || !v.channelId ? v.channel : h
 const between = l => l.filter(Boolean).flatMap((x, i) => i ? [', ', x] : [x]);
 // One channel: its videos, live streams and playlists, and a search through them. Shorts are left out here as everywhere
 function openChannel(c) {
-  const before = document.activeElement, body = h('div', { class: 'page channel' }), sheet = h('div', { class: 'sheet channel-sheet', role: 'dialog', 'aria-label': c.name }, h('button', { class: 'icon close', 'aria-label': 'Back', onclick: () => close() }, icon('back')), body);
+  const before = document.activeElement, body = h('div', { class: 'page channel' }), sheet = h('div', { class: 'sheet channel-sheet', role: 'dialog', 'aria-label': c.name || 'Channel' }, h('button', { class: 'icon close', 'aria-label': 'Back', onclick: () => close() }, icon('back')), body);
   const close = () => { sheet.remove(); sheetStack = sheetStack.filter(x => x !== close); if (before?.isConnected) before.focus(); }; sheetStack.push(close); document.body.append(sheet);
-  const top = h('header', { class: 'channel-top' }), out = h('div', { class: 'channel-out' }), tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Parts of this channel' }), look = searchBar(`Search ${c.name}`, async (q, fresh) => { if (!q) return show(tab); mark(null); await fill(() => call('youtubeChannel', c.id, 'search', q), r => r.videos, `Nothing on ${c.name} matches “${q}”.`, fresh); }); let tab = 'videos', run = 0, drawn = false;
+  const top = h('header', { class: 'channel-top' }), out = h('div', { class: 'channel-out' }), tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Parts of this channel' }), look = searchBar(`Search ${c.name || 'this channel'}`, async (q, fresh) => { if (!q) return show(tab); mark(null); await fill(() => call('youtubeChannel', c.id, 'search', q), r => r.videos, `Nothing on ${c.name} matches “${q}”.`, fresh); }); let tab = 'videos', run = 0, drawn = false;
   const mark = id => { for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.t === id)); }, grid = vs => h('div', { class: 'grid wide' }, vs.map(v => videoCard(v)));
-  const head = r => { if (drawn || !r.name) return; drawn = true; c.name = r.name; const pic = h('span', { class: 'channel-pic' }, (r.name[0] || '?').toUpperCase(), r.avatar && h('img', { src: r.avatar, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() })), subbed = yt.subscribed?.includes(c.id);
+  const head = r => { if (drawn || !r.name) return; drawn = true; c.name = r.name; if (r.id) c.id = r.id; look.querySelector('input').placeholder = `Search ${r.name}`; const pic = h('span', { class: 'channel-pic' }, (r.name[0] || '?').toUpperCase(), r.avatar && h('img', { src: r.avatar, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() })), subbed = yt.subscribed?.includes(c.id);
     top.replaceChildren(...[r.banner && h('img', { class: 'channel-banner', src: r.banner, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() }), h('div', { class: 'channel-who' }, pic, h('div', {}, h('h1', {}, r.name), h('p', { class: 'note' }, [r.fans, subbed && 'You are subscribed on YouTube'].filter(Boolean).join('. '))), followButton(c, 'btn'))].filter(Boolean));
     const has = n => !r.tabs.length || r.tabs.includes(n); tabs.replaceChildren(...[['videos', 'Videos', true], ['live', 'Live', r.tabs.includes('Live')], ['playlists', 'Playlists', has('Playlists')]].filter(x => x[2]).map(([id, l]) => h('button', { 'data-t': id, onclick: () => { look.querySelector('input').value = ''; show(id); } }, l))); mark(tab); };
   async function fill(ask, pick, none, fresh = () => true) { const mine = ++run; out.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8))); try { const r = await ask(); if (mine !== run || !fresh() || !sheet.isConnected) return; head(r); const l = pick(r); out.replaceChildren(l.length ? grid(l) : h('p', { class: 'note' }, none)); } catch (e) { if (mine === run) out.replaceChildren(h('p', { class: 'note' }, e.message), h('button', { class: 'btn', onclick: () => show(tab) }, 'Try again')); } }
@@ -699,7 +699,7 @@ function reviewSummary(d) {
     h('p', { class: 'note tiny' }, `Written by ${r.by || 'AI'} from ${r.sources.length === 1 ? '1 source' : `${r.sources.length} sources`} on ${new Date(r.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}. AI can get things wrong. The numbers open the sources in your browser.`), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: make }, 'Write it again')));
   call('reviewState', d.ref).then(s => {
     if (s.saved) draw(s.saved);
-    else if (s.none) sec.replaceChildren(head, h('p', { class: 'note' }, 'No written reviews yet for this title.'));
+    else if (s.none) sec.replaceChildren(head, h('p', { class: 'note' }, 'No reviews yet for this title.'));
     else if (s.ready) make(); // by itself, a few seconds after the page opens
     else sec.replaceChildren(head, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { toSetting('#ai-settings'); } }, 'Set up AI review summaries')));
   }).catch(() => { });
@@ -757,6 +757,7 @@ async function watchYouTube(v, start) {
     catch (e) { close(); toast(e.message); }
   }
   listeners['yt-back'] = () => goBack(); listeners['yt-error'] = () => { close(); toast('That video could not load. Check your internet connection and try again.'); };
+  listeners['yt-channel'] = async c => { if (nowYouTube !== self || v.trailer) return; await goBack(); openChannel(c); };
   listeners['yt-panel'] = toSide; listeners['yt-focus'] = () => { inSide = false; suspendPad(true); };
   listeners['yt-video'] = x => { if (nowYouTube !== self) return; current = x; saves.draw(); if (x.title) title.textContent = x.title; who(); if (open) side.load(x); };
   listeners['yt-chapters'] = r => { if (nowYouTube === self && r.id === current.id) side.chapters(r.id, r.list); }; listeners['yt-progress'] = p => { if (nowYouTube === self && p.video?.id === current.id) side.at(p.time); };

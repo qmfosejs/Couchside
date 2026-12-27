@@ -51,6 +51,8 @@ class YouTubeView {
       if (isShort(url)) return { action: 'deny' };
       let u; try { u = new URL(url); } catch { return { action: 'deny' }; }
       const id = /(^|\.)youtube\.com$/.test(u.hostname) ? u.searchParams.get('v') : u.hostname === 'youtu.be' ? u.pathname.slice(1) : null;
+      const chan = /(^|\.)youtube\.com$/.test(u.hostname) && /^\/(channel\/UC[\w-]{22}|@[\w.%-]{2,90}|c\/[\w.%-]{1,90}|user\/[\w.%-]{1,90})(\/|$)/.exec(u.pathname)?.[1];
+      if (chan) { this.emit('yt-channel', { id: chan.replace(/^channel\//, ''), name: this.video.channel || '' }); return { action: 'deny' }; } // the round picture and the name on the video
       if (id) { if (id !== this.video.id) this.changed({ id, title: '', channel: '', thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }); this.fullPage(); }
       else if (u.protocol === 'https:' && !/(^|\.)youtube\.com$/.test(u.hostname)) shell.openExternal(url);
       return { action: 'deny' };

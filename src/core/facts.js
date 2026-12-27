@@ -11,7 +11,7 @@ function read(rows) {
 }
 async function ask(ids, get = fetch) {
   const q = `SELECT ?id ?p ?vLabel ?cLabel ?co WHERE { VALUES ?id { ${ids.map(i => `"${i}"`).join(' ')} } ?n wdt:P345 ?id . VALUES ?p { wdt:P840 wdt:P2408 wdt:P921 } ?n ?p ?v . OPTIONAL { ?v wdt:P17 ?c } OPTIONAL { ?v wdt:P625 ?co } SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul" } }`;
-  for (const host of ['query.wikidata.org', 'query-next.wikidata.org']) try { const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': 'Couchside (personal desktop media app)' }, signal: AbortSignal.timeout(25000) }); if (r.ok) return read((await r.json()).results.bindings); } catch { /* the second address */ }
+  for (const host of ['query.wikidata.org', 'query-next.wikidata.org']) try { const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': require('./who') }, signal: AbortSignal.timeout(25000) }); if (r.ok) return read((await r.json()).results.bindings); } catch { /* the second address */ }
   return null;
 }
 class Facts {

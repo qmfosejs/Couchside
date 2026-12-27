@@ -110,7 +110,7 @@ class YouTube {
   _watch(id) { const was = pages.get(id); if (was && Date.now() - was.at < 6e5) return was.data; const data = this._page(`/watch?v=${encodeURIComponent(id)}`).then(pageData); pages.set(id, { at: Date.now(), data }); data.catch(() => pages.delete(id)); if (pages.size > 6) pages.delete(pages.keys().next().value); return data; }
   async chapters(id) { return chaptersOf(await this._watch(id)); }
   async channel(id, tab = 'videos', q = '') {
-    if (!/^UC[\w-]{22}$/.test(id)) throw new Error('This channel could not be found.'); const path = tab === 'search' ? `/search?query=${encodeURIComponent(q.slice(0, 100))}` : `/${{ live: 'streams', playlists: 'playlists' }[tab] || 'videos'}`, data = pageData(await this._page(`/channel/${id}${path}`)), head = channelHead(data); head.id ||= id;
+    if (!/^(UC[\w-]{22}|@[\w.%-]{2,90}|(c|user)\/[\w.%-]{1,90})$/.test(id)) throw new Error('This channel could not be found.'); const path = tab === 'search' ? `/search?query=${encodeURIComponent(q.slice(0, 100))}` : `/${{ live: 'streams', playlists: 'playlists' }[tab] || 'videos'}`, data = pageData(await this._page(`/${/^UC/.test(id) ? 'channel/' : ''}${id}${path}`)), head = channelHead(data); head.id ||= /^UC/.test(id) ? id : null;
     return { ...head, ...(tab === 'playlists' ? { playlists: extractPlaylists(data.contents) } : { videos: extractVideos(data.contents).map(v => ({ ...v, channel: head.name || v.channel, channelId: head.id })) }) };
   }
   async playlist(id) { if (!/^[\w-]{10,60}$/.test(id)) throw new Error('This playlist could not be found.'); return extractVideos(pageData(await this._page(`/playlist?list=${encodeURIComponent(id)}`)).contents).slice(0, 100); }

@@ -36,7 +36,7 @@ async function sequels(ids, get = fetch) {
     const q = `SELECT ?src ?id ?nLabel ?date WHERE { VALUES ?src { ${fresh.map(i => `"${i}"`).join(' ')} } ?m wdt:P345 ?src . { ?m wdt:P156 ?n } UNION { ?n wdt:P155 ?m } ?n wdt:P345 ?id . FILTER EXISTS { ?n wdt:P31/wdt:P279* wd:Q11424 } OPTIONAL { ?n wdt:P577 ?date } SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul" } }`;
     // The first address is due to be retired in 2027; the second is its replacement
     for (const host of ['query.wikidata.org', 'query-next.wikidata.org']) try {
-      const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': 'Couchside/1.8 (personal desktop media app)' }, signal: AbortSignal.timeout(20000) });
+      const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': require('./who') }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) continue; const found = readSequels(await r.json());
       for (const i of fresh) known.set(i, { until: Date.now() + DAY, value: found.get(i) || [] }); break;
     } catch { /* try the next one, or again on the next visit */ }

@@ -78,7 +78,7 @@ const KNOWN = '2026-12-19'; let late = { until: 0, list: [] };
 async function since(get = fetch, now = Date.now()) {
   if (late.until > now) return late.list; const q = `SELECT ?id (SAMPLE(?n) AS ?name) (MIN(?d) AS ?day) (MAX(?s) AS ?show) WHERE { ?x wdt:P179|wdt:P8345|wdt:P1434 wd:Q642878 ; wdt:P345 ?id ; wdt:P31 ?k ; wdt:P577|wdt:P580 ?d ; rdfs:label ?n . FILTER(LANG(?n) = "en" && STRSTARTS(?id, "tt")) FILTER(?d > "${KNOWN}T00:00:00Z"^^xsd:dateTime) BIND(IF(EXISTS { ?k wdt:P279* wd:Q5398426 }, 1, 0) AS ?s) } GROUP BY ?id`;
   for (const host of ['query.wikidata.org', 'query-next.wikidata.org']) try {
-    const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': 'Couchside (personal desktop media app)' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) continue;
+    const r = await get(`https://${host}/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json', 'user-agent': require('./who') }, signal: AbortSignal.timeout(15000) }); if (!r.ok) continue;
     const have = new Set(ORDER.map(x => x.id)), list = (await r.json()).results.bindings.filter(b => /^tt\d+$/.test(b.id?.value || '') && b.day && !have.has(b.id.value) && Date.parse(b.day.value) <= now).map(b => ({ id: b.id.value, type: b.show?.value === '1' ? 'series' : 'movie', name: b.name.value, year: new Date(b.day.value).getUTCFullYear(), day: b.day.value, set: 'New' })).sort((a, b) => a.day < b.day ? -1 : 1).slice(0, 40);
     late = { until: now + 864e5, list }; return list;
   } catch { /* the second address, or the list as it is */ }

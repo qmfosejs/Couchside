@@ -485,18 +485,18 @@ const api = {
   async youtubeLibrary() { const a = account(profile()); return a ? a.library() : []; },
   follow: ch => store.toggleFollow(profile().id, ch),
   // Review summaries, free with a Gemini key: made as a title opens or a little ahead of that, then kept for a month
-  reviewState(ref) { const k = store.data.summaries?.[ref]; const ai = unseal(store.data.ai); return { ready: ai?.kind === 'gemini', free: gemini.allowed(d.country), saved: k && !k.none && Date.now() - k.at < 30 * 864e5 ? k : null, none: !!k?.none && Date.now() - k.at < 14 * 864e5 }; },
-  reviewSummary(title) { const on = writing.get(title.ref); if (on) return on; const p = api.writeReview(title).finally(() => writing.delete(title.ref)); writing.set(title.ref, p); return p; },
+  reviewState(ref) { const k = store.data.summaries?.[ref]; const ai = unseal(store.data.ai); return { ready: ai?.kind === 'gemini', free: gemini.allowed(d.country), saved: k && !k.none && Date.now() - k.at < 30 * 864e5 ? k : null, none: !!k?.none && k.v === 2 && Date.now() - k.at < 14 * 864e5 }; },
+  reviewSummary(title, patient = true) { const on = writing.get(title.ref); if (on) return on; const p = api.writeReview(title, patient).finally(() => writing.delete(title.ref)); writing.set(title.ref, p); return p; },
   // Titles someone is likely to open next, one after another and never more than forty a day
   async reviewsAhead(list) {
     if (reading || unseal(store.data.ai)?.kind !== 'gemini') return; reading = true; const day = new Date().toDateString(); if (aheadDay.day !== day) aheadDay = { day, n: 0 };
-    try { for (const t of (list || []).slice(0, 12)) { const s = t?.ref && api.reviewState(t.ref); if (!s || s.saved || s.none || writing.has(t.ref)) continue; if (aheadDay.n++ >= 40) break; try { await api.reviewSummary({ ref: t.ref, name: t.name, type: t.type, year: parseInt(t.year) || null, imdb: t.imdb }); } catch (e) { if (!e.none) break; } await new Promise(r => setTimeout(r, d.aheadPause ?? 4000)); } } finally { reading = false; }
+    try { for (const t of (list || []).slice(0, 12)) { const s = t?.ref && api.reviewState(t.ref); if (!s || s.saved || s.none || writing.has(t.ref)) continue; if (aheadDay.n++ >= 25) break; try { await api.reviewSummary({ ref: t.ref, name: t.name, type: t.type, year: parseInt(t.year) || null, imdb: t.imdb }, false); } catch (e) { if (!e.none) break; } await new Promise(r => setTimeout(r, d.aheadPause ?? 15000)); } } finally { reading = false; }
   },
-  async writeReview(title) {
+  async writeReview(title, patient) {
     const ai = unseal(store.data.ai); if (ai?.kind !== 'gemini') throw new Error('Add a free Gemini key in Settings first.');
-    let got; try { got = await gemini.summarize(ai, title); } catch (e) { if (!e.none) throw e; got = { none: true }; }
+    let got; try { got = await gemini.summarize(ai, title, undefined, patient !== false); } catch (e) { if (!e.none) throw e; got = { none: true, v: 2 }; }
     const made = { ...got, at: Date.now() }, all = { ...store.data.summaries, [title.ref]: made };
-    store.data.summaries = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 400)); store.save(); if (made.none) throw Object.assign(new Error('No written reviews were found for this title.'), { none: true }); return made;
+    store.data.summaries = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 400)); store.save(); if (made.none) throw Object.assign(new Error('No reviews were found for this title yet.'), { none: true }); return made;
   },
   async saveAiKey(key) { if (!gemini.allowed(d.country)) throw new Error('Google does not offer free Gemini keys in your country.'); const s = seal(await gemini.checkKey(key)); if (!s) throw new Error('The key could not be protected, so it was not saved. Restart and try again.'); store.data.ai = s; store.save(); return true; },
   removeAiKey() { store.data.ai = null; store.save(); },

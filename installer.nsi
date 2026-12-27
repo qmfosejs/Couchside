@@ -1,6 +1,6 @@
 Unicode true
 !include MUI2.nsh
-Name "Couchside 1.29"
+Name "Couchside 1.29.1"
 OutFile "dist\Couchside-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Couchside"
 RequestExecutionLevel user
@@ -27,11 +27,14 @@ Section
   SetOutPath "$INSTDIR"
   File /r "dist\win-unpacked\*.*"
   WriteUninstaller "$INSTDIR\Uninstall Couchside.exe"
-  CreateShortcut "$DESKTOP\Couchside.lnk" "$INSTDIR\Couchside.exe"
-  CreateShortcut "$SMPROGRAMS\Couchside.lnk" "$INSTDIR\Couchside.exe"
+  ; Windows remembers icons by file name. A name it has not seen makes it show the current one; when the logo changes again, change the number
+  File /oname=couchside-icon-2.ico icon.ico
+  CreateShortcut "$DESKTOP\Couchside.lnk" "$INSTDIR\Couchside.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
+  CreateShortcut "$SMPROGRAMS\Couchside.lnk" "$INSTDIR\Couchside.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
   WriteRegStr HKCU "${KEY}" "DisplayName" "Couchside"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.29.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.29.1"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Couchside.exe"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)' ; ask Windows to draw its icons again
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall Couchside.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
@@ -50,6 +53,7 @@ Section "Uninstall"
   Delete "$INSTDIR\*.bin"
   Delete "$INSTDIR\*.dat"
   Delete "$INSTDIR\*.json"
+  Delete "$INSTDIR\*.ico"
   Delete "$INSTDIR\LICENSE*"
   Delete "$INSTDIR\Couchside.exe"
   Delete "$INSTDIR\Uninstall Couchside.exe"

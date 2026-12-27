@@ -1,7 +1,7 @@
 'use strict';
 // When the next season or a movie comes out, looked for in one place after another until a date turns up.
 const { localDay, wording } = require('./calendar'), { normTitle } = require('./merge');
-const UA = { 'user-agent': 'Couchside (personal desktop media app)', accept: 'application/json' }, MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'], pad = n => String(n).padStart(2, '0');
+const UA = { 'user-agent': require('./who'), accept: 'application/json' }, MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'], pad = n => String(n).padStart(2, '0');
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const getJson = async (url, get) => { const r = await get(url, { headers: UA, signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
 

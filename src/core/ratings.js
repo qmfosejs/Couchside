@@ -10,7 +10,7 @@ function read(raw) {
 }
 const strictest = l => l.filter(Boolean).sort((a, b) => AGE[b] - AGE[a] || ALL.indexOf(b) - ALL.indexOf(a))[0] || null;
 
-const UA = { 'user-agent': 'Couchside (personal desktop media app)', accept: 'application/json' };
+const UA = { 'user-agent': require('./who'), accept: 'application/json' };
 const json = async (url, get, ms = 15000) => { const r = await get(url, { headers: UA, signal: AbortSignal.timeout(ms) }); if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status }); return r.json(); };
 
 // ---- movies, many at once ----
