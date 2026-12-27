@@ -1,12 +1,30 @@
 [
  {
+  "v": "1.30",
+  "on": "2026-12-27T20:11:55Z",
+  "notes": [
+   "New",
+   "Vintage and Travel posters are now made from each title's own artwork. Vintage turns the real poster into an old print: pulp, lithograph or paperback. Travel turns its scene into a national park silkscreen with its place and year",
+   "Anime in Vintage shows the oldest manga cover, or a manga-style print. Episode pictures stay as they are",
+   "Subscribe and Unsubscribe while you watch a YouTube video, and on channel pages",
+   "A bell for any channel: Couchside tells you when it uploads",
+   "Your streaming services in one small line on top of Shows and Movies",
+   "Better",
+   "Finished posters are kept on your PC, so each is made only once",
+   "The normal poster shows until its print is ready",
+   "Fixed",
+   "Saving something in Settings no longer folds up the part you are in"
+  ]
+ },
+ {
   "v": "1.29.1",
-  "on": "2026-12-27T19:32:57Z",
+  "on": "2026-12-27T19:51:42Z",
   "notes": [
    "Fixed",
    "\"What people are saying\" often said Wikipedia did not answer. Couchside now asks it properly and one thing at a time, and finds the exact article by the title's IMDb number",
    "When Wikipedia has little about a title, or is busy, the summary comes from its Rotten Tomatoes and Metacritic pages instead. The numbers still open the sources",
-   "Pressing the channel's round picture or name on a YouTube video did nothing. It now opens the channel in Couchside, and so do the pictures of people who comment"
+   "Pressing the channel's round picture or name on a YouTube video did nothing. It now opens the channel in Couchside, and so do the pictures of people who comment",
+   "The desktop and Start menu icon kept showing the old logo"
   ]
  },
  {

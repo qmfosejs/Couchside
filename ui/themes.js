@@ -15,11 +15,11 @@ const KID = [{ id: 'kids', bar: '#8fd0ef', bg: '#a9def8', text: '#15324c', accen
 // and look(sample) a small one for Settings. A theme can name the style that suits it best, used by people who leave it on “Match my theme”.
 export const POSTERS = [
   { id: 'original', name: 'Original posters', about: 'The ones made for each title' },
-  { id: 'travel', name: 'Travel posters', about: 'The real place and time of each story', draw: i => printed(i, 'travel') },
-  { id: 'vintage', name: 'Vintage posters', about: 'Prints in the look of another age, a different one for each kind of story', draw: i => printed(i, 'vintage') },
+  { id: 'travel', name: 'Travel posters', about: 'Each title’s own scene as a national park silkscreen, with its real place and year', draw: i => printed(i, 'travel') },
+  { id: 'vintage', name: 'Vintage posters', about: 'The real poster as an old print: pulp, lithograph or paperback, by its age and kind', draw: i => printed(i, 'vintage') },
 ];
 const suits = t => POSTERS.find(p => p.id === (t.posters || 'original'));
-const SAMPLES = [{ name: 'The Long Orbit', year: 2024, genres: ['Sci-Fi'], description: 'An astronaut on the moon.', ref: 's1' }, { name: 'Harbor Town', year: 2021, genres: ['Romance'], description: 'A couple by the sea.', ref: 's2' }, { name: 'Dust Trail', year: 1968, genres: ['Western'], description: 'A cowboy rides across the desert.', ref: 's3' }].map(x => ({ ...x, sample: true }));
+const SAMPLES = [{ name: 'The Long Orbit', year: 1956, look: 'litho', genres: ['Sci-Fi'], description: 'A rocket to a distant planet.', ref: 's1' }, { name: 'Harbor Town', year: 1938, look: 'pulp', genres: ['Drama'], description: 'A boat, the sea and a harbor.', ref: 's2' }, { name: 'Dust Trail', year: 1979, look: 'paperback', genres: ['Western'], description: 'A cowboy rides across the desert.', ref: 's3' }].map(x => ({ ...x, sample: true }));
 export function posterChoices(me) { // what Settings offers, each with a small preview
   const fits = suits(THEMES.find(t => t.id === me.theme) || THEMES[0]), pics = s => s.draw ? SAMPLES.map(s.draw) : SAMPLES.map((x, n) => h('div', { class: `art plain p${n}` }, h('span', {}, x.name)));
   return [{ id: 'theme', name: 'Match my theme', about: `Now: ${fits.name.toLowerCase()}`, pics: pics(fits) }, ...POSTERS.map(s => ({ id: s.id, name: s.name, about: s.about, pics: pics(s) }))];

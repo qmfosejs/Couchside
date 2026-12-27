@@ -23,11 +23,13 @@ async function find({ name, year, videos }, get = u => getJson(u, { timeout: 150
   const out = new Set(); for (const a of parts) { const list = []; for (let p = 1; p <= 15; p++) { const x = await ask(`anime/${a.mal_id}/episodes?page=${p}`, get); for (const e of x.data || []) list.push({ n: e.mal_id, title: e.title, aired: e.aired, filler: !!e.filler }); if (!x.pagination?.has_next_page) break; } for (const id of match(list, videos)) out.add(id); }
   return { known: parts.length > 0, ids: [...out] };
 }
-// The cover an anime had in Japan: its own poster there, or else that of the manga it came from. Only an exact name counts
+// Is it really an anime, and what did the manga it came from look like? The lists only say “animation”, so the exact name and year decide.
+// url is the cover of the oldest manga of that name, usually its first volume
 async function cover({ name, year, key }, store, get = u => getJson(u, { timeout: 15000, ttl: DAY })) {
-  const all = store.data.covers ||= {}, was = all[key]; if (was && Date.now() - was.at < (was.url ? 90 : 20) * DAY) return was.url;
-  const want = words(name), y = parseInt(year) || 0, fits = a => [a.title, a.title_english, a.title_japanese, ...(a.title_synonyms || []), ...(a.titles || []).map(t => t.title)].some(t => words(t) === want), pic = a => { const u = a?.images?.webp?.large_image_url || a?.images?.jpg?.large_image_url || a?.images?.jpg?.image_url || ''; return /^https:\/\//.test(u) && !/questionmark|qm_50/.test(u) ? u : null; }; let url = null;
-  for (const kind of ['anime', 'manga']) { const l = ((await ask(`${kind}?q=${encodeURIComponent(name.slice(0, 80))}&limit=10`, get)).data || []).filter(fits), off = a => Math.abs((parseInt(a.aired?.from || a.published?.from) || y) - y); if (kind === 'anime') l.sort((a, b) => off(a) - off(b)); url = pic(l.find(a => pic(a))); if (url) break; }
-  all[key] = { at: Date.now(), url }; const k = Object.keys(all); if (k.length > 800) for (const x of k.sort((a, b) => all[a].at - all[b].at).slice(0, 200)) delete all[x]; store.soon(); return url;
+  const all = store.data.covers ||= {}, id = 'manga:' + key, was = all[id]; if (was && Date.now() - was.at < (was.url ? 90 : 20) * DAY) return { anime: was.anime, url: was.url };
+  const want = words(name), y = parseInt(year) || 0, q = encodeURIComponent(String(name).slice(0, 80)), fits = a => [a.title, a.title_english, a.title_japanese, ...(a.title_synonyms || []), ...(a.titles || []).map(t => t.title)].some(t => words(t) === want), began = a => parseInt(a.aired?.from || a.published?.from) || 0;
+  const anime = ((await ask(`anime?q=${q}&limit=10`, get)).data || []).some(a => fits(a) && (!y || !began(a) || Math.abs(began(a) - y) <= 1)); let url = null;
+  if (anime) { const l = ((await ask(`manga?q=${q}&limit=15`, get)).data || []).filter(a => fits(a) && !/novel|doujin|one.?shot/i.test(a.type || '') && !(y && began(a) > y + 1)).sort((a, b) => (Date.parse(a.published?.from || '') || 9e15) - (Date.parse(b.published?.from || '') || 9e15)); for (const a of l) { const u = a.images?.webp?.large_image_url || a.images?.jpg?.large_image_url || ''; if (/^https:\/\//.test(u) && !/questionmark|qm_50/.test(u)) { url = u; break; } } }
+  all[id] = { at: Date.now(), anime, url }; const k = Object.keys(all); if (k.length > 800) for (const x of k.sort((a, b) => all[a].at - all[b].at).slice(0, 200)) delete all[x]; store.soon(); return { anime, url };
 }
 module.exports = { find, cover, match, isAnime, gap: 1100 };
