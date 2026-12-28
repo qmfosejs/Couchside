@@ -232,7 +232,7 @@ body:has(.ytbar) #toasts{bottom:auto;top:6px}
 /* AI review summary */
 .verdict{padding:30px var(--edge) 10px;display:grid;gap:14px;max-width:1240px}.verdict:empty{display:none}
 .verdict h2{font-size:27px;font-weight:600}.verdict h3{font-size:21px;font-weight:600;margin-bottom:6px;color:var(--accent)}
-.verdict-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:22px 44px}.verdict-grid p{max-width:62ch;margin-bottom:6px;user-select:text}
+.verdict-grid{display:flex;flex-wrap:wrap;gap:22px 44px;align-items:flex-start}.said{flex:1 1 300px;display:grid;gap:22px 44px;align-content:start}.said.lists{flex:2 1 370px;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}.verdict-grid p{max-width:62ch;margin-bottom:6px;user-select:text}
 .dot{padding-left:18px;position:relative}.dot:before{content:"";position:absolute;left:3px;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--dim)}
 .cite{font-size:12px;font-weight:700;min-width:20px;height:19px;padding:0 5px;margin-left:4px;border-radius:5px;background:color-mix(in srgb,var(--tint) 14.1%,#0000);text-align:center;vertical-align:1px}.cite:hover{background:color-mix(in srgb,var(--tint) 25.1%,#0000)}
 .spin.small{width:24px;height:24px;border-width:3px}.tiny{font-size:14px}

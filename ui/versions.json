@@ -1,7 +1,15 @@
 [
  {
+  "v": "1.44.1",
+  "on": "2026-12-28T08:25:53Z",
+  "notes": [
+   "Fixed",
+   "The big empty gap in \"What people are saying\" on a title's page. Good fit now sits right under Overall"
+  ]
+ },
+ {
   "v": "1.44",
-  "on": "2026-12-28T07:06:42Z",
+  "on": "2026-12-28T07:38:55Z",
   "notes": [
    "New: posters from your add-ons",
    "Couchside can get posters from the add-ons you already have, for the titles in My list and Continue watching",
