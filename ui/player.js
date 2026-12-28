@@ -119,13 +119,21 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (closed) return call('castStop'); remote = { id: d.id, name: d.name, playing: false, time: resumeAt, at: Date.now(), duration: 0 }; castAttempt(Math.max(0, from));
   }
   function playHere() { root.querySelector('.subs')?.remove(); resumeAt = playing ? pos() : resumeAt; save(); remote = null; tvSounds = []; show(); call('castStop'); recheck(); attempt(Math.max(0, at)); }
+  // What is most likely in the way, instead of everything that could be
+  function noTv(r) {
+    if (!r.me) return ['This PC is not connected to your home network. Connect it to the same Wi-Fi as the TV.'];
+    const out = []; if (r.vpn) out.push(`A VPN may be in the way (${r.vpn}). Turn it off, then look again.`);
+    if (r.others.length) out.push(`Found ${r.others.slice(0, 3).join(' and ')}, but it does not answer to Google Cast. If it has Google Cast, turn that on in the TV’s settings. If not, it needs a Chromecast or Google TV stick.`);
+    else out.push(`No TV with Google Cast answered. Turn the TV on, and check that it is on the same Wi-Fi as this PC and not on a guest network.`, `This PC is at ${r.me}, so the TV’s address should start with ${r.me.split('.').slice(0, 3).join('.')}.`); return out;
+  }
   function showTvs() {
     const open = root.querySelector('.subs'); if (open) { open.remove(); if (open.dataset.tv) return; } closeEpisodes();
     const ip = h('input', { class: 'field', placeholder: 'TV address, like 192.168.1.25', 'aria-label': 'TV address' }), ipErr = h('p', { class: 'err' });
     const typed = h('form', { class: 'tv-address', hidden: true, onsubmit: async e => { e.preventDefault(); ipErr.textContent = ''; try { const id = await call('castAddress', ip.value), d = (await call('castDevices')).find(x => x.id === id); if (d) startTv(d); } catch (x) { ipErr.textContent = x.message; } } }, h('span', { class: 'note' }, 'Or type the TV’s address. It is in the TV’s network settings.'), h('div', {}, ip, h('button', { class: 'btn' }, 'Connect')), ipErr);
-    const out = h('div', {}), box = h('div', { class: 'subs', 'data-tv': '1' }, h('span', { class: 'sub-head' }, 'Play on a TV'), remote && h('button', { onclick: playHere }, 'This PC'), out, typed); root.append(box); wake(); let seen = null, looks = 0;
-    const look = async () => { if (!box.isConnected) return; const l = await call('castDevices').catch(() => []), k = JSON.stringify(l); looks++;
-      if (k !== seen || !l.length) { seen = k; const had = box.contains(document.activeElement); out.replaceChildren(...l.length ? l.map(d => h('button', { 'aria-pressed': String(remote?.id === d.id), onclick: () => remote?.id === d.id ? box.remove() : startTv(d) }, d.name)) : [h('span', { class: 'note' }, looks < 12 ? 'Looking for TVs' : 'No TVs found. The TV needs Google Cast (Chromecast, Google TV or Android TV) and the same Wi-Fi. Turn off any VPN, and set your Wi-Fi to Private in Windows.')]); if (!l.length && looks >= 12) typed.hidden = false; if (!had) box.querySelector('button')?.focus(); }
+    const out = h('div', {}), box = h('div', { class: 'subs', 'data-tv': '1' }, h('span', { class: 'sub-head' }, 'Play on a TV'), remote && h('button', { onclick: playHere }, 'This PC'), out, typed); root.append(box); wake(); let seen = null, again = false, wait = 0;
+    const retry = () => h('button', { onclick: () => { again = true; wait = Date.now() + 2500; seen = null; out.replaceChildren(h('span', { class: 'note' }, 'Looking for TVs')); } }, 'Look again');
+    const look = async () => { if (!box.isConnected) return; const r = await call('castSearch', again).catch(() => ({ tvs: [], done: false, others: [] })), l = r.tvs, done = r.done && Date.now() > wait, k = JSON.stringify([l, done, l.length ? 0 : r]); again = false;
+      if (k !== seen) { seen = k; const had = box.contains(document.activeElement); out.replaceChildren(...l.length ? l.map(d => h('button', { 'aria-pressed': String(remote?.id === d.id), onclick: () => remote?.id === d.id ? box.remove() : startTv(d) }, d.name)) : done ? [...noTv(r).map(t => h('span', { class: 'note' }, t)), retry()] : [h('span', { class: 'note' }, 'Looking for TVs')]); if (!l.length && done) typed.hidden = false; if (!had && !box.contains(document.activeElement)) box.querySelector('button')?.focus(); }
       setTimeout(look, 1200); }; look();
   }
   const offerBack = () => { if (undo) { const u = undo; undo = null; offer(`Now playing episode ${video.episode}`, `Back to episode ${u.video.episode}`, () => jump(u.video, u.at), 9000); } };

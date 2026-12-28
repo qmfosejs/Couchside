@@ -1,7 +1,19 @@
 [
  {
+  "v": "1.46.1",
+  "on": "2026-12-28T22:41:14Z",
+  "notes": [
+   "Fixed: TVs that were not found under Play on a TV",
+   "Finds TVs on larger home networks, such as some mesh Wi-Fi",
+   "Gives a TV that is slow to answer a second chance",
+   "Is no longer led astray by a VPN or by programs that add their own network",
+   "Starts over by itself when your Wi-Fi comes back or a VPN is turned off",
+   "When no TV is found, it now says what is most likely in the way, shows the address your TV should have, and has a Look again button. It also tells you when it finds a TV without Google Cast."
+  ]
+ },
+ {
   "v": "1.46",
-  "on": "2026-12-28T21:16:01Z",
+  "on": "2026-12-28T21:43:15Z",
   "notes": [
    "Music",
    "Choose what plays next: only that artist, that artist and similar ones, or other artists from the same scene",

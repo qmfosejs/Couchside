@@ -1,15 +1,9 @@
-Couchside 1.46
+Couchside 1.46.1
 
-Music
-- Choose what plays next: only that artist, that artist and similar ones, or other artists from the same scene
-- A small search field in full screen, which comes and goes with the controls
+Fixed: TVs that were not found under Play on a TV
+- Finds TVs on larger home networks, such as some mesh Wi-Fi
+- Gives a TV that is slow to answer a second chance
+- Is no longer led astray by a VPN or by programs that add their own network
+- Starts over by itself when your Wi-Fi comes back or a VPN is turned off
 
-Floating video
-- New button: hide the video and just listen. A small round button brings it back
-
-Easier to use
-- Press anywhere outside a window to close it, or the small x in its corner. No more big Close buttons, and messages close the same way
-- The back and forward buttons on your mouse go between the main pages
-- Settings shows a real picture of every theme
-
-To find similar artists, Couchside asks Deezer's public catalog, with only the artist's name.
+When no TV is found, it now says what is most likely in the way, shows the address your TV should have, and has a Look again button. It also tells you when it finds a TV without Google Cast.

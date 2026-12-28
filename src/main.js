@@ -265,6 +265,7 @@ const buildApi = () => ({
   phoneAnswer: yes => remote.answer(!!yes),
   phoneForget: id => remote.forget(id),
   castDevices: () => cast.scan(),
+  castSearch: again => cast.search(again === true),
   castAddress: text => cast.byAddress(String(text)),
   castConnect: id => caster.connect(id),
   // info: { ref, title, line, poster, time, lang, live, subs, pick: subtitles chosen by hand, sound: a track chosen by hand }

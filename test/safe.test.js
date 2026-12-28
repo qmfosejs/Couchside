@@ -47,3 +47,19 @@ test('every picture that a theme names is really there', () => {
   for (const h of ['fir1', 'fir2', 'fir3', 'fir4', 'cone', 'flower', 'flower-head', 'butterfly', 'firefly']) names.push(`${T}national-park/couch-time/${h}.webp`);
   for (const n of new Set(names)) assert.ok(fs.statSync(path.join(ui, n)).size > 500, n);
 });
+
+// ---- finding TVs ----
+const findTv = require('../src/cast');
+test('TVs: the home network is searched first, never a VPN, and larger networks as well', () => {
+  const n = (name, address, netmask = '255.255.255.0') => ({ name, address, netmask }), names = l => findTv.home(l).map(x => x.name);
+  assert.deepEqual(names([n('Ethernet 3', '192.168.56.1'), n('VMware Network Adapter VMnet8', '192.168.80.1'), n('NordLynx', '10.5.0.2', '255.255.0.0'), n('Wi-Fi', '192.168.1.14')]), ['Wi-Fi', 'Ethernet 3', 'VMware Network Adapter VMnet8']);
+  assert.deepEqual(names([n('vEthernet (WSL)', '172.20.0.1', '255.255.240.0'), n('vEthernet (External)', '192.168.1.9'), n('Local', '10.8.0.6', '255.255.255.255')]), ['vEthernet (External)']); // Hyper-V puts the real network behind a name like this
+  const one = findTv.near(n('Wi-Fi', '192.168.1.14')); assert.equal(one.length, 1); assert.equal(one[0].length, 253); assert.ok(!one[0].includes('192.168.1.14'));
+  const mesh = findTv.near(n('Wi-Fi', '192.168.4.20', '255.255.252.0')); assert.equal(mesh.length, 4); assert.equal(mesh[0][0], '192.168.4.1'); assert.ok(mesh.flat().includes('192.168.7.200')); assert.ok(!mesh.flat().some(x => x.startsWith('192.168.3.')));
+});
+test('TVs: another kind of TV is told apart, and strangers cannot speak for it', async () => {
+  const http = require('http'), dgram = require('dgram'), net = require('net'), web = http.createServer((q, r) => r.end(q.url === '/roku' ? '<root><device><friendlyName>Den &amp; Bar</friendlyName><manufacturer>Roku</manufacturer></device></root>' : '<friendlyName>Printer</friendlyName>')); await new Promise(r => web.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${web.address().port}`;
+  const s = dgram.createSocket('udp4'); await new Promise(r => s.bind(0, '127.0.0.1', r)); s.on('message', (_m, f) => { for (const u of [at + '/roku', at + '/other', 'http://192.168.1.5/x', 'nonsense']) s.send(`HTTP/1.1 200 OK\r\nLOCATION: ${u}\r\n\r\n`, f.port, f.address); });
+  findTv.others.clear(); await findTv.neighbors('127.0.0.1', { port: s.address().port, group: '127.0.0.1', ms: 700 }); assert.deepEqual([...findTv.others.values()], [{ name: 'Den & Bar' }]);
+  const tv = net.createServer(c => c.on('error', () => { })); await new Promise(r => tv.listen(8009, '127.0.0.1', r)); findTv.others.clear(); await findTv.neighbors('127.0.0.1', { port: s.address().port, group: '127.0.0.1', ms: 700 }); assert.equal(findTv.others.size, 0); assert.ok([...findTv.devices.values()].some(d => d.host === '127.0.0.1')); findTv.devices.clear(); tv.close(); s.close(); web.close(); web.closeAllConnections();
+});

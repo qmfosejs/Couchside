@@ -12,9 +12,18 @@ const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast
 // picks the wrong one by itself), asking so the answer comes straight back past the firewall, and, if
 // nothing answers, knocking on each address on the home network the way a Cast TV expects.
 const dgram = require('dgram'), os = require('os'), net = require('net');
-const devices = new Map(), records = new Map(); let socks = null, shared = null, idle = null, started = 0, swept = 0;
+const devices = new Map(), records = new Map(); let socks = null, shared = null, idle = null, started = 0, swept = 0, looking = null, on = '';
 const TYPE = '_googlecast._tcp.local';
 const networks = () => Object.entries(os.networkInterfaces()).flatMap(([name, l]) => l.map(i => ({ ...i, name }))).filter(i => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'));
+// Which of the PC's connections lead into the home, the likely ones first. A VPN or a program's own little network does not
+const VPN = /vpn|tun\b|tunnel|tap\b|tap-|wireguard|wintun|nordlynx|mullvad|proton|tailscale|zerotier|hamachi|warp|expressvpn|surfshark|anyconnect/i, INNER = /wsl|default switch|docker/i, GUEST = /vethernet|virtual|vmware|vbox|hyper-v|^192\.168\.56\./i;
+const home = (all = networks()) => all.filter(n => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(n.address) && n.netmask !== '255.255.255.255' && !VPN.test(n.name) && !INNER.test(n.name)).map(n => ({ n, r: (GUEST.test(n.name) || GUEST.test(n.address) ? 2 : 0) + (/wi-?fi|wlan|wireless|ethernet|^en|^eth|^wl/i.test(n.name) ? 0 : 1) })).sort((a, b) => a.r - b.r).map(x => x.n).slice(0, 4);
+// The addresses near this PC: its own block first, then the blocks next to it when the home network is larger, as with some mesh Wi-Fi
+function near(n) {
+  const num = a => a.split('.').reduce((x, y) => x * 256 + Number(y), 0), ip = num(n.address), size = 2 ** 32 - num(n.netmask || '255.255.255.0'), low = Math.floor(ip / size) * size, own = Math.floor(ip / 256) * 256;
+  const blocks = [0, 1, -1, 2, -2, 3, -3].map(d => own + d * 256).filter(b => b === own || b >= low && b < low + size).slice(0, 4), text = x => [x >>> 24, x >>> 16 & 255, x >>> 8 & 255, x & 255].join('.');
+  return blocks.map(b => Array.from({ length: 254 }, (_, i) => text((b + i + 1) >>> 0)).filter(h => h !== n.address));
+}
 function heard(r, from) {
   for (const a of [...(r.answers || []), ...(r.additionals || [])]) if (['SRV', 'TXT', 'A', 'PTR'].includes(a.type)) records.set(`${a.type} ${a.name}`.toLowerCase(), a);
   const names = new Set([...(r.answers || []), ...(r.additionals || [])].flatMap(a => a.type === 'PTR' && a.name.toLowerCase() === TYPE ? [a.data] : a.type === 'SRV' && a.name.toLowerCase().endsWith(TYPE) ? [a.name] : [])), ask = [];
@@ -31,16 +40,23 @@ function send(questions) {
   for (const s of socks || []) try { s.send(msg, 5353, '224.0.0.251', () => { }); } catch { /* that connection went away */ }
   try { shared?.query({ questions }); } catch { /* no network */ }
 }
+const quiet = () => { for (const s of socks || []) try { s.close(); } catch { /* closed */ } socks = null; shared?.destroy(); shared = null; };
 function scan() {
-  clearTimeout(idle); idle = setTimeout(() => { for (const s of socks || []) try { s.close(); } catch { /* closed */ } socks = null; shared?.destroy(); shared = null; }, 30e3);
+  clearTimeout(idle); idle = setTimeout(quiet, 30e3);
+  const now = networks().map(n => n.address).join(); if (socks && now !== on) { quiet(); swept = 0; } // Wi-Fi came back, or a VPN was turned off
   if (!socks) {
-    started = Date.now(); const mdns = require(path.join(__dirname, '../vendor/mdns.js')); socks = [];
+    on = now; started = Date.now(); const mdns = require(path.join(__dirname, '../vendor/mdns.js')); socks = [];
     for (const n of networks()) { const s = dgram.createSocket({ type: 'udp4', reuseAddr: true }); s.on('error', () => { }); s.on('message', (m, from) => { try { heard(mdns.packet.decode(m), from.address); } catch { /* not for us */ } }); s.bind(0, n.address, () => { try { s.setMulticastInterface(n.address); s.setMulticastTTL(255); socks?.push(s); send([{ name: TYPE, type: 'PTR' }]); } catch { /* no multicast here */ } }); }
     try { shared = mdns(); shared.on('error', () => { }); shared.on('warning', () => { }); shared.on('response', (r, from) => heard(r, from?.address)); } catch { shared = null; }
   }
   send([{ name: TYPE, type: 'PTR' }]);
-  if (!list().length && Date.now() - started > 3500 && Date.now() - swept > 60e3) { swept = Date.now(); sweep().catch(() => { }); }
+  if (!list().length && Date.now() - started > 2000 && Date.now() - swept > 60e3) sweep();
   return list();
+}
+// What the TV window shows: the TVs, or once every way was tried, what is in the way
+function search(again) {
+  if (again && !looking) { swept = 0; started = Math.min(started, Date.now() - 2500); } const tvs = scan(), h = home()[0];
+  return { tvs, done: !!swept && !looking, others: [...others.values()].map(o => o.name), vpn: networks().find(n => VPN.test(n.name))?.name || null, me: h?.address || null };
 }
 const knock = (host, port, ms) => new Promise(ok => { const s = net.connect({ host, port }), end = v => { s.destroy(); ok(v); }; s.setTimeout(ms, () => end(false)); s.on('connect', () => end(true)); s.on('error', () => end(false)); });
 async function identify(host, port = 8009) {
@@ -48,14 +64,37 @@ async function identify(host, port = 8009) {
   const id = info.device_info?.ssdp_udn?.replace(/-/g, '') || info.ssdp_udn?.replace(/-/g, '') || `at-${host}`; if (info.device_info?.capabilities?.display_supported === false) return null;
   if (![...devices.values()].some(d => d.host === host)) devices.set(id, { id, name: info.name || `TV at ${host}`, model: info.device_info?.model_name || info.model_name || '', host, port, seen: Date.now() }); return id;
 }
-async function sweep() {
-  const hosts = networks().filter(n => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(n.address) && !/vethernet|virtual|vmware|docker|wsl|tailscale|zerotier|vpn|tun|tap/i.test(n.name)).slice(0, 2).flatMap(n => { const b = n.address.split('.').slice(0, 3).join('.'); return Array.from({ length: 254 }, (_, i) => `${b}.${i + 1}`).filter(h => h !== n.address); });
-  await Promise.all(Array.from({ length: 48 }, async () => { for (let h; (h = hosts.shift());) if (await knock(h, 8009, 900)) await identify(h); }));
+async function each(hosts, ms) { hosts = [...hosts]; await Promise.all(Array.from({ length: 64 }, async () => { for (let h; (h = hosts.shift());) if (await knock(h, 8009, ms)) await identify(h); })); }
+function sweep() {
+  swept = Date.now(); others.clear();
+  return looking ||= (async () => {
+    const blocks = home().map(near), first = blocks.flatMap(b => b[0]), more = blocks.flatMap(b => b.slice(1)).flat();
+    await Promise.all([each(first, 900), ...home().map(n => neighbors(n.address))]); if (list().length) return;
+    await each(blocks.slice(0, 2).flatMap(b => b[0]), 2800); if (list().length) return; // a TV that dozes, or weak Wi-Fi, misses the first knock
+    await each(more, 900);
+  })().catch(() => { }).finally(() => { looking = null; });
+}
+// Other TVs say who they are in another way. It finds Google Cast TVs whose first answer got lost, and tells a Roku or Samsung apart from nothing at all
+const others = new Map(), BRANDS = /roku|samsung|\blg\b|lg electronics|webos|amazon|fire ?tv|vizio|hisense|panasonic|philips|sony|tcl|toshiba|sharp|apple tv/i;
+const page = url => new Promise(ok => { const r = http.get(url, { timeout: 2500 }, s => { let t = ''; s.setEncoding('utf8'); s.on('data', d => { t += d; if (t.length > 1e5) r.destroy(); }); s.on('end', () => ok(t)); s.on('error', () => ok('')); }); r.on('error', () => ok('')); r.on('timeout', () => r.destroy()); });
+function neighbors(local, { port = 1900, group = '239.255.255.250', ms = 3500 } = {}) {
+  return new Promise(ok => {
+    const s = dgram.createSocket({ type: 'udp4', reuseAddr: true }), seen = new Set(), jobs = [], end = () => { try { s.close(); } catch { /* closed */ } Promise.all(jobs).then(ok, ok); }, t = setTimeout(end, ms);
+    s.on('error', () => { clearTimeout(t); end(); });
+    s.on('message', (m, from) => { let u; try { u = new URL(/^location:\s*(http:\/\/\S+)/im.exec(m.toString())[1]); } catch { return; } if (u.hostname !== from.address || seen.has(u.href) || seen.size > 40) return; seen.add(u.href); jobs.push(meet(u.href, from.address)); }); // everyone speaks only for themselves
+    const ask = () => { for (const st of ['urn:dial-multiscreen-org:service:dial:1', 'urn:schemas-upnp-org:device:MediaRenderer:1', 'roku:ecp']) try { s.send(`M-SEARCH * HTTP/1.1\r\nHOST: ${group}:${port}\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: ${st}\r\n\r\n`, port, group, () => { }); } catch { /* closed */ } };
+    s.bind(0, local, () => { try { s.setMulticastInterface(local); } catch { /* the usual one */ } ask(); setTimeout(ask, 900); });
+  });
+}
+async function meet(url, host) {
+  if (await knock(host, 8009, 2800)) return identify(host);
+  const x = await page(url), get = k => (new RegExp(`<${k}>([^<]{1,80})<`, 'i').exec(x)?.[1] || '').replace(/&amp;/g, '&').replace(/&(quot|apos|lt|gt|#\d+);/g, '').trim(), name = get('friendlyName'), by = `${get('manufacturer')} ${get('modelName')} ${name}`;
+  if (BRANDS.test(by)) others.set(host, { name: (name || get('manufacturer')).slice(0, 60) });
 }
 // Someone typed the TV's address
 async function byAddress(text) {
   const m = /^\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?\s*$/.exec(text || ''); if (!m || m[1].split('.').some(x => x > 255)) throw new Error('Type the address as four numbers, like 192.168.1.25.');
-  if (!await knock(m[1], Number(m[2]) || 8009, 5000)) throw new Error('Nothing at that address answers to Google Cast. Check the number, and that the TV is on.'); await identify(m[1], Number(m[2]) || 8009); return [...devices.values()].find(d => d.host === m[1])?.id || null;
+  if (!await knock(m[1], Number(m[2]) || 8009, 5000)) throw new Error('Nothing at that address answers to Google Cast. Check the number, and that the TV is on.'); if (!await identify(m[1], Number(m[2]) || 8009)) throw new Error('That is a speaker or display without video. Try the address of the TV.'); const d = [...devices.values()].find(d => d.host === m[1]); if (!d) throw new Error('The TV answered, but did not say who it is. Try again.'); d.seen = Date.now(); return d.id;
 }
 const list = () => [...devices.values()].filter(d => Date.now() - d.seen < 10 * 60e3).sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, model }) => ({ id, name, model }));
 const sharp = d => /ultra|google tv|streamer|shield|bravia|4k|uhd|android/i.test(d.model); // can show 4K and newer formats
@@ -160,4 +199,4 @@ class Caster {
   end() { clearInterval(this.poll); this.door?.close(); this.door = null; this.session = null; }
   async stop() { const s = this.session; if (!s) return; this.end(); await s.stop(); }
 }
-module.exports = { scan, byAddress, sharp, Caster, pack, unpack, Door, devices };
+module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, Caster, pack, unpack, Door, devices };
