@@ -1,6 +1,6 @@
 Unicode true
 !include MUI2.nsh
-Name "Couchside 1.31"
+Name "Couchside 1.31.1"
 OutFile "dist\Couchside-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Couchside"
 RequestExecutionLevel user
