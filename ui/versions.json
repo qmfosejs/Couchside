@@ -1,7 +1,15 @@
 [
  {
+  "v": "1.31.1",
+  "on": "2026-12-28T01:58:04Z",
+  "notes": [
+   "Fixed",
+   "The buttons above a YouTube video no longer lie on top of the channel name and Subscribe. When there is little room, the longer buttons turn into icons"
+  ]
+ },
+ {
   "v": "1.31",
-  "on": "2026-12-27T21:19:54Z",
+  "on": "2026-12-27T21:49:41Z",
   "notes": [
    "Safer",
    "A full security check, with the gaps closed: pages can’t use your camera, microphone or location, and add-ons can’t reach other devices in your home",
