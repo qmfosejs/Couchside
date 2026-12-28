@@ -1,7 +1,20 @@
 [
  {
+  "v": "1.45",
+  "on": "2026-12-28T19:57:38Z",
+  "notes": [
+   "The Music page, redone",
+   "Everything fits on one screen: search and your records on the left, the desk on the right. No more scrolling down",
+   "A new illustrated desk in 4K. The window follows your weather and time of day: sunset, stars, rain, snow, and the town lights up at night",
+   "The needle moves across the record as the song plays, and your song plays on the old TV",
+   "Full screen is now only the desk. The controls hide by themselves; move the mouse to the bottom to bring them back",
+   "Lyrics have their own button, in full screen or not",
+   "A cleaner bar at the bottom, without the small picture while the TV is playing"
+  ]
+ },
+ {
   "v": "1.44.5",
-  "on": "2026-12-28T19:27:04Z",
+  "on": "2026-12-28T19:52:42Z",
   "notes": [
    "Fixed: music search showed too little, and sometimes things that are not music",
    "Long mixes, playlists and full albums now show up. \"Cozy morning piano mix\" used to find one video, now it finds them all",

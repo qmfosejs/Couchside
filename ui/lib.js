@@ -20,7 +20,7 @@ const P = {
   rew: '<path d="M4 4v6h6"/><path d="M5 10a8 8 0 1 1-1 5"/>', fwd: '<path d="M20 4v6h-6"/><path d="M19 10a8 8 0 1 0 1 5"/>',
   home: '<path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
   pip: '<path d="M21 11V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h6"/><rect x="13" y="14" width="8" height="6" rx="1"/>',
-  prev: '<path d="m18 5-9 7 9 7zM6 5v14"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', vol: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 0 1 0 6"/>', next: '<path d="m6 5 9 7-9 7zM18 5v14"/>',
+  words: '<path d="M4 6h16M4 11h10M4 16h13M4 21h7"/>', prev: '<path d="m18 5-9 7 9 7zM6 5v14"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', vol: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 0 1 0 6"/>', next: '<path d="m6 5 9 7-9 7zM18 5v14"/>',
 };
 const S = { play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };
 export function icon(name) { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"${S[name] ? ' class="solid"' : ''}>${S[name] || P[name]}</svg>`; return t.content.firstChild; }

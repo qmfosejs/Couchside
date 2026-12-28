@@ -786,7 +786,7 @@ async function watchYouTube(v, start) {
 // Escape with nothing left to close leaves full screen
 const hdrScreen = matchMedia('(dynamic-range:high)'); if (!phone) { const tell = () => call('screenHdr', hdrScreen.matches).catch(() => { }); hdrScreen.addEventListener('change', tell); tell(); }
 let isFull = false; addEventListener('keydown', e => { if (e.key === 'Escape' && isFull && !document.querySelector('.modal,.sheet,.dock,.osk,.player,.ytbar')) { e.stopImmediatePropagation(); call('fullscreen', 'menu').catch(() => { }); } }, true);
-listeners.fullscreen = on => { isFull = on; if (!on && document.querySelector('.ytbar')) call('youtubeImmersive', false); };
+listeners.fullscreen = on => { isFull = on; tunes?.screenIs(on); if (!on && document.querySelector('.ytbar')) call('youtubeImmersive', false); };
 
 // ---------- settings ----------
 function setupGuide(state) {
