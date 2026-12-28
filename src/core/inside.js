@@ -12,12 +12,23 @@ const real = b => b.length === 4 ? Buffer.from(b).readFloatBE() : b.length === 8
 
 // One file on a server that can send pieces of it
 class File {
-  constructor(url, headers = null, get = (...a) => fetch(...a)) { Object.assign(this, { url, headers, get, size: 0 }); }
+  constructor(url, headers = null, get = (...a) => fetch(...a)) { Object.assign(this, { url, headers, get, size: 0, to: null, first: null, pause: 1200 }); }
+  // Links such as Torrentio's only point the way: every use asks TorBox anew, which is slow and is refused after a few times. So the way is asked once, and then the file itself is used
   async part(from, n, wait = 12000) {
-    const r = await this.get(this.url, { headers: { ...this.headers, range: `bytes=${from}-${from + n - 1}` }, signal: AbortSignal.timeout(wait) }); if (r.status !== 206) { r.body?.cancel?.().catch(() => { }); throw new Error('No pieces'); } // never the whole file
-    const all = Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]); if (all) this.size = all; const l = []; let got = 0; for await (const c of r.body) { l.push(c); got += c.length; if (got >= n) break; } return Buffer.concat(l).subarray(0, n);
+    if (!this.to && this.first) await this.first.catch(() => { }); const ask = this.ask(from, n, wait); if (!this.first) this.first = ask; return ask;
+  }
+  async ask(from, n, wait) {
+    for (let i = 0; ; i++) {
+      if (!this.to && File.way) this.to = await File.way(this.url, this.headers).catch(() => null); // the app itself cannot see it in an answer
+      const to = this.to || this.url, r = await this.get(to, { headers: { ...this.headers, range: `bytes=${from}-${from + n - 1}` }, signal: AbortSignal.timeout(wait) });
+      if (r.status !== 206) { // never the whole file
+        r.body?.cancel?.().catch(() => { }); if (i < 2 && this.to && to === this.to) { this.to = null; if (i) await new Promise(ok => setTimeout(ok, this.pause)); continue; } if (i < 2 && [429, 500, 502, 503].includes(r.status)) { await new Promise(ok => setTimeout(ok, this.pause * (i + 1))); continue; } throw new Error('No pieces');
+      }
+      if (/^https?:/.test(r.url || '') && r.url !== this.url) this.to = r.url; const all = Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]); if (all) this.size = all; const l = []; let got = 0; for await (const c of r.body) { l.push(c); got += c.length; if (got >= n) break; } return Buffer.concat(l).subarray(0, n);
+    }
   }
 }
+File.way = null; // (address, headers) → where it leads, set by the desktop app
 async function hashOf(file) { // size + the first and last 64 KB, added up as 64-bit numbers
   const N = 65536, a = await file.part(0, N, 9000); if (file.size < N * 2) return null; const b = await file.part(file.size - N, N, 9000); if (a.length < N || b.length < N) return null; let h = BigInt(file.size); for (const x of [a, b]) for (let i = 0; i < N; i += 8) h += x.readBigUInt64LE(i); return { hash: (h & 0xffffffffffffffffn).toString(16).padStart(16, '0'), size: file.size };
 }
@@ -62,12 +73,13 @@ async function fonts(file, m, most = 45e6) {
   for (const k of kids(b)) { if (k.id !== 0x61A7 || !k.whole) continue; const name = str(pick(k.b, 0x466E) || []), d = pick(k.b, 0x465C); if (d && /\.(ttf|otf|ttc|otc)$/i.test(name) && out.length < 80) out.push(new Uint8Array(d)); } return out;
 }
 async function lines(file, m, tr, from, to, raw = false, most = 700, at = 4) {
-  const l = tr.at.filter(c => c.t < to && c.t + (c.len ?? 5) > from).slice(0, raw ? 5000 : most).sort((a, b) => a.pos - b.pos), runs = [], out = [];
+  const l = tr.at.filter(c => c.t < to && c.t + (c.len ?? 5) > from).slice(0, raw ? 5000 : most).sort((a, b) => a.pos - b.pos), runs = [], out = []; let read = 0;
   for (const c of l) { const r = runs.at(-1); if (r && c.pos - r.end < NEAR && c.pos - r.from < 2e6) { r.end = c.pos + LINE; r.l.push(c); } else runs.push({ from: c.pos, end: c.pos + LINE, l: [c] }); }
-  const add = (x, t, long) => { if (raw) { const len = long ?? x.len ?? 4; if (len > .005 && x.raw.length < 20000) out.push({ start: t, end: t + len, raw: x.raw.replace(/[\r\n]+/g, '') }); return; } const a = tr.ass ? assText(x.raw) : { text: x.raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim() }, len = long ?? x.len ?? 4; if (a?.text && len > .005) out.push({ start: t, end: t + len, text: a.text.slice(0, 600), top: !!a.top, sign: !!a.sign }); };
+  const add = (x, t, long) => { read++; if (raw) { const len = long ?? x.len ?? 4; if (len > .005 && x.raw.length < 20000) out.push({ start: t, end: t + len, raw: x.raw.replace(/[\r\n]+/g, '') }); return; } const a = tr.ass ? assText(x.raw) : { text: x.raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim() }, len = long ?? x.len ?? 4; if (a?.text && len > .005) out.push({ start: t, end: t + len, text: a.text.slice(0, 600), top: !!a.top, sign: !!a.sign }); };
   if (!tr.at.length) for (const { x, t } of await walk(file, m, tr, from, to)) if (t < to && t + (x.len ?? 4) > from) add(x, t);
   let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < runs.length) { const r = runs[i++], n = r.end - r.from, b = await file.part(r.from, n).catch(() => file.part(r.from, n)); for (const c of r.l) { let x = null; for (const k of [tr.k, 8, 1, 2, 3, 4, 5, 6, 7]) if (k && (x = block(b, c.pos - r.from + 4 + k, tr, m.scale))) { tr.k = k; break; } // the index counts from inside the group, whose own start is 5 to 12 bytes long
     if (x) add(x, c.t, c.len); } } }));
+  if (l.length > 2 && !read) throw new Error('These lines cannot be read'); // the index says they are there
   if (raw) return out.sort((a, b) => a.start - b.start);
   // Moving signs are written as many short pieces with the same words: joined to one
   out.sort((a, b) => a.start - b.start || a.end - b.end); const kept = [], last = new Map(); for (const x of out) { const p = last.get(x.text); if (p && x.start - p.end < .15) { p.end = Math.max(p.end, x.end); continue; } last.set(x.text, x); kept.push(x); } return kept.filter(x => !x.sign || x.end - x.start > .4).map(({ sign, ...x }) => x);

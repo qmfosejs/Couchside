@@ -1,7 +1,17 @@
 [
  {
+  "v": "1.44.4",
+  "on": "2026-12-28T18:59:45Z",
+  "notes": [
+   "Fixed: English subtitles that came late or not at all, mostly with TorBox links",
+   "The first subtitles are now loaded together with the video, so they are there when the picture starts",
+   "Couchside asks for a link once instead of dozens of times, which TorBox could refuse",
+   "If the subtitles inside a video do not arrive within about 15 seconds, others are used by themselves"
+  ]
+ },
+ {
   "v": "1.44.3",
-  "on": "2026-12-28T18:04:00Z",
+  "on": "2026-12-28T18:28:42Z",
   "notes": [
    "Fixed: subtitles out of time when casting to a TV",
    "The TV now gets the same English subtitles as the PC, including the ones inside the video, at the same times",

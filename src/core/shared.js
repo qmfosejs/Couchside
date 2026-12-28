@@ -94,6 +94,7 @@ const playingHash = (p, i) => { const f = p.now?.i === i ? playingFile(p) : null
 const sounds = require('./sounds'), stamp = t => { const s = Math.max(0, t); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(Math.floor(s % 60 * 1000) / 1000).toFixed(3).padStart(6, '0')}`; };
 const oneFile = (l, by) => 'WEBVTT\n\n' + l.map(x => `${stamp(x.start + by)} --> ${stamp(Math.max(.05, x.end + by))}${x.top ? ' line:8%' : ''}\n${x.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/-->/g, '→').replace(/\n+/g, '\n')}\n`).join('\n');
 const shifted = (vtt, by, speed = 1) => !by && speed === 1 || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => stamp(t.split(':').reduce((n, x) => n * 60 + Number(x), 0) * speed + by); return f(a) + m + f(b); });
+const minute = (p, m, t, k, raw) => { const all = p.now.minutes ||= new Map(), id = `${t.n}|${k}|${raw}`; if (!all.has(id)) { if (all.size > 12) all.delete(all.keys().next().value); all.set(id, inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP, raw, 700, 6).catch(e => { all.delete(id); throw e; })); } return all.get(id); };
 const subsync = require('./subsync'), sha = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 20);
 // Which file is playing, and which subtitles: only a short fingerprint is kept, never an address
 const playing = p => p?.now?.file?.size > 1e6 ? String(p.now.file.size) : null, subKey = (key, s) => sha(`${key}|${s.url.split('?')[0]}`);
@@ -357,7 +358,7 @@ const api = {
   // The subtitles inside the file that is playing, a minute at a time
   async insideSubs(token) { const m = await playingInside(plays.get(token)); return (m?.list || []).map(t => ({ n: t.n, lang: t.lang, name: t.name.slice(0, 80), partial: t.partial, main: t.main, head: t.head && t.head.length < 1e6 ? t.head : null })); },
   // The same lines with their colors, places and movements, and the fonts that came with the file
-  async insideRaw(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n && x.ass), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP, true); },
+  async insideRaw(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n && x.ass), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return minute(p, m, t, k, true); },
   async insideFonts(token) { const p = plays.get(token), m = await playingInside(p); return m ? p.now.fonts ||= inside.fonts(p.now.file, m).catch(() => []) : []; },
   // Subtitles from an add-on, compared with the times inside the file. Best first; null when the file has nothing to compare with
   async subSync(token, only) {
@@ -374,7 +375,11 @@ const api = {
   },
   // Whether anime subtitles keep their own look, for this profile
   subStyle(v) { const p = profile(); if (v !== undefined) { p.subStyle = !!v; store.soon(); } return p.subStyle !== false; },
-  async insideText(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP); },
+  async insideText(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return minute(p, m, t, k, false); },
+  // While the video itself still loads: the English lines of its first minute, so they are here when the picture is
+  async insideAhead(token, from) {
+    const p = plays.get(token); if (!p?.now || p.live) return; const now = p.now, m = await playingInside(p); if (!m || p.now !== now) return; const k = Math.floor(Math.max(0, Number(from) || 0) / inside.STEP), t = m.list.filter(t => !t.partial && sounds.langOf(t.lang, t.name) === 'en').sort((a, b) => !!b.main - !!a.main)[0]; if (!t || !t.at.length) return; const raw = !!t.head && profile().subStyle !== false; await minute(p, m, t, k, raw).catch(() => { }); if (from % inside.STEP > 25) minute(p, m, t, k + 1, raw).catch(() => { });
+  },
   // English subtitles for a TV, as one piece: the ones inside the video first, because they were made for it. Others are put in time as on the PC
   async tvSubs(token, i, lang, { pick = null, ms = 22000 } = {}) {
     const p = plays.get(token); if (!p) return null; const ref = p.ref || '', key = pick && Number.isInteger(pick.n) ? p.subs?.[pick.n]?.url : null, by = k => ref ? api.subShift(`${ref}|${k}`) : 0, tv = by('tv');

@@ -1,7 +1,12 @@
 'use strict';
 const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu, clipboard, Tray } = require('electron');
 const http = require('http'), fs = require('fs'), path = require('path');
-globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts }); // follows Windows proxy and certificate settings
+globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts });
+// Where a link leads, without opening what is there. Links from Torrentio and Comet ask TorBox for the file every time they are used
+require('./core/inside').File.way = async (url, headers) => {
+  for (let i = 0; i < 6; i++) { const next = await new Promise((ok, no) => { const q = net.request({ url, redirect: 'manual', credentials: 'omit' }), t = setTimeout(() => { q.abort(); no(new Error('slow')); }, 12000), end = x => { clearTimeout(t); try { q.abort(); } catch { } ok(x); }; for (const [k, v] of Object.entries(headers || {})) q.setHeader(k, v); q.setHeader('range', 'bytes=0-0'); q.on('redirect', (_s, _m, to) => end(to)); q.on('response', () => end(null)); q.on('error', e => { clearTimeout(t); no(e); }); q.end(); }); if (!next) return url; url = new URL(next, url).href; if (!/^https?:/.test(url)) return null; headers = null; }
+  return url;
+}; // follows Windows proxy and certificate settings
 const createShared = require('./core/shared');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), sounds = require('./core/sounds'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');

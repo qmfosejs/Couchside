@@ -179,6 +179,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (!p) return attempt(i + 1, byHand && i + 1 >= count);
     if (p.mode === 'needs-pc') { needsPc = true; return attempt(i + 1); }
     if (p.mode === 'needs-stremio') { needsStremio = true; return attempt(i + 1); }
+    if (!live && !phone) call('insideAhead', token, resumeAt).catch(() => { });
     if (p.mode === 'youtube') { close(); return openYouTube({ id: p.id, title: label(), channel: '', thumb: item.background }); }
     hdrTag.hidden = !p.hdr || p.mode === 'hls'; if (p.resolution) status.querySelector('.note').textContent = `Starting in ${quality(p.resolution)}${p.from && p.from !== 'the torrent' ? ` from ${p.from}` : ''}`;
 
@@ -412,11 +413,14 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   let drawn = null, looks = true, auto = null; const cannotDraw = new Set(); if (!phone) call('subStyle').then(v => { looks = v !== false; }, () => { });
   const drawable = s => looks && !phone && !remote && s.head && !cannotDraw.has(`${s.id}`);
   const quiet = raw => { if (!plain) return false; let i = -1; for (let n = 0; n < 8; n++) { i = raw.indexOf(',', i + 1); if (i < 0) return true; } const t = raw.slice(i + 1); if (/\\p[1-9]/.test(t)) return false; const words = t.replace(/\{[^}]*\}/g, '').replace(/\\[Nnh]/g, ' ').trim(); return !!words && !tidy(words); };
+  // The ones inside the file do not come: others are shown instead of nothing. waited: true once it took too long while the video plays
+  const waited = () => { let n = 0; const t0 = Date.now(); return () => { if (!el.paused && el.readyState > 2) n++; return n > 6 && Date.now() - t0 > 13000; }; };
+  function insideFailed(s) { stopFeed(); ownList = Promise.resolve([]); onSub = null; turnOnSubs(code(s.lang) || 'en'); }
   async function drawInside(s) {
     const mine = run, dead = () => mine !== run || closed || onSub !== s, giveUp = () => { if (dead()) return; cannotDraw.add(`${s.id}`); useSub(s).catch(() => { }); }; let pen; try { pen = await styled(el, { head: s.head, shift: moveBy(), failed: giveUp }); } catch { return giveUp(); }
     if (dead()) return pen.stop(); drawn = pen; call('insideFonts', token).then(l => { if (!dead() && l?.length) pen.fonts(l); }, () => { });
-    const have = new Map(); let bad = 0, was = null; const get = k => { have.set(k, 1); call('insideRaw', token, s.id, k).then(l => { if (dead()) return; if (!l) throw new Error('none'); pen.add(l.filter(x => !quiet(x.raw))); }).catch(() => { have.delete(k); if (++bad === 4) giveUp(); }); };
-    const look = () => { if (dead()) return; const m = moveBy(); if (m !== was) { was = m; pen.shift(m); } const at = Math.max(0, el.currentTime - m), k = Math.floor(at / 60); for (const n of at % 60 > 25 ? [k, k + 1] : [k]) if (!have.has(n)) get(n); };
+    const have = new Map(), slow = waited(); let bad = 0, was = null, here = false, blank = 0; const get = k => { have.set(k, 1); call('insideRaw', token, s.id, k).then(l => { if (dead()) return; if (!l) throw new Error('none'); here = true; pen.add(l.filter(x => !quiet(x.raw))); }).catch(() => { have.delete(k); if (++bad === 4 && !dead()) here ? giveUp() : insideFailed(s); }); };
+    const look = () => { if (dead()) return; if (!here && slow()) return insideFailed(s); if (pen.ready && !pen.shown && !el.paused && pen.due(el.currentTime - moveBy()) && ++blank > 8) return giveUp(); const m = moveBy(); if (m !== was) { was = m; pen.shift(m); } const at = Math.max(0, el.currentTime - m), k = Math.floor(at / 60); for (const n of at % 60 > 25 ? [k, k + 1] : [k]) if (!have.has(n)) get(n); };
     feed = setInterval(look, 400); el.addEventListener('seeking', look); stopFeed = () => { clearInterval(feed); feed = null; el.removeEventListener('seeking', look); stopFeed = () => { }; }; look();
   }
   // ---- subtitles from an add-on, put in time by themselves ----
@@ -433,9 +437,9 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   }
   function useInside(s) {
     if (drawable(s)) return drawInside(s);
-    subsUrl = URL.createObjectURL(new Blob(['WEBVTT\n\n'], { type: 'text/vtt' })); const t = h('track', { kind: 'subtitles', src: subsUrl, srclang: code(s.lang) || 'en' }), mine = run, have = new Map(), seen = new Set(); el.append(t); t.track.mode = 'showing'; let bad = 0;
-    const get = k => { have.set(k, 'busy'); return call('insideText', token, s.id, k).then(l => { if (mine !== run || onSub !== s) return; if (!l) throw new Error('none'); have.set(k, 'here'); for (const x of l) { const id = `${x.start}|${x.text}`; if (seen.has(id)) continue; seen.add(id); const words = plain ? tidy(x.text) : x.text; if (!words) continue; const c = new VTTCue(x.start, x.end, words.replace(/&/g, '&amp;').replace(/</g, '&lt;')); c.snapToLines = false; c.line = x.top ? 6 : 80; c.lineAlign = x.top ? 'start' : 'end'; t.track.addCue(c); } moveCues(); }, e => { throw e; }).catch(() => { have.delete(k); if (mine === run && onSub === s && ++bad === 4) { stopFeed(); ownList = Promise.resolve([]); onSub = null; turnOnSubs(code(s.lang) || 'en'); } }); };
-    const look = () => { if (mine !== run || closed || onSub !== s) return; const at = Math.max(0, el.currentTime - shift), k = Math.floor(at / 60); for (const n of at % 60 > 25 ? [k, k + 1] : [k]) if (!have.has(n)) get(n); };
+    subsUrl = URL.createObjectURL(new Blob(['WEBVTT\n\n'], { type: 'text/vtt' })); const t = h('track', { kind: 'subtitles', src: subsUrl, srclang: code(s.lang) || 'en' }), mine = run, have = new Map(), seen = new Set(); el.append(t); t.track.mode = 'showing'; let bad = 0, here = false; const late12 = waited(), giveUp = () => { if (mine === run && onSub === s) insideFailed(s); };
+    const get = k => { have.set(k, 'busy'); return call('insideText', token, s.id, k).then(l => { if (mine !== run || onSub !== s) return; if (!l) throw new Error('none'); have.set(k, 'here'); here = true; for (const x of l) { const id = `${x.start}|${x.text}`; if (seen.has(id)) continue; seen.add(id); const words = plain ? tidy(x.text) : x.text; if (!words) continue; const c = new VTTCue(x.start, x.end, words.replace(/&/g, '&amp;').replace(/</g, '&lt;')); c.snapToLines = false; c.line = x.top ? 6 : 80; c.lineAlign = x.top ? 'start' : 'end'; t.track.addCue(c); } moveCues(); }, e => { throw e; }).catch(() => { have.delete(k); if (++bad === 4) giveUp(); }); };
+    const look = () => { if (mine !== run || closed || onSub !== s) return; const at = Math.max(0, el.currentTime - shift), k = Math.floor(at / 60); for (const n of at % 60 > 25 ? [k, k + 1] : [k]) if (!have.has(n)) get(n); if (!here && late12()) return giveUp(); };
     // Not before the empty track is in place: loading it throws away whatever was added earlier
     let begun = false; const first = () => { if (begun) return; begun = true; look(); }; t.addEventListener('load', first); t.addEventListener('error', first); if (t.readyState > 1) first();
     feed = setInterval(() => begun ? look() : t.readyState > 1 && first(), 1000); const jump2 = () => { if (begun) look(); }; el.addEventListener('seeking', jump2); stopFeed = () => { clearInterval(feed); feed = null; el.removeEventListener('seeking', jump2); stopFeed = () => { }; };
