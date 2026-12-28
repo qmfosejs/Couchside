@@ -12,11 +12,28 @@ function songOf(v) {
   if (parts.length > 1 && !/-\s*Topic$/i.test(v.channel || '')) { const a = tidy(parts[0]), rest = tidy(parts.slice(1).join(' - ')); if (flat(rest) === flat(chan)) { artist = rest; title = a; } else if (a && rest) { artist = a; title = rest; } }
   title = tidy(title) || String(v.title || ''); return { id: v.id, title: title.slice(0, 140), artist: artist.slice(0, 100), duration: v.duration || 0, thumb: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, video: String(v.title || '').slice(0, 200), channel: String(v.channel || '').slice(0, 100), channelId: v.channelId || null };
 }
-const NOT = /\b(full album|playlist|mix ?tape|megamix|nonstop|non-stop|compilation|karaoke|reaction|reacts?|tutorial|how to play|lesson|interview|documentary|trailer|podcast|episode|slowed|reverb|8d audio|nightcore|sped up|1 hour|\d+ hours?|best of|greatest hits|top \d+|collection|shorts?|behind the scenes|teaser|full concert|full show)\b/i;
-const isSong = v => !!v?.id && /^[\w-]{11}$/.test(v.id) && !v.live && (!v.duration || v.duration >= 60 && v.duration <= 13 * 60) && !NOT.test(v.title || '');
+const NOT = /\b(full album|playlist|mix ?tape|megamix|nonstop|non-stop|compilation|karaoke|episode|slowed|reverb|8d audio|nightcore|sped up|1 hour|\d+ hours?|best of|greatest hits|top \d+|collection|shorts?|full concert|full show)\b/i;
+const isSong = v => !!v?.id && /^[\w-]{11}$/.test(v.id) && !v.live && (!v.duration || v.duration >= 60 && v.duration <= 13 * 60) && !NOT.test(v.title || '') && !isTalk(v);
+// Talk about music is not music
+const TALK = /\b(reactions?|reacts?|reacting|reactors?|first time (hearing|listening|watching|reaction)|(hears?|heard|listens?|listening) .{0,60}\bfirst time|never heard|first listen|vocal coach|tier list|(song|album|music) (review|analysis|meaning)|full analysis|explained|tutorial|how to (play|sing)|lesson|interview|documentary|podcast|audiobook|trailer|teaser|behind the scenes|unboxing|vlog|gameplay|#?shorts)\b/i;
+// With YouTube's note only the clear cases go, so a song called “Chain Reaction” stays
+const CLEAR = /\b(reaction (video|to)|reacts? to|reacting to|first time (hearing|listening)|tutorial|how to (play|sing)|lesson|interview|documentary|podcast|audiobook|trailer|teaser|behind the scenes|#?shorts)\b/i;
+const isTalk = v => (v.music ? CLEAR : TALK).test(v.title || '') || !v.music && /\breact(s|ions?)?\b/i.test(v.channel || '');
+// Other versions nobody asked for. Somebody who types the word gets them
+const ODD = ['karaoke', 'slowed', 'reverb', '8d audio', 'nightcore', 'sped up'];
+const LONG = 13 * 60, isLong = s => (s?.duration || 0) > LONG;
+// A long mix keeps its whole name, and the channel is who made it
+const mixItem = v => ({ ...songOf(v), title: (String(v.title || '').replace(/^\s*[[(【][^\])】]*\bads?\b[^\])】]*[\])】]\s*/i, '').trim() || String(v.title || '')).slice(0, 140), artist: String(v.channel || '').replace(/\s*-\s*Topic$/i, '').replace(/\s*\|.*$/, '').slice(0, 100) });
+// Music only: YouTube puts a note on what is music. On a page without a single note, the words in the names decide
+function onlyMusic(videos) { const l = (videos || []).filter(v => v && !isTalk(v)); return (videos || []).some(v => v?.music) ? l.filter(v => v.music !== false) : l; }
+// What a search found: songs and long mixes, in YouTube's order, each once
+function found(videos, q = '', had = new Set()) {
+  const asked = flat(q), out = []; for (const v of onlyMusic(videos)) { if (!v.id || !/^[\w-]{11}$/.test(v.id) || v.live || v.duration && v.duration < 60) continue; const t = flat(v.title); if (ODD.some(w => t.includes(w) && !asked.includes(w))) continue; const s = isLong(v) ? mixItem(v) : songOf(v), k = same(s); if (!s.title || had.has(k) || had.has(s.id)) continue; had.add(k); had.add(s.id); out.push(s); } return out;
+}
+const longs = videos => found(videos).filter(isLong);
 const same = s => `${flat(s.artist)}|${flat(s.title)}`;
 // Songs only, each once, however many uploads it has
-function songs(videos, had = new Set()) { const out = []; for (const v of videos || []) { if (!isSong(v)) continue; const s = songOf(v), k = same(s); if (!s.title || had.has(k) || had.has(s.id)) continue; had.add(k); had.add(s.id); out.push(s); } return out; }
+function songs(videos, had = new Set()) { const out = []; for (const v of onlyMusic(videos)) { if (!isSong(v)) continue; const s = songOf(v), k = same(s); if (!s.title || had.has(k) || had.has(s.id)) continue; had.add(k); had.add(s.id); out.push(s); } return out; }
 // The list YouTube puts together around one song
 function mixOf(data) {
   const text = t => !t ? '' : t.simpleText || t.content || (t.runs || []).map(r => r.text).join(''), secs = s => /^\d+(:\d{1,2}){1,2}$/.test(s) ? s.split(':').reduce((a, b) => a * 60 + Number(b), 0) : 0, out = [];
@@ -63,8 +80,9 @@ class Music {
     this.line[service] = go.catch(() => { }).then(() => new Promise(ok => setTimeout(ok, this.pause))); return go;
   }
   async keep(key, make) { const h = this.kept.get(key); if (h) return h; const p = make(); this.kept.set(key, p); p.catch(() => this.kept.delete(key)); if (this.kept.size > 400) this.kept.delete(this.kept.keys().next().value); return p; }
-  cover(s, country = 'US') { return this.keep('c' + same(s), async () => { const r = await this.ask('covers', `https://itunes.apple.com/search?${new URLSearchParams({ term: `${s.artist} ${s.title}`.slice(0, 200), entity: 'song', limit: '12', country })}`); return pickCover(r?.results, s); }); }
+  cover(s, country = 'US') { if (isLong(s)) return Promise.resolve(null); return this.keep('c' + same(s), async () => { const r = await this.ask('covers', `https://itunes.apple.com/search?${new URLSearchParams({ term: `${s.artist} ${s.title}`.slice(0, 200), entity: 'song', limit: '12', country })}`); return pickCover(r?.results, s); }); }
   words(s) {
+    if (isLong(s)) return Promise.resolve({ none: 'mix' });
     return this.keep('w' + s.id + Math.round(s.duration || 0), async () => {
       const q = o => `https://lrclib.net/api/${o.path}?${new URLSearchParams(o.q)}`, d = Math.round(s.duration || 0), read = r => !r ? null : r.instrumental ? { none: 'instrumental' } : r.syncedLyrics ? { lines: readLrc(r.syncedLyrics) } : r.plainLyrics ? { plain: String(r.plainLyrics).slice(0, 20000) } : null;
       let hit = read(await this.ask('words', q({ path: 'get', q: { artist_name: s.artist, track_name: s.title, ...(d > 0 && d <= 3600 && { duration: String(d) }) } }))); if (hit?.lines?.length || hit?.none) return hit;
@@ -76,4 +94,4 @@ class Music {
   }
 }
 const CRATES = [['sixties', 'Sixties', '1960s hits song'], ['seventies', 'Seventies', '1970s hits song'], ['eighties', 'Eighties', '1980s hits official video'], ['nineties', 'Nineties', '1990s hits official video'], ['road', 'Road trip', 'road trip song classic rock official'], ['night', 'Late night', 'late night r&b song official audio'], ['new', 'New arrivals', 'new song official video this week'], ['rock', 'Rock', 'rock song official video'], ['hiphop', 'Hip hop', 'hip hop song official video'], ['country', 'Country', 'country song official video'], ['soul', 'Soul and funk', 'soul funk song official audio'], ['jazz', 'Jazz', 'jazz standard official audio'], ['indie', 'Indie', 'indie song official video'], ['electronic', 'Electronic', 'electronic song official video'], ['blues', 'Blues', 'blues song official audio'], ['classical', 'Classical', 'classical piece official audio']];
-module.exports = { Music, songOf, isSong, songs, mixOf, arrange, pickCover, readLrc, same, tidy, flat, yours, familiar, shuffle, CRATES };
+module.exports = { Music, found, longs, isLong, songOf, isSong, songs, mixOf, arrange, pickCover, readLrc, same, tidy, flat, yours, familiar, shuffle, CRATES };

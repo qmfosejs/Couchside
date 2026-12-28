@@ -24,7 +24,7 @@ function fromRenderer(r) {
   return {
     id: r.videoId, title: text(r.title), channel: text(owner), channelId: find(owner, 'browseId') || null,
     published: text(r.publishedTimeText), views: text(r.viewCountText) || text(r.shortViewCountText),
-    length: /\d:\d/.test(length) ? length : '', duration: seconds(length), live: /"style":"LIVE"/.test(overlays),
+    length: /\d:\d/.test(length) ? length : '', duration: seconds(length), live: /"style":"LIVE"/.test(overlays), ...(length && { music: /"iconType":"MUSIC"/.test(overlays) }), // YouTube's own note on songs
     watched: pct ? Number(pct[1]) : 0, thumb: thumb(r.videoId),
   };
 }
@@ -45,7 +45,7 @@ function fromLockup(l) {
     id: l.contentId, title: text(meta.title), channel: parts.find(p => !isWhen(p) && !isViews(p)) || '',
     channelId: /"browseId":"(UC[\w-]{22})"/.exec(raw)?.[1] || null,
     published: parts.find(isWhen) || '', views: parts.find(isViews) || '', length, duration: seconds(length),
-    live: badges.some(b => /^live$/i.test(b)), watched: pct ? Number(pct[1]) : 0, thumb: thumb(l.contentId),
+    live: badges.some(b => /^live$/i.test(b)), ...(length && { music: /"imageName":"MUSIC/.test(image) }), watched: pct ? Number(pct[1]) : 0, thumb: thumb(l.contentId),
   };
 }
 
