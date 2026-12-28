@@ -38,11 +38,12 @@ export const pack = l => { const u = new Uint8Array(Uint32Array.from(l).buffer);
 export const unpack = s => { try { const b = atob(s); return new Uint32Array(Uint8Array.from(b, c => c.charCodeAt(0)).buffer); } catch { return new Uint32Array(0); } };
 
 // Listens to a playing video without touching what comes out of the speakers. each(hop samples, time in the video)
-export async function listen(el, each) {
+export const listen = (el, each) => sound(el, each);
+export async function sound(el, each, how = {}) {
   if (!el.captureStream) return null; const all = el.captureStream(); all.getVideoTracks().forEach(t => { t.stop(); all.removeTrack(t); });
   const wait = Date.now(); while (!all.getAudioTracks().length) { if (Date.now() - wait > 8000) return null; await new Promise(r => setTimeout(r, 250)); }
   const ctx = new AudioContext({ sampleRate: HZ, latencyHint: 'playback' });
   try { await ctx.audioWorklet.addModule('ear-worklet.js'); } catch (e) { ctx.close(); throw e; }
-  await ctx.resume(); const node = new AudioWorkletNode(ctx, 'ear', { numberOfOutputs: 0 }), src = ctx.createMediaStreamSource(new MediaStream(all.getAudioTracks())); src.connect(node); node.port.onmessage = e => each(e.data, el.currentTime);
+  await ctx.resume(); const node = new AudioWorkletNode(ctx, 'ear', { numberOfOutputs: 0, processorOptions: how, ...(how.voice && { channelCount: 6, channelCountMode: 'max', channelInterpretation: 'discrete' }) }), src = ctx.createMediaStreamSource(new MediaStream(all.getAudioTracks())); src.connect(node); node.port.onmessage = e => each(e.data, el.currentTime);
   return () => { node.port.onmessage = null; src.disconnect(); all.getTracks().forEach(t => t.stop()); ctx.close().catch(() => { }); };
 }

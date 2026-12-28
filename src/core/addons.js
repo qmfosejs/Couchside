@@ -11,7 +11,7 @@ async function getJson(url, { timeout = 9000, ttl = 0, fetchImpl = fetch } = {})
   if (ttl && pending.has(url)) return pending.get(url); const job = load(); if (ttl) { pending.set(url, job); job.catch(() => { }).finally(() => pending.delete(url)); } return job;
   async function load() {
   const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeout), headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(`The add-on answered with error ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`The add-on answered with error ${res.status}`), { status: res.status });
   const value = await readJson(res);
   if (ttl) { if (cache.size > 800) cache.clear(); cache.set(url, { value, until: Date.now() + ttl }); }
   return value;
@@ -155,19 +155,20 @@ async function fetchMeta(addons, entry) {
 }
 
 // Once a copy worth starting is in hand, slow add-ons only get a few more seconds
-const strong = s => s.kind !== 'elsewhere' && !s.poor && !s.waiting && (s.kind !== 'torrent' || s.seeds === null || s.seeds >= 5);
+const strong = s => s.kind !== 'elsewhere' && s.kind !== 'notice' && !s.poor && !s.waiting && (s.kind !== 'torrent' || s.seeds === null || s.seeds >= 5);
 async function fetchStreams(addons, targets, grace = 3000) {
-  const jobs = [], got = []; let good = () => { }; const enough = new Promise(ok => { good = ok; });
+  const jobs = [], got = [], said = []; let good = () => { }; const enough = new Promise(ok => { good = ok; });
   for (const { type, id } of targets) for (const a of active(addons)) {
-    if (!supports(a, 'stream', type, id)) continue; const n = jobs.length; got.push([]);
-    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => { got[n] = (Array.isArray(r.streams) ? r.streams : []).slice(0, 2000).map(s => describe(s, a.manifest.name)).filter(s => s && (s.kind !== 'direct' || mayPoint(a.url, s.url))); if (got.flat().filter(strong).length >= 2) good(); }));
+    if (!supports(a, 'stream', type, id)) continue; const n = jobs.length; got.push([]); const mine = { name: a.manifest.name, state: 'waiting' }; said.push(mine);
+    jobs.push(getJson(resourceUrl(a, 'stream', type, id), { timeout: 15000 }).then(r => { mine.state = 'answered'; got[n] = (Array.isArray(r.streams) ? r.streams : []).slice(0, 2000).map(s => describe(s, a.manifest.name)).filter(s => s && (s.kind !== 'direct' || mayPoint(a.url, s.url))); if (got.flat().filter(strong).length >= 2) good(); }, e => { mine.state = e.status || 'silent'; }));
   }
   let t; await Promise.race([Promise.allSettled(jobs), enough.then(() => new Promise(ok => { t = setTimeout(ok, grace); }))]); clearTimeout(t);
-  return { asked: jobs.length, streams: got.flat() };
+  return { asked: jobs.length, streams: got.flat(), said };
 }
 
-async function fetchSubtitles(addons, { type, id }) {
-  const jobs = active(addons).filter(a => supports(a, 'subtitles', type, id)).map(a => getJson(resourceUrl(a, 'subtitles', type, id), { ttl: 30 * 60e3 }));
+// extra: the hash, size and name of the file that plays, so that an add-on can put the subtitles made for it first
+async function fetchSubtitles(addons, { type, id }, extra) {
+  const jobs = active(addons).filter(a => supports(a, 'subtitles', type, id)).map(async a => { if (extra) { const r = await getJson(resourceUrl(a, 'subtitles', type, id, extra), { ttl: 30 * 60e3 }).catch(() => null); if (r?.subtitles?.length) return r; } return getJson(resourceUrl(a, 'subtitles', type, id), { ttl: 30 * 60e3 }); });
   return (await Promise.allSettled(jobs)).flatMap(s => s.status === 'fulfilled' && Array.isArray(s.value.subtitles) ? s.value.subtitles : []);
 }
 

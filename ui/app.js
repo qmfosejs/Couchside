@@ -15,7 +15,7 @@ import { TONES } from './tone.js';
 import { gotMarks, ownPosters } from './print.js'; import { addonPosters, posterNews } from './addon-posters.js';
 import { applyTheme, posterStyle, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
-import { walkthrough } from './welcome.js';
+import { walkthrough, addKitsu } from './welcome.js';
 import { couchTime } from './couch.js';
 import * as stopTimer from './timer.js';
 import { titleStars, videoStars } from './stars.js';
@@ -67,7 +67,7 @@ const pcButton = msg => phone && h('button', { class: 'btn', onclick: () => play
 listeners['pair-ask'] = a => pairAsk(modal, a);
 listeners.synced = async ({ profile }) => { if (!me) return document.querySelector('.who') && whoPage(); if (!profile) return whoPage(); const old = me; me = profile; applyTheme(me); ratings = await call('ratings').catch(() => ratings); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref)); loadYouTube(); if (old.pic !== me.pic || old.name !== me.name || JSON.stringify(old.hidden) !== JSON.stringify(me.hidden)) drawTabs(); if (old.theme !== me.theme || old.posters !== me.posters || JSON.stringify(old.rows) !== JSON.stringify(me.rows)) go(page); if (JSON.stringify(old.services) !== JSON.stringify(me.services)) document.querySelector('#services')?.refresh(); if (old.pic !== me.pic || old.name !== me.name) document.querySelector('.chip')?.replaceChildren(faceOf(me)); refreshAfterWatching(); };
 listeners['app-note'] = t => toast(t); listeners['yt-account'] = () => { refreshAfterWatching(); notes.refresh(); };
-listeners.goto = where => { if (!me) return; closeSheets(); go(where); };
+listeners.goto = where => { if (!me) return; closeSheets(); if (/^setup:\w+$/.test(where)) { if (!me.kid) welcome(where.slice(6), true); return; } go(where); };
 const css = u => `url("${String(u).replace(/["\\\n]/g, encodeURIComponent)}")`;
 
 // ---------- profiles ----------
@@ -798,7 +798,11 @@ function setupGuide(state) {
     step(state.connected, 'Create a free Stremio account', 'Stremio is a free app that keeps track of the add-ons Couchside uses. Sign up on its website with your own email and a password you do not use anywhere else.', link('Open Stremio’s website', 'https://www.stremio.com/')),
     !phone && step(false, 'Install Stremio on this PC', 'Couchside uses it in the background to play some kinds of video. Install it, open it once, and sign in with the account you just made. After that you can leave it alone.', link('Download Stremio', 'https://www.stremio.com/downloads')),
     step(state.connected, 'Connect Stremio to Couchside', 'Type the same email and password into the Stremio box below. If you signed up with Facebook, Apple or Google, choose the link under the box instead.', h('button', { class: 'btn', onclick: () => jump('#stremio-settings') }, 'Go to the Stremio box')),
-    step(false, 'Pick your add-ons', 'Add-ons decide what shows up in Couchside. Browse the list below and choose Add. If you add one in Stremio instead, it shows up here by itself. Add-ons are made by different people, so only use ones you trust, for things you have the right to watch.', h('button', { class: 'btn', onclick: () => jump('#addon-settings') }, 'Go to add-ons')),
+    !phone && step(false, 'Make a TorBox account, if you want one', 'TorBox is a paid service that gets videos ready so they start fast. Couchside also works without it. On its page, choose Sign Up, then pick a plan. Essential is enough for most people.', link('Open TorBox', 'https://torbox.app/login')),
+    !phone && step(false, 'Copy your TorBox key', 'In your TorBox settings, scroll down to API Key and press Copy API Key. It works like a password, so do not send it to anyone.', link('Open TorBox settings', 'https://torbox.app/settings?section=account')),
+    !phone && step(state.addons.some(a => /comet|torbox/i.test(a.name)), 'Connect TorBox to Stremio', 'A free add-on called Comet does this. On its setup page, choose TorBox as the debrid service, paste your key, and press Install. Stremio opens and asks once more. Then come back and press Refresh add-ons below.', link('Open Comet’s setup page', 'https://comet.elfhosted.com/configure'), h('button', { class: 'btn', onclick: () => jump('#stremio-settings') }, 'Go to Refresh add-ons')),
+    step(state.addons.some(a => /anime ?kitsu/i.test(a.name)), 'Add Anime Kitsu for anime', 'A free add-on with rows and pages full of anime.', h('button', { class: 'btn', onclick: guard(async e => { const b = e.currentTarget; b.disabled = true; try { toast(await addKitsu() ? 'Anime Kitsu added' : 'You already have Anime Kitsu'); go('settings'); } finally { b.disabled = false; } }) }, 'Add Anime Kitsu')),
+    step(false, 'Pick more add-ons', 'Add-ons decide what shows up in Couchside. Browse the list below and choose Add. If you add one in Stremio instead, it shows up here by itself. Add-ons are made by different people, so only use ones you trust, for things you have the right to watch.', h('button', { class: 'btn', onclick: () => jump('#addon-settings') }, 'Go to add-ons')),
     step(ytSigned || follows.length > 0, 'Set up YouTube', 'Search and ad blocking already work. The quick way to get new videos on your home page is to choose Follow under any video. To use your own subscriptions, follow the YouTube steps below.', h('button', { class: 'btn', onclick: () => jump('#yt-settings') }, 'Go to YouTube steps')),
     step(false, 'Find something to watch', 'Open Search and type a title, or something like “funny 90s movies”. ' + (phone ? 'Some videos need your PC to open them; those play when the phone is connected to it at home.' : 'If nothing plays, make sure Stremio is open, then try again.'), h('button', { class: 'btn', onclick: () => go('search') }, 'Open Search')));
   const sec = h('section', { id: 'guide' }, h('h2', {}, 'Setup guide'));

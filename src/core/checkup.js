@@ -34,4 +34,23 @@ function judge({ t, net, file, torrent, player }) {
   if (t.converting && (t.stalls || t.state !== 'playing')) return { part: 'player', head: 'It is most likely this PC', text: 'The file arrives fast enough, but it is in a format this PC has to convert while you watch. Press “Try another version”.' };
   return { part: null, head: 'Everything is fast enough now', text: t.state === 'playing' && !t.stalls ? 'The last thing you played had no trouble.' : 'The problem seems to have passed, or it was only that version. Play it again, and press “Try another version” if it still struggles.' };
 }
-module.exports = { serviceOf, host, clipOf, needs, judge };
+// Nothing would play: says which link in the chain is missing, and which step of the setup puts it right
+// said: [{ name, state }] what each add-on did. notices: what add-ons reported themselves. fix: the step to open
+const list = l => [...new Set(l)].slice(0, 3).join(' and ');
+function why({ online = true, connected, asked, said = [], notices = [], elsewhere = [], live = false }) {
+  if (!online) return { head: 'You are not online', text: 'Couchside cannot reach the internet. Check your Wi-Fi, then try again.', fix: null };
+  for (const n of notices) {
+    const all = `${n.notice.name} ${n.notice.text}`, who = serviceOf(all) || (/\bTB\b/.test(all) ? 'TorBox' : /\bRD\b/.test(all) ? 'Real-Debrid' : null), it = who || 'Your streaming service', fix = !who || who === 'TorBox' ? 'torboxKey' : null, by = n.addon;
+    if (/obsolete|re-?configure/i.test(all)) return { head: `${by} needs to be set up again`, text: `Its settings are out of date. Open its setup page, choose ${who || 'your service'}, paste your key and install it again.`, fix: 'comet' };
+    if (/too many|rate.?limit|429|quota|limit (?:reached|exceeded)/i.test(all)) return { head: `${it} asks you to slow down`, text: 'You reached a limit there. Wait a few minutes, then try again.', fix: null };
+    if (/premium|subscri|\bplan\b|upgrade|payment/i.test(all)) return { head: `Your ${who || 'streaming'} plan is not active`, text: `${by} is set up, but ${who || 'the service'} says there is no paid plan on your account. Check your plan on its website.`, fix: null, open: who === 'TorBox' ? 'https://torbox.app/subscription' : null };
+    if (/key|token|auth|invalid|incorrect|denied|forbidden|expired|log ?in|40[13]/i.test(all)) return { head: `${it} did not accept your key`, text: `${by} is installed, but the key in it is wrong or too old. Copy your key again and set ${by} up once more.`, fix };
+  }
+  if (notices.length) return { head: `${notices[0].addon} reported a problem`, text: `It says: “${notices[0].notice.text}”`, fix: null };
+  if (!asked) return connected ? { head: 'You have no add-on that plays videos', text: 'Stremio is connected, but the add-ons in it only list titles. You need one that plays them, such as Comet with TorBox.', fix: 'torbox' } : { head: 'Stremio is not connected', text: 'Couchside gets shows and movies from the add-ons in your Stremio account. Connect it first.', fix: 'stremio' };
+  const bad = said.filter(x => x.state !== 'answered'); if (bad.length && bad.length === said.length) { const names = list(bad.map(x => x.name)); return bad.every(x => x.state === 401 || x.state === 403) ? { head: `${names} turned you away`, text: 'The add-on no longer accepts its settings. Set it up again.', fix: 'comet' } : { head: `${names} ${new Set(bad.map(x => x.name)).size > 1 ? 'are' : 'is'} not answering`, text: 'Your internet works, so the problem is on the add-on’s side. Try again in a few minutes.', fix: null }; }
+  if (live) return { head: 'Nothing to play right now', text: 'This channel is not on the air right now, or your add-ons lost it.', fix: null };
+  if (elsewhere.length) return { head: 'Your add-ons only link to other sites', text: `${list(elsewhere)} can show where this is streaming, but cannot play it here. You need an add-on that plays videos, such as Comet with TorBox. If you set that up already, it did not reach this Stremio account.`, fix: 'torbox' };
+  return { head: 'Nobody has this one yet', text: `${list(said.filter(x => x.state === 'answered').map(x => x.name))} looked and found nothing.${bad.length ? ` ${list(bad.map(x => x.name))} did not answer.` : ''} Very new and very old titles are often missing. If nothing plays at all, check your setup.`, fix: 'torbox', maybe: true };
+}
+module.exports = { why, serviceOf, host, clipOf, needs, judge };

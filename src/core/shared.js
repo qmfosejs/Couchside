@@ -78,14 +78,23 @@ async function findPlay(item, video) {
     if (e.imdb) add(e.type, e.imdb);
     e.ids.forEach(i => add(i.type, i.id)); add(e.type, item.defaultVideoId);
   }
-  const [{ asked, streams }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
+  const [{ asked, streams, said }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
   if (!addons.isLive(e.type)) marks.learn(markKey(e), streams);
   const mode = profile().langs?.[refOf(e)] || profile().lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
-  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, streams, original, mode, list: rank(streams, profile().maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
+  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), streams, original, mode, list: rank(streams, profile().maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
 }
+const reason = async p => checkup.why({ online: p.streams.some(s => s.kind === 'elsewhere' || s.kind === 'notice') || p.said?.some(x => x.state === 'answered' || x.state > 0) || await online(), connected: !!readKey(), asked: p.asked, said: p.said, live: p.live, notices: p.streams.filter(s => s.kind === 'notice'), elsewhere: [...new Set(p.streams.filter(s => s.kind === 'elsewhere').map(s => s.addon))].filter(Boolean) });
 const markKey = e => e.imdb || refOf(e);
 const marks = new Marks({ file: d.marksFile, busy: () => Date.now() - watching < 45000 || !current, pause: d.marksPause ?? 7000, tell: x => emit('marks', x), find: async t => { const r = await addons.fetchStreams(store.data.addons, [t]); if (!r.asked) throw new Error('No add-on to ask'); return r.streams; } });
 const prints = new (require('./prints').Prints)(d.printsDir || require('path').join(require('os').tmpdir(), 'couchside-prints'), d.printHosts ? { hosts: d.printHosts } : {}); const mine2 = new (require('./addonposters').AddonPosters)({ dir: d.addonPostersDir || require('path').join(require('os').tmpdir(), 'couchside-addon-posters'), tell: x => { if (x.who === current) emit('addon-posters', x); } });
+const inside = require('./inside'), within = (job, ms) => Promise.race([job, new Promise(ok => setTimeout(ok, ms, null).unref?.())]);
+const playingFile = p => p?.now ? p.now.file ||= new inside.File(p.now.media.url, p.now.media.headers) : null;
+const playingInside = p => { const f = playingFile(p); return f ? p.now.inside ||= inside.open(f).catch(() => null) : null; };
+const playingHash = (p, i) => { const f = p.now?.i === i ? playingFile(p) : null; return f ? within(p.now.hash ||= inside.hashOf(f).catch(() => null), 9000) : null; };
+const subsync = require('./subsync'), sha = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 20);
+// Which file is playing, and which subtitles: only a short fingerprint is kept, never an address
+const playing = p => p?.now?.file?.size > 1e6 ? String(p.now.file.size) : null, subKey = (key, s) => sha(`${key}|${s.url.split('?')[0]}`);
+const subText = (p, n) => { const s = p.subs[n]; return s.text ||= fetch(s.url, { signal: AbortSignal.timeout(15000) }).then(async r => { if (!r.ok) throw new Error('Those subtitles could not be loaded. Pick another language.'); return r.text(); }).catch(e => { s.text = null; throw e; }); };
 const placeFacts = new Facts(d.factsFile || null); let watching = 0;
 const ahead = createAhead({ find: (item, video) => findPlay(item, video), warm: d.warm || (async () => ({ ok: false })), now: h => d.torrentNow ? d.torrentNow(h) : null, health });
 // Summaries once came from a paid service as well. A key saved for it is deleted, with what it wrote
@@ -272,8 +281,10 @@ const api = {
   // playback
   async play(item, video) {
     const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); plays.set(token, { ...p, token });
-    return { token, count: p.list.length, asked: p.asked, elsewhere: p.streams.some(s => s.kind === 'elsewhere'), mode: p.mode, original: p.original };
+    return { token, count: p.list.length, asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
   },
+  // After every version failed: only when an add-on said what is wrong
+  playWhy(token) { const p = plays.get(token); return p?.streams.some(s => s.kind === 'notice') ? reason(p) : null; },
   // The next episode, loaded while this one still plays. Held back whenever this one needs the connection
   preloadNext: ({ item, video }) => ahead.load(item, video), preloadHold: on => ahead.hold(on), preloadStop: () => ahead.stop(),
   // While one copy is slow to open, the one after it gets a head start
@@ -289,7 +300,8 @@ const api = {
     const p = plays.get(token), s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; const t = noteTry(p, s, i);
     let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
-    return { ...out, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.fit ?? -1 };
+    const { media, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
+    return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.fit ?? -1 };
   },
   // ---- the big spot: five titles a day. page: what the page itself found, to fill up with ----
   async featured(kind, page = []) {
@@ -333,13 +345,37 @@ const api = {
   showPage: page => emit('goto', page),
   async subtitles(token, i) {
     const p = plays.get(token); if (!p) return [];
-    const all = [...(p.list[i]?.subtitles || []), ...await addons.fetchSubtitles(store.data.addons, p.target)], seen = new Set();
-    p.subs = all.filter(s => /^https?:/.test(s.url || '') && s.lang && !seen.has(s.lang) && seen.add(s.lang)).slice(0, 60);
+    const s = p.list[i], h = s?.hash && s.bytes ? { hash: s.hash, size: s.bytes } : await playingHash(p, i), name = s?.file || (() => { try { const n = decodeURIComponent(new URL(p.now?.i === i ? p.now.media.url : s.url).pathname.split('/').pop()); return /\.(mkv|mp4|avi|webm|m4v|mov|ts)$/i.test(n) ? n.slice(0, 300) : null; } catch { return null; } })(), extra = { ...(h && { videoHash: h.hash, videoSize: h.size }), ...(name && { filename: name }) };
+    // Up to four in each language, because the first is not always made for this version
+    const all = [...(s?.subtitles || []), ...await addons.fetchSubtitles(store.data.addons, p.target, Object.keys(extra).length ? extra : null)], many = new Map(), seen = new Set();
+    p.subs = all.filter(x => /^https?:/.test(x.url || '') && x.lang && !seen.has(x.url) && seen.add(x.url) && (many.get(x.lang) || 0) < 4 && many.set(x.lang, (many.get(x.lang) || 0) + 1)).slice(0, 160);
     return p.subs.map((s, n) => ({ n, lang: s.lang }));
   },
+  // The subtitles inside the file that is playing, a minute at a time
+  async insideSubs(token) { const m = await playingInside(plays.get(token)); return (m?.list || []).map(t => ({ n: t.n, lang: t.lang, name: t.name.slice(0, 80), partial: t.partial, main: t.main, head: t.head && t.head.length < 1e6 ? t.head : null })); },
+  // The same lines with their colors, places and movements, and the fonts that came with the file
+  async insideRaw(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n && x.ass), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP, true); },
+  async insideFonts(token) { const p = plays.get(token), m = await playingInside(p); return m ? p.now.fonts ||= inside.fonts(p.now.file, m).catch(() => []) : []; },
+  // Subtitles from an add-on, compared with the times inside the file. Best first; null when the file has nothing to compare with
+  async subSync(token, only) {
+    const p = plays.get(token), m = await within(Promise.resolve(playingInside(p)), 9000); if (!p?.subs) return null; const key = playing(p), known = key && store.data.subSync || {}, clock = m && (p.now.clock ||= inside.clock(m)), list = p.subs.map((s, n) => ({ s, n })).filter(x => only === undefined ? /^en/i.test(x.s.lang) : x.n === only).slice(0, 5), out = [];
+    await Promise.all(list.map(async ({ s, n }) => { try { const old = known[subKey(key, s)]; if (old && !clock) { out.push({ n, sure: true, shift: old[0], speed: old[1] || 1, by: 'known' }); return; } if (!clock) return; const t = subsync.times(await subText(p, n)); p.fits ||= new Map(); const at = `${p.now.i}|${s.url}`; if (!p.fits.has(at)) p.fits.set(at, subsync.fit(clock.list, t, { dots: clock.dots })); const r = await p.fits.get(at); if (r) out.push({ n, sure: r.sure, shift: r.shift || 0, speed: r.speed || 1, score: r.score, by: 'file' }); } catch { /* this one cannot be read */ } }));
+    return clock || out.length ? out.sort((a, b) => b.sure - a.sure || (b.score || 0) - (a.score || 0) || a.n - b.n) : null;
+  },
+  // Or with the voices heard while it plays: loud is how much voice there was, in every tenth of a second from a moment on
+  async subHeard(token, n, from, loud, keep) {
+    const p = plays.get(token), s = p?.subs?.[n]; if (!s || !Array.isArray(loud) || loud.length > 12000 || !(from >= 0)) return null; const r = await subsync.hear(from, loud.map(x => Number.isFinite(x) ? x : -1), subsync.times(await subText(p, n)));
+    if (r?.sure && keep) { const key = playing(p); if (key) { const d = store.data.subSync ||= {}; d[subKey(key, s)] = [r.shift, 1]; store.data.subSync = Object.fromEntries(Object.entries(d).slice(-400)); store.soon(); } } return r;
+  },
+  // Whether anime subtitles keep their own look, for this profile
+  subStyle(v) { const p = profile(); if (v !== undefined) { p.subStyle = !!v; store.soon(); } return p.subStyle !== false; },
+  async insideText(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP); },
   // How much later (or earlier, below zero) the subtitles of a title should come, for this profile
   subShift(ref, v) { const p = profile(), l = p.subShift || {}; if (v === undefined) return l[ref] || 0; const n = Math.max(-60, Math.min(60, Number(v) || 0)); delete l[ref]; if (n && /^[\w:|.-]{3,120}$/.test(ref)) l[ref] = n; p.subShift = Object.fromEntries(Object.entries(l).slice(-300)); store.soon(); return n; },
-  async subtitleText(token, n) { const s = plays.get(token)?.subs?.[n]; if (!s) return null; const r = await fetch(s.url, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('Those subtitles could not be loaded. Pick another language.'); return d.toVtt(await r.text()); },
+  // Whether [door slams] and the like are left out, for this profile
+  subTidy(v) { const p = profile(); if (v !== undefined) { p.subTidy = !!v; store.soon(); } return p.subTidy !== false; },
+  async subtitleText(token, n) { const p = plays.get(token); if (!p?.subs?.[n]) return null; return d.toVtt(await subText(p, n)); },
+  async subtitleStyled(token, n) { const p = plays.get(token); if (!p?.subs?.[n]) return null; const t = await subText(p, n); return /^\[V4\+? Styles\]/im.test(t) && /^Dialogue:/m.test(t) && t.length < 12e6 ? t : null; },
 
   // progress and lists
   saveProgress: rec => { watching = Date.now(); if (rec?.kind === 'mark') countWatching('t', rec.key, rec.time, rec.ref || null); else if (rec?.item) store.remember(profile().id, rec.item); store.setProgress(profile().id, rec); },

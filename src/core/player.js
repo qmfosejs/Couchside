@@ -78,24 +78,29 @@ async function prepare(s, { episode, caps, setHeaders }) {
   let url = s.kind === 'torrent' ? await torrentUrl(s, episode) : s.url;
   if (s.headers) { if (up) url = proxied(url, s.headers); else setHeaders(url, s.headers); }
   if (/\.m3u8(\?|$)/i.test(url)) return { mode: 'hls', url, converter: up };
-  if (!up) return { mode: 'file', url, converter: false };
+  const media = { url: s.kind === 'torrent' ? url : s.url, headers: s.headers || null }; // the file itself, for its subtitles
+  if (!up) return { mode: 'file', url, converter: false, media };
 
   const probe = await json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: url })}`, {}, 40000).catch(() => null);
   // A TV plays fewer kinds of file than this PC, and cannot pick between languages inside one
   const forTv = !caps.cast || !/matroska/.test(probe?.format?.name || '') && probe?.streams?.filter(t => t.track === 'audio').length < 2;
   const ok = forTv && probe?.streams && /mp4|matroska|webm/.test(probe.format?.name || '') && probe.streams.every(t =>
     t.track === 'video' ? caps.video.includes(t.codec) : t.track === 'audio' ? caps.audio.includes(t.codec) && (t.channels || 2) <= caps.channels : true);
-  if (ok) return { mode: 'file', url, converter: true };
+  if (ok) return { mode: 'file', url, converter: true, media };
   const q = new URLSearchParams({ mediaURL: url });
   for (const c of caps.video) q.append('videoCodecs', c);
   for (const c of caps.audio) q.append('audioCodecs', c);
   q.set('maxAudioChannels', caps.channels);
-  return { mode: 'hls', converting: true, url: `${SERVER}/hlsv2/${crypto.randomUUID().replace(/-/g, '')}/master.m3u8?${q}`, converter: true };
+  return { mode: 'hls', converting: true, url: `${SERVER}/hlsv2/${crypto.randomUUID().replace(/-/g, '')}/master.m3u8?${q}`, converter: true, media };
 }
 
 function toVtt(text) {
   text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (text.startsWith('WEBVTT')) return text;
+  if (/^\[(Script Info|V4\+? Styles|Events)\]/im.test(text.slice(0, 4000))) { // the ASS kind, as anime has it
+    const { assText } = require('./inside'), at = t => { const [h, m, s] = t.trim().split(':').map(Number); return h * 3600 + m * 60 + s; }, p = (n, w) => String(n).padStart(w, '0'), show = t => `${p(Math.floor(t / 3600), 2)}:${p(Math.floor(t / 60) % 60, 2)}:${p((t % 60).toFixed(3), 6)}`, out = [];
+    for (const l of text.split('\n')) { const m = /^Dialogue:\s*([^,]*),([^,]*),([^,]*),(.*)$/.exec(l), x = m && assText(`0,${m[1]},${m[4]}`), a = m && at(m[2]), b = m && at(m[3]); if (x && b > a) out.push([a, `${show(a)} --> ${show(b)}\n${x.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n+/g, '\n')}\n`]); } return 'WEBVTT\n\n' + out.sort((x, y) => x[0] - y[0]).map(x => x[1]).join('\n');
+  }
   return 'WEBVTT\n\n' + text.replace(/(\d+:\d{2}:\d{2}),(\d{3})/g, '$1.$2').replace(/\{\\[^}]*\}/g, '');
 }
 

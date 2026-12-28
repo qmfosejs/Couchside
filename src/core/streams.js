@@ -21,10 +21,19 @@ function hdrOf(text) {
   return hdr || dv && /\b(remux|blu-?ray|bdrip|bdremux)\b/i.test(text) ? 'hdr' : dv ? 'dv' : null;
 }
 
+// Add-ons report trouble as a video that is none: "[❌] TorBox", with the reason under it
+const TROUBLE = /invalid|incorrect|expired|denied|unauthori[sz]ed|forbidden|obsolete|re-?configure|not (?:a )?(?:premium|subscribed|valid)|no (?:active )?(?:premium|subscription|plan)|(?:premium|subscription|plan) (?:required|needed|has )|too many|rate.?limit|quota|api.?key|token|bad (?:key|auth)|log ?in/i;
+function noticeOf(stream) {
+  if (stream.infoHash || stream.ytId) return null; const name = String(stream.name || ''), about = String(stream.description || stream.title || ''), all = `${name}\n${about}`, mark = /^\s*\[?\s*(?:❌|⚠|🚫|⛔|ERROR\b|WARN)/u.test(name) || /\berror\s*$/i.test(name);
+  if (!mark && !(TROUBLE.test(all) && all.length < 400 && !stream.behaviorHints?.filename && !stream.behaviorHints?.videoSize && !/\d(?:\.\d+)?\s*[GM]i?B\b|\b\d{3,4}p\b|\b(?:4k|x26[45]|hevc|web-?dl|blu-?ray)\b/i.test(all))) return null;
+  return { name: name.replace(/[^\p{L}\p{N} .|+-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60), text: (about || name).replace(/\b(?:https?|stremio):\/\/\S+/gi, '').replace(/[A-Za-z0-9_-]{24,}/g, '').replace(/[❌⚠️🚫⛔]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 200) }; // never an address or a key
+}
+
 function describe(stream, addonName) {
   if (!stream || typeof stream !== 'object') return null;
   const hints = stream.behaviorHints || {};
   const text = [stream.name, stream.title, stream.description, hints.filename].filter(Boolean).join('\n');
+  const notice = noticeOf(stream); if (notice) return { kind: 'notice', addon: addonName, notice };
   let kind = null;
   if (stream.ytId) kind = /^[\w-]{11}$/.test(stream.ytId) ? 'youtube' : null;
   else if (/^https?:/i.test(stream.url || '')) kind = 'direct';
@@ -32,7 +41,7 @@ function describe(stream, addonName) {
   else if (/^magnet:/i.test(stream.url || '')) {
     const m = /btih:([a-f0-9]{40})/i.exec(stream.url);
     if (m) { kind = 'torrent'; stream = { ...stream, infoHash: m[1], url: undefined }; }
-  } else if (/^https?:/i.test(stream.externalUrl || '')) return { kind: 'elsewhere' }; // only a link to another service, which Couchside never opens
+  } else if (/^https?:/i.test(stream.externalUrl || '')) return { kind: 'elsewhere', addon: addonName }; // only a link to another service, which Couchside never opens
   if (!kind) return null;
   const seeds = /(?:👤|👥|🌱|seed(?:er)?s?\s*:?)\s*(\d+)/iu.exec(text);
   const size = /(\d+(?:\.\d+)?)\s*(GB|GiB|MB|MiB)\b/i.exec(text);
@@ -42,7 +51,7 @@ function describe(stream, addonName) {
     infoHash: stream.infoHash?.toLowerCase(), fileIdx: Number.isInteger(stream.fileIdx) ? stream.fileIdx : null,
     trackers: [].concat(stream.sources || stream.announce || []),
     headers: hints.proxyHeaders?.request || null,
-    subtitles: stream.subtitles || [],
+    subtitles: stream.subtitles || [], file: typeof hints.filename === 'string' ? hints.filename.slice(0, 300) : null, hash: /^[a-f0-9]{16}$/i.test(hints.videoHash || '') ? hints.videoHash.toLowerCase() : null, bytes: Number(hints.videoSize) || 0,
     resolution: resolutionOf(text), hdr: hdrOf(text), atmos: /\batmos\b/i.test(text), speech: languageHints(text),
     seeds: seeds ? Number(seeds[1]) : null,
     size: hints.videoSize || (size ? Number(size[1]) * (/^g/i.test(size[2]) ? 1e9 : 1e6) : 0),
@@ -55,7 +64,7 @@ function describe(stream, addonName) {
 function rank(streams, maxResolution = 0, mode = 'english', original = null, hdrScreen = false) {
   const seen = new Set(), list = [];
   for (const s of streams) {
-    if (s.kind === 'elsewhere') continue;
+    if (s.kind === 'elsewhere' || s.kind === 'notice') continue;
     const id = s.url || (s.infoHash && `${s.infoHash}:${s.fileIdx}`) || s.ytId;
     if (seen.has(id)) continue;
     seen.add(id); list.push(s);

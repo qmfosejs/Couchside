@@ -25,9 +25,9 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 
 // ---- local page server: gives the interface a real web address, which YouTube's player needs ----
 const UI = path.join(__dirname, '..', 'ui');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm' };
 const { Ears } = require('./core/ears');
-const CSP = "default-src 'self'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
     // Only this app's own pages, by this exact name. Another website that points its name here gets nothing
@@ -131,7 +131,7 @@ async function pickFile(title, name, ext) {
 }
 
 // Subtitles for a TV, with every time moved by so many seconds
-const moved = (vtt, by) => !by || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => { const s = Math.max(0, t.split(':').reduce((n, x) => n * 60 + Number(x), 0) + by); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`; }; return f(a) + m + f(b); });
+const moved = (vtt, by, speed = 1) => !by && speed === 1 || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => { const s = Math.max(0, t.split(':').reduce((n, x) => n * 60 + Number(x), 0) * speed + by); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`; }; return f(a) + m + f(b); });
 // ---- picture in picture ----
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
@@ -266,9 +266,9 @@ const buildApi = () => ({
   async castLoad(token, i, info) {
     const p = shared.plays.get(token); let s = p?.list[i]; if (!s || !caster.device) throw new Error('Nothing to send.');
     if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
-    const out = await player.prepare(s, { episode: p.episode, caps: caster.caps(), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+    const out = await player.prepare(s, { episode: p.episode, caps: caster.caps(), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.'); p.now = out.media ? { i, media: out.media, file: null, inside: null, hash: null } : null;
     const foreign = p.original && p.original !== 'en', want = info.subs !== undefined ? info.subs : foreign && (p.mode === 'original' || s.fit < 2) ? 'en' : null; let vtt = null;
-    if (want) { await api.subtitles(token, i); for (const [n, x] of p.subs.entries()) if (new RegExp(want === 'en' ? '^en' : `^${want}`, 'i').test(x.lang)) try { vtt = moved(await api.subtitleText(token, n), shared.api.subShift(p.item?.ref || info.ref || '')); break; } catch { /* try the next one */ } }
+    if (want) { await api.subtitles(token, i); for (const [n, x] of p.subs.entries()) if (new RegExp(want === 'en' ? '^en' : `^${want}`, 'i').test(x.lang)) try { const fit = (await api.subSync(token, n))?.[0], text = await api.subtitleText(token, n); vtt = fit?.sure ? moved(text, fit.shift + shared.api.subShift(`${p.item?.ref || info.ref || ''}|sync`), fit.speed) : moved(text, shared.api.subShift(`${p.item?.ref || info.ref || ''}|v2`)); break; } catch { /* try the next one */ } }
     return { ...await caster.play(out, s.headers, { ...info, vtt }), subs: !!vtt };
   },
   castCommand: (what, v) => caster.command(what, v),
