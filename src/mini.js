@@ -11,7 +11,7 @@ class Mini {
   constructor({ win, origin, getStage, getYouTube, emit, store }) {
     Object.assign(this, { win, origin, getStage, getYouTube, emit, store }); this.view = null;
     this.logFile = path.join(app.getPath('userData'), 'mini-player.log'); try { fs.writeFileSync(this.logFile, ''); } catch { /* only for troubleshooting */ }
-    ipcMain.on('mini', (e, cmd, arg) => { if (e.sender === this.controls?.webContents) this.command(cmd, arg); });
+    ipcMain.on('mini', (e, cmd, arg) => { if (e.sender === this.controls?.webContents) this.command(cmd, arg); else if (this.dot && !this.dot.isDestroyed() && e.sender === this.dot.webContents) this.dotCommand(cmd); });
     this.build();
   }
   log(...a) { try { fs.appendFileSync(this.logFile, `${new Date().toISOString()} ${app.getVersion()} ${a.join(' ')}\n`); } catch { /* ignore */ } }
@@ -64,7 +64,29 @@ class Mini {
       return true;
     } catch (e) { this.log('open failed', e.stack); return false; } finally { this.opening = false; }
   }
-  async tick() { const s = await this.run('return v?{w:v.videoWidth,h:v.videoHeight,paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0}:{gone:true}'); if (!this.view || !s) return; if (s.gone) return; this.reshape(s); this.controls.webContents.send('state', s); }
+  async tick() { const s = await this.run('return v?{w:v.videoWidth,h:v.videoHeight,paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0}:{gone:true}'); if (!this.view || !s) return; if (s.gone) return; if (this.tiny) { if (this.dot && !this.dot.isDestroyed()) this.dot.webContents.send('state', s); return; } this.reshape(s); this.controls.webContents.send('state', s); }
+  // Only the sound: the video goes away and a small round button stays on top, which brings it back
+  async shrink() {
+    if (!this.view || this.tiny) return false; this.stopDrag(); this.tiny = true; const D = 72, b = this.box.getBounds(), a = screen.getDisplayMatching(b).workArea;
+    if (!this.dot || this.dot.isDestroyed()) {
+      this.dot = new BrowserWindow({ width: D, height: D, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'Couchside sound', webPreferences: { preload: path.join(__dirname, 'mini-preload.js'), sandbox: true, contextIsolation: true } });
+      this.dot.on('close', e => { if (!this.quitting) { e.preventDefault(); this.grow(); } }); await this.dot.loadURL(this.origin + '/mini-dot.html').catch(e => this.log('dot failed', e.message));
+    }
+    if (!this.view || !this.tiny || this.quitting) { this.tiny = false; return false; }
+    const right = b.x + b.width / 2 > a.x + a.width / 2, low = b.y + b.height / 2 > a.y + a.height / 2; this.dot.setBounds({ x: right ? b.x + b.width - D : b.x, y: low ? b.y + b.height - D : b.y, width: D, height: D }); this.home = this.dot.getBounds();
+    this.dot.setAlwaysOnTop(true, 'screen-saver'); this.dot.showInactive(); this.box.hide(); this.tick(); this.log('small'); return true;
+  }
+  grow() {
+    if (!this.tiny) return; this.tiny = false; clearInterval(this.dotDrag); const d = this.dot.getBounds(); this.dot.hide(); if (!this.view) return;
+    // Moved while it was small: the video opens where the button is
+    if (Math.hypot(d.x - this.home.x, d.y - this.home.y) > 8) { const a = screen.getDisplayMatching(d).workArea, { width, height } = this.size, fit = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v))); this.box.setBounds({ x: fit(d.x + d.width / 2 > a.x + a.width / 2 ? d.x + d.width - width : d.x, a.x, a.x + a.width - width), y: fit(d.y + d.height / 2 > a.y + a.height / 2 ? d.y + d.height - height : d.y, a.y, a.y + a.height - height), width, height }); }
+    this.layout(); this.box.showInactive(); this.box.setAlwaysOnTop(true, 'screen-saver'); this.controls.webContents.send('state', { fresh: true }); this.log('back');
+  }
+  hideDot() { this.tiny = false; clearInterval(this.dotDrag); if (this.dot && !this.dot.isDestroyed()) this.dot.hide(); }
+  dotCommand(cmd) {
+    if (cmd === 'back') this.grow(); else if (cmd === 'drop') clearInterval(this.dotDrag);
+    else if (cmd === 'drag') { const c = screen.getCursorScreenPoint(), b = this.dot.getBounds(); clearInterval(this.dotDrag); this.dotDrag = setInterval(() => { const n = screen.getCursorScreenPoint(); this.dot.setBounds({ x: b.x + n.x - c.x, y: b.y + n.y - c.y, width: b.width, height: b.height }); }, 12); }
+  }
   // Puts the video back in the main window
   close() {
     if (!this.view) return;
@@ -75,10 +97,10 @@ class Mini {
       this.win.contentView.addChildView(v); if (this.css) { v.webContents.removeInsertedCSS(this.css).catch(() => { }); }
       this.onReturn(v);
     }
-    this.css = null; this.box.hide(); this.emit('mini', { on: false, youtube: this.isYouTube }); this.onMove(); this.log('closed');
+    this.css = null; this.hideDot(); this.box.hide(); this.emit('mini', { on: false, youtube: this.isYouTube }); this.onMove(); this.log('closed');
   }
   // The view is about to be destroyed
-  forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.box.hide(); this.emit('mini', { on: false, youtube: this.isYouTube, ended: true }); this.onMove(); return true; } return false; }
+  forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.hideDot(); this.box.hide(); this.emit('mini', { on: false, youtube: this.isYouTube, ended: true }); this.onMove(); return true; } return false; }
   stopDrag() { clearInterval(this.dragging); this.dragging = null; }
   command(cmd, arg) {
     if (cmd === 'toggle') this.run('if(v)v.paused?v.play():v.pause()').then(() => this.tick());
@@ -86,9 +108,10 @@ class Mini {
     else if (cmd === 'seek' && Number.isFinite(arg)) this.run(`if(v&&v.duration)v.currentTime=v.duration*${Math.min(0.999, Math.max(0, arg))}`).then(() => this.tick());
     else if (cmd === 'expand') { if (this.win.isMinimized()) this.win.restore(); this.win.show(); this.win.focus(); this.close(); }
     else if (cmd === 'close') { if (this.stay) this.onEnd(this.isYouTube); else this.run('if(v)v.pause()').then(() => this.close()); }
+    else if (cmd === 'small') this.shrink();
     else if (cmd === 'drag') { const c = screen.getCursorScreenPoint(), b = this.box.getBounds(); this.stopDrag(); this.dragging = setInterval(() => { const n = screen.getCursorScreenPoint(); this.box.setBounds({ x: b.x + n.x - c.x, y: b.y + n.y - c.y, ...this.size }); }, 12); }
     else if (cmd === 'drop') this.stopDrag();
   }
-  quit() { this.quitting = true; this.box.destroy(); }
+  quit() { this.quitting = true; clearInterval(this.dotDrag); if (this.dot && !this.dot.isDestroyed()) this.dot.destroy(); this.box.destroy(); }
 }
 module.exports = { Mini };

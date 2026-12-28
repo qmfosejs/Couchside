@@ -51,9 +51,14 @@ body:has(.ytbar) .deck,body:not(.docked):has(.player) .deck{visibility:hidden}
 .room:not(.worded):not(.full) .words{display:none}
 .deck.full{background:linear-gradient(#0000,#0b0605e6 55%);border-top:0;box-shadow:none;transition:opacity .4s,transform .4s}
 .desk-still .deck.full{opacity:0;transform:translateY(24px);pointer-events:none}.desk-still .room.full .told,.desk-still .room.full::after{opacity:0}.desk-still,.desk-still *{cursor:none}
-.desk-full #toasts{bottom:40px}
+.desk-full #toasts{bottom:136px}
 @media(prefers-reduced-motion:reduce){.deck.full,.room.full .told,.room.full::after{transition:none;transform:none}}
 .sleeve .label b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.listing .find p{display:none}
+/* what plays next, and the search over the desk */
+.menu.how{--tint:#fff;top:auto;z-index:60;background:#2a1913f5;border:1px solid #7a503366;min-width:270px;max-width:340px;color:#f6ead2}.menu.how button{display:grid;gap:2px;text-align:left}.menu.how small{color:#d9c3a3}.menu.how [aria-checked=true] b{color:#ffb52e}
+.room-find{display:none}.room.full .room-find{display:block;position:absolute;left:28px;top:24px;width:min(340px,29vw);z-index:3;transition:opacity .4s}.desk-still .room-find{opacity:0;pointer-events:none}
+.room-find label{display:flex;align-items:center;gap:10px;padding:0 16px;height:42px;border-radius:21px;background:#140d0b80;color:#f6ead2;opacity:.72;transition:opacity .2s,background .2s}.room-find:is(.open,:hover) label{opacity:1;background:#140d0be6}.room-find label svg{width:18px;height:18px;flex:none}.room-find input{flex:1;min-width:0;background:none;border:0;outline:0;color:inherit;font-size:15px}.room-find input::placeholder{color:#e6d6ba}.room-find label:focus-within{box-shadow:0 0 0 2px #ffb52e}
+.found{margin-top:8px;border-radius:14px;background:#140d0bee;overflow:hidden}.found:empty{display:none}.found p{padding:14px 18px;color:#d9c3a3}.found button{display:flex;align-items:center;gap:12px;width:100%;padding:8px 14px;text-align:left;color:#f6ead2}.found button:is(:hover,:focus-visible){background:#ffffff14}.found img{width:44px;height:44px;border-radius:4px;object-fit:cover;flex:none}.found span{display:grid;min-width:0}.found :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.found small{color:#d9c3a3}
 /* subscribing sits quietly beside the artist */
 .deck-by{display:flex;align-items:baseline;gap:12px}.deck-by .deck-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.deck-by .btn.sub{flex:none;padding:0;border:0;background:none;box-shadow:none;border-radius:0;min-height:0;font-size:13px;font-weight:600;color:var(--dim);opacity:.8}.deck-by .btn.sub:is(:hover,:focus-visible){color:var(--text);opacity:1;filter:none}.deck-by .btn.sub.on{color:var(--accent)}
 .sleeve .label .long{color:#f3d9a4}

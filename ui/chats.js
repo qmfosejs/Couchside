@@ -5,7 +5,9 @@ export const chatsBtn = h('button', { class: 'icon chats-btn', 'aria-label': 'Me
 let x = null, mail = null, dock = null, bubble = null, key = null, log = null, was = '', off = null, before = null, place = null; // key: the friend whose chat is open, or null for the list
 try { place = JSON.parse(localStorage.getItem('bubble')); } catch { /* starts in the corner */ }
 // ctx: { me, modal, body(message, name, shut) → what a message shows, invite(key), goFriends }
-export function setup(ctx) { x = ctx; chatsBtn.onclick = () => dock ? minimize() : open(null); }
+export function setup(ctx) { x = ctx; chatsBtn.onclick = () => dock ? minimize() : open(null);
+  // A press beside the messages closes them. Over a video a chat becomes its bubble, so it is still there while watching
+  addEventListener('pointerdown', e => { if (!dock || dock.contains(e.target) || chatsBtn.contains(e.target) || e.target.closest?.('.modal,.osk,#toasts,.chat-bubble')) return; key && document.querySelector('body:not(.docked) .player,.ytbar') ? minimize() : closeAll(); }, true); }
 const count = () => (mail?.friends || []).reduce((n, f) => n + f.unread, 0), few = n => n > 9 ? '9+' : n || '', now = () => document.hasFocus() && !document.hidden;
 export const isOpen = k => !!dock && key === k && now();
 // New state from the app: who has unread messages

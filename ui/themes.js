@@ -5,10 +5,10 @@ import { startLive, stopLive, parkName, relight } from './live.js';
 import { setTone, tone, onTone, deepen } from './tone.js';
 import { startShop, stopShop, shop } from './shop-sky.js';
 export const THEMES = [
-  { id: 'classic', name: 'Classic', about: 'Your own little cinema, with your profile color', dots: ['#15101d', '#241b31', '#ffb52e'], bar: '#0f0b16', bg: '#15101d', text: '#b5a9c2' },
-  { id: 'live', name: 'National park', about: 'The park nearest you, painted, with your real sun, season and weather', dots: ['#5fa9d0', '#f9b46c', '#24564a'], accent: '#f2a93b', bar: '#0f1830', bg: '#131b36', text: '#b9c2d6' },
-  { id: 'bookshop', name: 'Cozy bookshop', about: 'A painted shopfront and a sleepy cat, from sunrise to night', dots: ['#1d7a7e', '#e8902a', '#f6dca6'], accent: '#f2b544', bar: '#0b3138', bg: '#123f48', text: '#d9e6dc', posters: 'travel' },
-  { id: 'clean', name: 'Clean', about: 'Only the essentials: plain, quiet and quick, light or dark', dots: ['#ffffff', '#111314', '#8b9296'], bar: '#111314', bg: '#111314', text: '#a0a7ab' },
+  { id: 'classic', name: 'Classic', about: 'Your own little cinema, with your profile color', bar: '#0f0b16', bg: '#15101d', text: '#b5a9c2' },
+  { id: 'live', name: 'National park', about: 'The park nearest you, painted, with your real sun, season and weather', accent: '#f2a93b', bar: '#0f1830', bg: '#131b36', text: '#b9c2d6' },
+  { id: 'bookshop', name: 'Cozy bookshop', about: 'A painted shopfront and a sleepy cat, from sunrise to night', accent: '#f2b544', bar: '#0b3138', bg: '#123f48', text: '#d9e6dc', posters: 'travel' },
+  { id: 'clean', name: 'Clean', about: 'Only the essentials: plain, quiet and quick, light or dark', bar: '#111314', bg: '#111314', text: '#a0a7ab' },
 ];
 // Only for kid profiles
 const KID = [{ id: 'kids', bar: '#8fd0ef', bg: '#a9def8', text: '#15324c', accent: '#ffc93c' }, { id: 'kidspace', bar: '#141238', bg: '#1c1a4a', text: '#c9c5f2', accent: '#ffd04d' }];

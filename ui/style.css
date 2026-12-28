@@ -137,7 +137,9 @@ form{display:grid;gap:12px}
 .err{color:#ffa3a3}
 
 .modal{position:fixed;inset:0;z-index:40;background:#0c0812d9;display:grid;place-items:center;padding:24px}
-.modal>div{background:var(--raise);border-radius:12px;padding:32px;width:min(460px,100%);display:grid;gap:20px}
+.modal>div{background:var(--raise);border-radius:12px;padding:32px;width:min(460px,100%);display:grid;gap:20px;position:relative;max-height:calc(100vh - 48px);overflow:auto;overscroll-behavior:contain}
+/* the x stays in its corner while the window scrolls */
+.modal>div>.modal-x{order:-1;position:sticky;top:-18px;justify-self:end;width:36px;height:36px;margin:-18px -18px -38px 0;z-index:3;background:var(--raise);color:var(--dim);border-radius:50%}.modal-x svg{width:18px;height:18px}.modal-x:is(:hover,:focus-visible){color:var(--text)}.modal>div>h2:first-child{padding-right:26px}.modal.grass .modal-x{display:none}
 .modal h2{font-size:34px}
 .menu{position:fixed;z-index:30;top:70px;right:var(--edge);background:var(--raise);border-radius:8px;padding:8px;min-width:210px;display:grid;box-shadow:0 18px 50px #0009}
 .menu button{padding:10px 14px;border-radius:5px}.menu button:hover,.menu button:focus{background:color-mix(in srgb,var(--tint) 10.2%,#0000)}

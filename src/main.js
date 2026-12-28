@@ -141,7 +141,7 @@ let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
   setTimeout(() => {
     if (win.isDestroyed() || choosing || store.profile(shared.current)?.pip === false) return;
-    const f = BrowserWindow.getFocusedWindow(); if (!win.isMinimized() && f && f !== mini.box) return;
+    const f = BrowserWindow.getFocusedWindow(); if (!win.isMinimized() && f && f !== mini.box && f !== mini.dot) return;
     mini.open(false);
   }, 200);
 }
@@ -385,6 +385,9 @@ app.whenReady().then(async () => {
   win.on('blur', () => { mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { small = true; mini.log('minimize'); popOutIfAway(); });
   win.on('focus', () => { shared.autoSync(10e3); mini.log('focus'); updatePads(); settle(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
   win.on('restore', () => { if (small && !mini.stay) mini.close(); small = false; });
+  // The back and forward buttons of a mouse, wherever the pointer is
+  const travel = step => { if (frontView() === ui) emit('travel', step); else if (step < 0) { if (Date.now() - (travel.at || 0) < 250) return; travel.at = Date.now(); if (ytFront()) emit('yt-back'); else stage?.webContents.send('event', 'remote-act', 'back'); } };
+  win.on('app-command', (e, cmd) => { if (cmd !== 'browser-backward' && cmd !== 'browser-forward') return; e.preventDefault(); travel(cmd === 'browser-backward' ? -1 : 1); }); ipcMain.on('side-button', (e, step) => { if ((step === 1 || step === -1) && (e.sender === stage?.webContents || yt?.owns(e.sender) || tw?.owns(e.sender))) travel(step); });
   win.on('close', () => mini.quit());
   win.on('enter-full-screen', () => emit('fullscreen', true)); win.on('leave-full-screen', () => emit('fullscreen', false));
   if (!store.data.addons.length) await Promise.race([shared.addDefault(), new Promise(r => setTimeout(r, 5000))]);

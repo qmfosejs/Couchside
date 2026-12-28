@@ -121,8 +121,12 @@ async function whoPage(manage = false) { party.putAway(); tunes?.stop(); streams
 }
 const kidEdit = async id => { const { kidForm } = await import('./kids.js'); kidForm({ modal, colors, pictureField, id, confirmBox, saved: () => whoPage(true) }).catch(e => toast(e.message)); };
 function modal(...kids) {
-  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' }, h('div', {}, kids)), before = document.activeElement;
-  const off = onAction(a => { if (a === 'back') { close(); return true; } return !['up', 'down', 'left', 'right', 'accept'].includes(a); });
+  // A small x in the corner that stays in sight, and a press beside the window, both close it. Only a window marked data-keep has to be answered
+  const keep = kids.some(k => k?.matches?.('[data-keep]')), leave = () => (close.via || close)(), x = !keep && h('button', { class: 'icon modal-x', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: () => leave() }, icon('x'));
+  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' }, h('div', {}, kids, x)), before = document.activeElement;
+  // Not when something was typed, and not when a drag only ended out there
+  let typed = false, down = false; box.addEventListener('input', e => { if (e.target.matches('input:not([type=checkbox],[type=radio],[type=range],[type=search]),textarea')) typed = true; }); box.addEventListener('pointerdown', e => { down = e.target === box; }); box.addEventListener('click', e => { if (e.target === box && down && !typed && !keep && !box.classList.contains('grass')) leave(); down = false; });
+  const off = onAction(a => { if (a === 'back') { if (!keep) leave(); return true; } return !['up', 'down', 'left', 'right', 'accept'].includes(a); });
   const close = () => { off(); box.remove(); if (before?.isConnected) before.focus(); };
   document.body.append(box); focusFirst(box); return close;
 }
@@ -172,11 +176,11 @@ listeners['kid-time-up'] = () => kidUp(); listeners['kid-more'] = () => kid?.mor
 async function kidStart() {
   const o = await call('kidTopics').catch(() => []);
   const sheet = name => { const before = document.activeElement, body = h('div'), el = h('div', { class: 'sheet kid-sheet', role: 'dialog', 'aria-label': name }, h('button', { class: 'icon close', 'aria-label': 'Back', onclick: () => close() }, icon('back')), body), close = () => { el.remove(); sheetStack = sheetStack.filter(c => c !== close); if (before?.isConnected) before.focus(); }; sheetStack.push(close); document.body.append(el); focusFirst(el); return { body, close, open: () => el.isConnected }; };
-  const x = { me: () => me, main: () => main, modal, row, searchBar, topics: o, face: faceOf, go: id => go(id), leave: () => whoPage(), play, playButton, watch: (v, at) => watchYouTube(v, at), sheet };
+  trail = []; spot = -1; const x = { me: () => me, main: () => main, modal, row, searchBar, topics: o, face: faceOf, go: id => go(id), leave: () => whoPage(), play, playButton, watch: (v, at) => watchYouTube(v, at), sheet };
   kid = kidPages(x); const s = kidShell(x); main = h('main', { onscroll: () => s.top.classList.toggle('solid', main.scrollTop > 40) }); app.replaceChildren(h('div', { class: 'shell kid' }, s.back, s.top, main));
 }
 function shell() {
-  kid = null;
+  kid = null; trail = []; spot = -1;
   main = h('main', { onscroll: () => { top.classList.toggle('solid', main.scrollTop > 40); document.documentElement.style.setProperty('--deep', String(Math.min(.9, Math.max(0, main.scrollTop - 120) / 480).toFixed(2))); } });
   const top = h('div', { class: 'top' }, h('span', { class: 'mark' }, h('img', { src: 'logo.svg', alt: '', class: 'logo-mark' }), 'Couchside'),
     h('nav', { 'aria-label': 'Main' }, tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label))),
@@ -186,7 +190,17 @@ function shell() {
     h('button', { class: 'disc chip', style: { '--c': me.color }, 'aria-label': `${me.name}, switch profile`, onclick: () => whoPage() }, faceOf(me)));
   app.replaceChildren(h('div', { class: 'shell' }, top, main));
 }
+// The main pages someone went through, for the back and forward buttons of a mouse. Windows and titles are not pages
+let trail = [], spot = -1, travelling = false, wentAt = 0;
+function travel(step) {
+  if (!me || Date.now() - wentAt < 250 || document.querySelector('.who,.welcome,.time-up')) return; wentAt = Date.now(); if (document.querySelector('.modal.grass')) return; if (document.querySelector('.ytbar')) { if (step < 0) act('back'); return; }
+  for (const m of [...document.querySelectorAll('.modal')].reverse()) { m.querySelector('.modal-x')?.click(); if (m.isConnected) return; }
+  if (sheetStack.length) { closeSheets(); return; } // a title lies over its page: back shows the page
+  const ok = i => trail[i] && (kid || trail[i] === 'home' || !me.hidden?.includes(trail[i])); let i = spot + step; while (trail[i] && !ok(i)) i += step; if (!trail[i]) return; spot = i; travelling = true; try { go(trail[i]); } finally { travelling = false; }
+}
+listeners.travel = step => travel(step); addEventListener('mouseup', e => { if (e.button === 3 || e.button === 4) { e.preventDefault(); travel(e.button === 3 ? -1 : 1); } }, true);
 function go(id) {
+  if (!travelling && trail[spot] !== id) { trail = [...trail.slice(0, spot + 1), id].slice(-50); spot = trail.length - 1; }
   if (id === 'settings' && page !== id) openGroups.clear(); // tidy again each time
   page = id; browseToken++; main.scrollTop = 0; main.classList.remove('named');
   for (const b of document.querySelectorAll('[data-tab]')) b.dataset.tab === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
@@ -258,7 +272,7 @@ function saveButtons(get, cls) {
 }
 function askToEdit(then, sub = false) {
   const close = modal(h('h2', {}, sub ? 'Subscribe from Couchside' : 'Turn on Watch Later'), h('p', { class: 'note' }, 'Google needs to approve this once for your profile. Its page will say Couchside can manage your YouTube videos, ratings and comments, because Google has no smaller permission.' + (sub ? '' : ' Couchside keeps saved videos in a private playlist called Couchside Watch Later, since Google does not let apps use the built-in Watch Later list.')),
-    h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: guard(async () => { close(); toast('Approve it in your browser'); if (await call('youtubeConnect', true)) { await loadYouTube(); then(); } }) }, 'Continue'), h('button', { class: 'btn', onclick: () => close() }, 'Not now')));
+    h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: guard(async () => { close(); toast('Approve it in your browser'); if (await call('youtubeConnect', true)) { await loadYouTube(); then(); } }) }, 'Continue')));
 }
 function laterRow() {
   const slot = h('div', { id: 'later-row' });
@@ -352,7 +366,7 @@ function ytFix(p, then) {
   return h('div', { class: 'yt-fix', role: 'status' }, kids, err);
 }
 function weekly() {
-  const close = modal(h('h2', {}, 'Stop Google signing you out'), h('p', {}, 'While your Google key is marked “Testing”, Google ends its sign-ins after 7 days. One setting stops that.'), h('ol', { class: 'steps' }, h('li', {}, h('p', {}, 'Open Google’s page, signed in as the account that made the key.'), h('button', { class: 'btn', onclick: () => call('googlePage', 'audience') }, 'Open the page')), h('li', {}, h('p', {}, 'If it says “Testing”, press “Publish app”, then “Confirm”. If it already says “In production”, there is nothing to change.')), h('li', {}, h('p', {}, 'Come back and press Connect again. The new sign-in stays.'))), h('p', { class: 'note' }, 'Publishing does not make anything of yours public. The key is still only on this PC. Google may show a page that says it has not checked this app. That is your own key: choose Advanced, then continue.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => close() }, 'Done')));
+  const close = modal(h('h2', {}, 'Stop Google signing you out'), h('p', {}, 'While your Google key is marked “Testing”, Google ends its sign-ins after 7 days. One setting stops that.'), h('ol', { class: 'steps' }, h('li', {}, h('p', {}, 'Open Google’s page, signed in as the account that made the key.'), h('button', { class: 'btn', onclick: () => call('googlePage', 'audience') }, 'Open the page')), h('li', {}, h('p', {}, 'If it says “Testing”, press “Publish app”, then “Confirm”. If it already says “In production”, there is nothing to change.')), h('li', {}, h('p', {}, 'Come back and press Connect again. The new sign-in stays.'))), h('p', { class: 'note' }, 'Publishing does not make anything of yours public. The key is still only on this PC. Google may show a page that says it has not checked this app. That is your own key: choose Advanced, then continue.'));
 }
 function uploadsRow(grid = false) {
   const slot = h('div');
@@ -547,7 +561,7 @@ const squash = t => t.toLowerCase().replace(/\+|\bplus\b/g, '').replace(/[^a-z0-
 const findServices = (list, q) => { const t = squash(q); if (t.length < 3) return []; return list.map(s => ({ s, names: [s.name, ...s.also || []].map(squash) })).filter(x => x.names.some(n => n.startsWith(t))).map(x => ({ ...x.s, sure: x.names.includes(t) && !['max', 'prime', 'apple', 'amazon', 'peacock', 'acorn', 'shudder'].includes(t) })); };
 function serviceRow() {
   const slot = h('div', { id: 'services' });
-  slot.refresh = async () => { const list = (await allServices()).filter(s => me.services.includes(s.id)); slot.replaceChildren(...list.length ? [row('Streaming services', list.map(serviceTile), h('button', { class: 'btn quiet small', onclick: () => { const close = modal(h('h2', {}, `Streaming services for ${me.name}`), h('p', { class: 'note' }, 'Choose which buttons show on your Home page.'), servicePicker(() => slot.refresh()), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => close() }, 'Done'))); } }, 'Choose'))] : []); };
+  slot.refresh = async () => { const list = (await allServices()).filter(s => me.services.includes(s.id)); slot.replaceChildren(...list.length ? [row('Streaming services', list.map(serviceTile), h('button', { class: 'btn quiet small', onclick: () => { const close = modal(h('h2', {}, `Streaming services for ${me.name}`), h('p', { class: 'note' }, 'Choose which buttons show on your Home page.'), servicePicker(() => slot.refresh())); } }, 'Choose'))] : []); };
   slot.refresh(); return slot;
 }
 // The same services on Shows and Movies: a small line that always stays on top
@@ -785,7 +799,7 @@ async function watchYouTube(v, start) {
 }
 // Escape with nothing left to close leaves full screen
 const hdrScreen = matchMedia('(dynamic-range:high)'); if (!phone) { const tell = () => call('screenHdr', hdrScreen.matches).catch(() => { }); hdrScreen.addEventListener('change', tell); tell(); }
-let isFull = false; addEventListener('keydown', e => { if (e.key === 'Escape' && isFull && !document.querySelector('.modal,.sheet,.dock,.osk,.player,.ytbar')) { e.stopImmediatePropagation(); call('fullscreen', 'menu').catch(() => { }); } }, true);
+let isFull = false; addEventListener('keydown', e => { if (e.key === 'Escape' && isFull && !document.querySelector('.modal,.sheet,.dock,.osk,.player,.ytbar,.menu.how,.room-find.open')) { e.stopImmediatePropagation(); call('fullscreen', 'menu').catch(() => { }); } }, true);
 listeners.fullscreen = on => { isFull = on; tunes?.screenIs(on); if (!on && document.querySelector('.ytbar')) call('youtubeImmersive', false); };
 
 // ---------- settings ----------
@@ -879,7 +893,7 @@ function toSetting(sel) { closeSheets(); if (page !== 'settings') go('settings')
 // Every version and what it brought, newest first
 async function showVersions(now) {
   const l = await fetch('versions.json').then(r => r.json()).catch(() => []), short = String(now).replace(/^(\d+\.\d+)\.0$/, '$1'); const item = (x, i) => { const inside = h('ul', {}, x.notes.map(n => h('li', {}, n))), b = h('button', { class: 'fold-head', 'aria-expanded': String(i === 0), ...(i === 0 && { 'data-first': '' }), onclick: () => { inside.hidden = !inside.hidden; b.setAttribute('aria-expanded', String(!inside.hidden)); } }, h('span', {}, h('b', {}, `Version ${x.v}`), h('small', {}, `${x.on ? new Date(x.on).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Just out'}${x.v === short ? ', the one you have' : ''}`)), icon('down2')); inside.hidden = i !== 0; return h('div', { class: 'fold version' }, b, inside); };
-  const close = modal(h('h2', {}, 'What changed in every version'), h('div', { class: 'versions' }, l.map(item)), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => close() }, 'Done')));
+  const close = modal(h('h2', {}, 'What changed in every version'), h('div', { class: 'versions' }, l.map(item)));
 }
 async function settingsPage() {
   const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap));
@@ -913,7 +927,7 @@ async function settingsPage() {
       h('section', { id: 'connection-settings' }, h('h2', {}, 'Connections'), h('p', { class: 'note' }, 'Something slow to load? This tests your internet, each add-on, and the service or torrent behind the last video, and tells you which one is the problem. The speed test downloads a little from Cloudflare.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => go('connections') }, 'Check connections'))), ...phone || me.kid ? [] : [reports.reportSection()],
       h('section', { 'data-g': 'watch' }, h('h2', {}, `Picture in picture for ${me.name}`), h('p', { class: 'note' }, phone ? 'Keeps shows, movies and YouTube playing in a corner when you go back to the menus, and in a small window over your other apps when you leave Couchside.' : 'Keeps shows, movies and YouTube playing in a small window on top when you go back to the menus, minimize Couchside or switch to another window. The button in its corner brings it back to full size.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Automatic'], [false, 'Only when I press the button']].map(([v, l]) => h('button', { 'aria-pressed': String(me.pip === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { pip: v }); draw(); }) }, l)))),
       kidSection({ modal, colors, pictureField, face: faceOf, me, confirmBox, changed: () => { } }),
-      h('section', { id: 'theme-settings' }, h('h2', {}, `Theme for ${me.name}`), h('div', { class: 'themes', role: 'group' }, THEMES.map(t => h('button', { class: 'theme-card', 'aria-pressed': String(me.theme === t.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { theme: t.id }); applyTheme(me); draw(); }) }, h('i', {}, t.dots.map(c => h('b', { style: { background: c } }))), h('span', {}, h('b', {}, t.name), h('small', {}, t.about))))),
+      h('section', { id: 'theme-settings' }, h('h2', {}, `Theme for ${me.name}`), h('div', { class: 'themes looks', role: 'group' }, THEMES.map(t => h('button', { class: 'theme-card', 'aria-pressed': String(me.theme === t.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { theme: t.id }); applyTheme(me); draw(); }) }, h('img', { src: `assets/themes/previews/${t.id}.webp`, alt: '', width: '720', height: '444', loading: 'lazy' }), h('span', {}, h('b', {}, t.name), h('small', {}, t.about))))),
         h('h3', {}, 'Light or dark'), h('p', { class: 'note' }, 'Works with every theme. In the National park, dark is always night and light is always day. The bookshop keeps its painted walls and changes the street outside.'), h('div', { class: 'choices', id: 'tone', role: 'group', 'aria-label': 'Light or dark' }, TONES.map(([v, l]) => h('button', { 'aria-pressed': String((me.tone || 'theme') === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { tone: v }); applyTheme(me); draw(); }) }, l))),
         h('h3', {}, 'Featured titles'), h('p', { class: 'note' }, 'How big the featured show or movie is on your pages.'), h('div', { class: 'choices', role: 'group', id: 'hero-size', 'aria-label': 'Featured titles' }, [['large', 'Large'], ['medium', 'Medium'], ['small', 'Small']].map(([v, l]) => h('button', { 'aria-pressed': String(document.documentElement.dataset.hero === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { hero: v }); applyTheme(me); draw(); }) }, l))),
         h('h3', {}, 'Posters'), h('p', { class: 'note' }, 'For shows and movies, with any theme. YouTube thumbnails always stay as they are.'), h('div', { class: 'themes', id: 'poster-styles', role: 'group', 'aria-label': 'Posters' }, posterChoices(me).map(c => h('button', { class: 'theme-card', 'data-style': c.id, 'aria-pressed': String(me.posters === c.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { posters: c.id }); applyTheme(me); draw(); }) }, h('div', { class: 'samples', 'aria-hidden': 'true' }, c.pics), h('span', {}, h('b', {}, c.name), h('small', {}, c.about)))))),

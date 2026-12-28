@@ -9,3 +9,5 @@ if (window === window.top) {
   const say = x => ipcRenderer.send('twitch-control', x), act = { 0: () => { const v = video(); if (v) v.paused ? v.play() : v.pause(); }, 1: () => say('back'), 2: () => say('chat'), 3: () => say('full'), 12: () => { const v = video(); if (v) v.volume = Math.min(1, v.volume + .1); }, 13: () => { const v = video(); if (v) v.volume = Math.max(0, v.volume - .1); } };
   const held = new Set(); let first = true; setInterval(() => { for (const p of navigator.getGamepads()) if (p) p.buttons.forEach((b, i) => { if (b.pressed && !held.has(i)) { held.add(i); if (!first && document.hasFocus()) act[i]?.(); } else if (!b.pressed) held.delete(i); }); first = false; }, 60);
 }
+// The side buttons of a mouse
+addEventListener('mouseup', e => { if (!e.isTrusted || e.button !== 3 && e.button !== 4) return; e.preventDefault(); e.stopImmediatePropagation(); ipcRenderer.send('side-button', e.button === 3 ? -1 : 1); }, true);

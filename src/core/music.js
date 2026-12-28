@@ -55,6 +55,11 @@ function yours({ liked = [], lists = [], played = [], rated = [] }, no = new Set
   const had = new Set(), all = []; for (const s of [...L, ...R, ...own.flatMap(l => l.songs), ...P]) if (!had.has(same(s))) { had.add(same(s)); all.push(s); }
   return { liked: L, lists: own, played: P, all, artists: [...by.values()].sort((a, b) => b.weight - a.weight).map(a => ({ name: a.name, weight: a.weight, seed: a.songs[0] })) };
 }
+// Songs by one artist, also where others sing along
+const byWho = a => flat(a).split(/ and | x | feat | ft | featuring | with /).map(x => x.trim()).filter(Boolean);
+const only = (list, artist) => { const a = flat(artist), b = byWho(String(artist).replace(/,/g, ' and ')); return list.filter(s => { const x = flat(s.artist); return x === a || byWho(String(s.artist).replace(/,/g, ' and ')).some(y => y === a || b[0] === y); }); };
+// Two from the scene, then one by the artist
+function weave(others, theirs) { const o = [...others], t = [...theirs], out = []; while (o.length || t.length) { out.push(...o.splice(0, 2), ...t.splice(0, 1)); } return out; }
 // Known artists come forward, new ones stay in between so there is always something to find
 function familiar(list, artists) { const know = new Set(artists.map(a => flat(a.name))), a = list.filter(s => know.has(flat(s.artist))), b = list.filter(s => !know.has(flat(s.artist))), out = []; while (a.length || b.length) { out.push(...a.splice(0, 2), ...b.splice(0, 1)); } return out; }
 const shuffle = (l, r = Math.random) => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
@@ -81,6 +86,15 @@ class Music {
   }
   async keep(key, make) { const h = this.kept.get(key); if (h) return h; const p = make(); this.kept.set(key, p); p.catch(() => this.kept.delete(key)); if (this.kept.size > 400) this.kept.delete(this.kept.keys().next().value); return p; }
   cover(s, country = 'US') { if (isLong(s)) return Promise.resolve(null); return this.keep('c' + same(s), async () => { const r = await this.ask('covers', `https://itunes.apple.com/search?${new URLSearchParams({ term: `${s.artist} ${s.title}`.slice(0, 200), entity: 'song', limit: '12', country })}`); return pickCover(r?.results, s); }); }
+  // Artists with the same sound, from Deezer's public catalog. Only the artist's name is asked for; the songs themselves come from YouTube
+  scene(artist) {
+    return this.keep('s' + flat(artist), async () => {
+      for (const name of [...new Set([String(artist), String(artist).split(/,| & | x | feat\.? | ft\.? /i)[0].trim()])].filter(Boolean)) {
+        const r = await this.ask('scene', `https://api.deezer.com/search/artist?${new URLSearchParams({ q: name.slice(0, 100), limit: '8' })}`), hit = (Array.isArray(r?.data) ? r.data : []).filter(x => flat(x.name) === flat(name)).sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))[0]; if (!Number.isInteger(hit?.id)) continue;
+        const l = await this.ask('scene', `https://api.deezer.com/artist/${hit.id}/related?limit=30`), names = (Array.isArray(l?.data) ? l.data : []).map(x => String(x.name || '').slice(0, 100)).filter(n => n && flat(n) !== flat(name)); if (names.length) return names.slice(0, 30);
+      } return [];
+    });
+  }
   words(s) {
     if (isLong(s)) return Promise.resolve({ none: 'mix' });
     return this.keep('w' + s.id + Math.round(s.duration || 0), async () => {
@@ -94,4 +108,4 @@ class Music {
   }
 }
 const CRATES = [['sixties', 'Sixties', '1960s hits song'], ['seventies', 'Seventies', '1970s hits song'], ['eighties', 'Eighties', '1980s hits official video'], ['nineties', 'Nineties', '1990s hits official video'], ['road', 'Road trip', 'road trip song classic rock official'], ['night', 'Late night', 'late night r&b song official audio'], ['new', 'New arrivals', 'new song official video this week'], ['rock', 'Rock', 'rock song official video'], ['hiphop', 'Hip hop', 'hip hop song official video'], ['country', 'Country', 'country song official video'], ['soul', 'Soul and funk', 'soul funk song official audio'], ['jazz', 'Jazz', 'jazz standard official audio'], ['indie', 'Indie', 'indie song official video'], ['electronic', 'Electronic', 'electronic song official video'], ['blues', 'Blues', 'blues song official audio'], ['classical', 'Classical', 'classical piece official audio']];
-module.exports = { Music, found, longs, isLong, songOf, isSong, songs, mixOf, arrange, pickCover, readLrc, same, tidy, flat, yours, familiar, shuffle, CRATES };
+module.exports = { Music, only, weave, found, longs, isLong, songOf, isSong, songs, mixOf, arrange, pickCover, readLrc, same, tidy, flat, yours, familiar, shuffle, CRATES };

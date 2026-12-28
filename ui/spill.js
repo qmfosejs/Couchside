@@ -28,7 +28,7 @@ function piece(x, p, i) {
 }
 export async function spill(modal, span, open) {
   const title = h('h2'), sum = h('p', { class: 'note' }), pile = h('div', { class: 'spill-pile' }), list = h('div', { class: 'spill-list' }), tabs = h('div', { class: 'choices', role: 'group', 'aria-label': 'Time' }, Object.entries(NAMES).map(([k, l]) => h('button', { 'data-k': k, onclick: () => show(k) }, l)));
-  const close = modal(title, tabs, sum, pile, list, h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => close() }, 'Close')));
+  const close = modal(title, tabs, sum, pile, list);
   async function show(k) {
     for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === k)); const r = await call('watchDetails', k), most = r.items[0]?.secs || 1, go = x => { close(); open(x.item); };
     title.textContent = `${NAMES[k]}: ${hours(r.total)}`; sum.textContent = !r.items.length ? r.total >= 60 ? 'Couchside only started noting what you watch with this version, so this fills in from now on.' : 'Nothing yet. Watch something and it lands here.' : r.before >= 300 ? `${hours(r.before)} of this is from before Couchside noted what you watch.` : `Bigger ${themed() === 'bookshop' ? 'flowers' : themed() === 'live' ? 'ones' : 'pieces'} are what you watched longest.`;

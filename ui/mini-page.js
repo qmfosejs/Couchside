@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id), body = document.body; let hide, paused = false;
 const wake = (ms = 2200) => { body.classList.add('show'); clearTimeout(hide); hide = setTimeout(() => { if (!paused) body.classList.remove('show'); }, ms); };
 const clock = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
-const act = { play: () => mini.send('toggle'), back: () => mini.send('skip', -10), fwd: () => mini.send('skip', 10), expand: () => mini.send('expand'), close: () => mini.send('close') };
+const act = { play: () => mini.send('toggle'), back: () => mini.send('skip', -10), fwd: () => mini.send('skip', 10), expand: () => mini.send('expand'), small: () => mini.send('small'), close: () => mini.send('close') };
 for (const id in act) $(id).onclick = () => { wake(); act[id](); };
 $('line').onclick = e => { const r = $('line').getBoundingClientRect(); mini.send('seek', (e.clientX - r.left) / r.width); };
 const pad = document.querySelector('.pad'); let from = null, moved = 0;

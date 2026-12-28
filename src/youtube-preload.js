@@ -64,3 +64,5 @@ if (window === window.top) {
     first = false;
   }, 40);
 }
+// The side buttons of a mouse
+addEventListener('mouseup', e => { if (!e.isTrusted || e.button !== 3 && e.button !== 4) return; e.preventDefault(); e.stopImmediatePropagation(); ipcRenderer.send('side-button', e.button === 3 ? -1 : 1); }, true);

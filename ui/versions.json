@@ -1,7 +1,23 @@
 [
  {
+  "v": "1.46",
+  "on": "2026-12-28T21:16:01Z",
+  "notes": [
+   "Music",
+   "Choose what plays next: only that artist, that artist and similar ones, or other artists from the same scene",
+   "A small search field in full screen, which comes and goes with the controls",
+   "Floating video",
+   "New button: hide the video and just listen. A small round button brings it back",
+   "Easier to use",
+   "Press anywhere outside a window to close it, or the small x in its corner. No more big Close buttons, and messages close the same way",
+   "The back and forward buttons on your mouse go between the main pages",
+   "Settings shows a real picture of every theme",
+   "To find similar artists, Couchside asks Deezer's public catalog, with only the artist's name."
+  ]
+ },
+ {
   "v": "1.45.1",
-  "on": "2026-12-28T20:27:15Z",
+  "on": "2026-12-28T20:53:30Z",
   "notes": [
    "The music player, simpler",
    "Only the title and the artist are shown",

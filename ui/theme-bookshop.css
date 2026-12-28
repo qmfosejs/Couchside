@@ -35,7 +35,7 @@
 /* shelves: the board sits right under the pictures, and the names read like shelf labels below it */
 /* the featured title, framed */
 /* choosing a theme */
-.themes{display:flex;flex-wrap:wrap;gap:14px}.theme-card{width:236px;border-radius:8px;overflow:hidden;background:#ffffff14}.theme-card[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}.theme-card i{display:grid;grid-template-columns:3fr 2fr 1fr;height:74px}.theme-card>span{display:grid;padding:11px 14px 13px}.theme-card>span small{color:var(--dim);font-size:14px}
+.themes{display:flex;flex-wrap:wrap;gap:14px}.theme-card{width:236px;border-radius:8px;overflow:hidden;background:#ffffff14}.theme-card[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}.theme-card>span{display:grid;padding:11px 14px 13px}.theme-card>span small{color:var(--dim);font-size:14px}
 [data-theme=bookshop] :is(.tub strong,.clock,.digits){font-family:'Playpen Sans',sans-serif;font-weight:700;font-variant-numeric:lining-nums tabular-nums}
 [data-theme=bookshop] .couch .tubs{gap:0;grid-template-columns:repeat(4,min(8.400vw,158px))}[data-theme=bookshop] .tub .back{fill:color-mix(in srgb,var(--deepen) 60%,#0000)}
 [data-theme=bookshop] .front~.board:not(:has(>.couch:first-child)){padding-top:min(41vw,790px)}[data-theme=bookshop] .board>.hero-slot:first-child,[data-theme=bookshop] .board>[data-row=hero]:first-child{padding-top:84px}[data-theme=bookshop] .front~.board>.hero-slot:first-child,[data-theme=bookshop] .front~.board>[data-row=hero]:first-child{padding-top:0}
@@ -48,3 +48,4 @@
 [data-theme=bookshop] .mark{font-weight:700;font-size:29px}[data-theme=bookshop] .row h2{font-size:27px;line-height:1.25}[data-theme=bookshop] .couch :is(.tub span,.note,.legend){color:var(--text)}[data-theme=bookshop] .cal-cell.past{opacity:1}[data-theme=bookshop] .cal-cell.past .num{color:var(--dim)}[data-theme=bookshop] .cal-cell.past .minis{opacity:.45}[data-theme=bookshop] .btn{font-weight:650}[data-theme=bookshop] .top nav button{font-weight:600}
 .vases>.tubs,.vases>header,.vases>.note{pointer-events:none}.vases .tub{pointer-events:auto}
 [data-theme=bookshop][data-hour=day]{--sh:80%}[data-theme=bookshop][data-hour=dawn]{--sh:68%}[data-theme=bookshop] .couch:first-child .tub strong{white-space:nowrap;font-size:clamp(17px,1.650vw,27px)}
+.themes.looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));max-width:1320px}.themes.looks .theme-card{width:auto}.theme-card img{display:block;width:100%;height:auto}

@@ -40,3 +40,10 @@ test('YouTube’s own note on music is read from both kinds of results', () => {
   const { extractVideos } = require('../src/core/youtube'), r = (id, icon) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: id }] }, lengthText: { simpleText: '3:20' }, thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { style: 'DEFAULT', ...(icon && { icon: { iconType: icon } }) } }] } }), l = (id, icon) => ({ lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: id, metadata: { lockupMetadataViewModel: { title: { content: id } } }, contentImage: { thumbnailViewModel: { overlays: [{ thumbnailBadgeViewModel: { text: '3:20', ...(icon && { icon: { sources: [{ clientResource: { imageName: icon } }] } }) } }] } } } });
   assert.deepEqual(extractVideos([r('a', 'MUSIC'), r('b'), l('c', 'MUSIC'), l('d')]).map(x => x.music), [true, false, true, false]);
 });
+
+test('one artist’s own songs, two from the scene for each of theirs, and who belongs to the scene', async () => {
+  const l = [['Mac Miller', 'Weekend'], ['Mac Miller & Anderson .Paak', 'Dang'], ['Kid Cudi', 'Day'], ['Mac', 'No'], ['Kendrick Lamar, Mac Miller', 'Fight']].map(([artist, title], i) => ({ id: 'i' + i, artist, title }));
+  assert.deepEqual(M.only(l, 'Mac Miller').map(s => s.title), ['Weekend', 'Dang', 'Fight']); assert.deepEqual(M.weave(['a', 'b', 'c', 'd', 'e'], [1, 2]), ['a', 'b', 1, 'c', 'd', 2, 'e']);
+  const asked = [], m = new M.Music({ pause: 0, fetch: async u => { asked.push(String(u)); return new Response(JSON.stringify(/related/.test(u) ? { data: [{ name: 'Kid Cudi' }, { name: 'Mac Miller' }, { name: 'Logic' }] } : { data: [{ id: 5, name: 'Mac Miller Tribute', nb_fan: 9e9 }, { id: 7, name: 'MAC MILLER', nb_fan: 3 }] })); } });
+  assert.deepEqual(await m.scene('Mac Miller'), ['Kid Cudi', 'Logic']); assert.match(asked[1], /artist\/7\/related/); await m.scene('mac miller'); assert.equal(asked.length, 2); assert.deepEqual(await new M.Music({ pause: 0, fetch: async () => new Response('{"error":{"code":4}}') }).scene('X'), []);
+});

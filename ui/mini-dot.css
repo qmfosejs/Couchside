@@ -1,0 +1,6 @@
+*{box-sizing:border-box;margin:0}html,body{height:100%;background:transparent;overflow:hidden}
+button{all:unset;box-sizing:border-box;position:fixed;inset:8px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;background:#1b1426e6;border:2px solid #ffb52e;box-shadow:0 2px 8px #0008;opacity:.82;transition:opacity .15s,transform .15s}
+button:is(:hover,:focus-visible){opacity:1;transform:scale(1.06)}button:focus-visible{outline:2px solid #fff}
+i{width:4px;height:20px;border-radius:2px;background:#ffb52e;transform:scaleY(.3)}.on i{animation:beat 1s ease-in-out infinite alternate}i:nth-child(2){animation-delay:-.6s!important}i:nth-child(3){animation-delay:-.25s!important}i:nth-child(4){animation-delay:-.8s!important}
+@keyframes beat{0%{transform:scaleY(.25)}50%{transform:scaleY(.95)}100%{transform:scaleY(.45)}}
+@media(prefers-reduced-motion:reduce){.on i{animation:none;transform:scaleY(.7)}button{transition:none}}

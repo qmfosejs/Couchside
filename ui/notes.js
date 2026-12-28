@@ -21,7 +21,7 @@ export async function refresh() {
 }
 export function clear() { state = { out: [], soon: [], gone: [], history: false }; told = new Set(); draw(); }
 function open() {
-  const box = h('div', { class: 'notes' }), close = ctx.modal(h('h2', {}, 'Notifications'), box, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { close(); ctx.goCalendar(); } }, icon('calendar'), 'Open calendar'), h('button', { class: 'btn quiet', 'data-first': '', onclick: () => close() }, 'Close')));
+  const box = h('div', { class: 'notes' }), close = ctx.modal(h('h2', {}, 'Notifications'), box, h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-first': '', onclick: () => { close(); ctx.goCalendar(); } }, icon('calendar'), 'Open calendar')));
   box.closest('.modal').classList.add('corner-box');
   const row = (n, pic, title, text, act) => { const el = h('div', { class: `notice${n.read ? '' : ' new'}` }, h('button', { class: 'notice-main', onclick: () => { close(); act(); } }, pic, h('div', {}, h('b', {}, title), h('span', {}, text))), h('button', { class: 'icon', 'aria-label': `Dismiss ${title}`, title: 'Dismiss', onclick: async () => { await call('dismissAlert', n.key); await refresh(); paint(); } }, icon('x'))); return el; };
   const paint = () => {
