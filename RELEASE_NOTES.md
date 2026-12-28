@@ -1,16 +1,11 @@
-Couchside 1.40
+Couchside 1.41
 
-Music, a new tab at a cozy desk
-- The record spins with the song, its cover lies on the desk, and the video plays on an old TV
-- The window shows your own weather and time of day
-- Built from your own YouTube: liked songs, playlists, stations and a mix
-- Search a song to start a station. Thumbs up and down teach it
-- It keeps playing while you look around
-- Listening room: the desk with the words in time
+Every theme is newly painted, in much finer detail
+- National park: Mount Rainier through dawn, day, sunset and night, with autumn color and winter snow. Desert, coast, lake, prairie, mountain and wetland scenes stand in for many other parks
+- Your real sun, moon, clouds, rain, snow and fog move through the scene
+- Cozy bookshop: a new storefront at four times of day, painted vases, and a new cat that still yawns when you click it
+- Classic: your own little cinema, light or dark, with Couch time on its screen
+- Kids: storybook hills, a village on the moon, and new pictures for every topic
 
-Twitch, a new tab
-- Watch any channel with its chat beside it. In full screen, chat pops up as bubbles
-
-Better
-- Setup now asks new people if Couchside may send problem reports. Everyone else can choose in Settings, under Help
-- Don’t want a new tab? Turn it off under Tabs in Settings
+Good to know
+- Parks with a famous shape of their own, like Crater Lake or the redwoods, keep their poster look for now

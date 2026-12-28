@@ -39,3 +39,10 @@ test('someone declined once is not asked about again', () => {
   const p = { id: 'a', name: 'Brandon' }, post = createPost({ store: { save() { }, soon() { } }, profile: () => p, emit() { }, seal: JSON.stringify, unseal: JSON.parse, fetch: async () => { throw new Error('away'); }, meet: { up: true, say: () => 1, listen(t, f) { this.f = f; return () => { }; } } }); assert.ok(post.api.postCode()); post.stop();
   const me = JSON.parse(p.post.key), x = L.make(), meet = { up: 1, say: () => 1, listen: (t, f) => { meet.f = f; return () => { }; } }, q = createPost({ store: { save() { }, soon() { } }, profile: () => p, emit() { }, seal: JSON.stringify, unseal: JSON.parse, fetch: async () => { throw new Error('away'); }, meet }); q.start(); const hi = id => meet.f(L.seal(x, me.x, { id, n: 'Pest', k: 'hello' })); hi('aaaaaaaa1'); assert.equal(q.api.postState().asks.length, 1); q.api.postDecline(x.x); hi('aaaaaaaa2'); assert.equal(q.api.postState().asks.length, 0); q.stop();
 });
+
+test('every picture that a theme names is really there', () => {
+  const fs = require('fs'), path = require('path'), ui = path.join(__dirname, '..', 'ui'), all = fs.readdirSync(ui).filter(f => /\.(js|css)$/.test(f)).map(f => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n'), names = [...all.matchAll(/(?:assets\/themes|art)\/[\w/-]+\.webp/g)].map(m => m[0]), T = 'assets/themes/';
+  for (const h of ['dawn', 'day', 'dusk', 'night', 'cat-asleep', 'cat-yawn', 'cat-tail', 'snow', 'vase1', 'vase2', 'vase3', 'vase4']) names.push(`${T}cozy-bookshop/${h}.webp`); for (const h of ['learning', 'science', 'animals', 'math', 'stories', 'art', 'move', 'songs', 'cartoons']) names.push(`${T}kids/${h}.webp`);
+  for (const h of ['day', 'dusk', 'dawn', 'night', 'autumn', 'winter']) names.push(`${T}national-park/rainier/${h}.webp`); for (const p of ['coast', 'desert', 'lake', 'mountains', 'plains', 'wetland']) for (const h of ['day', 'night']) names.push(`${T}national-park/${p}/${h}.webp`);
+  for (const n of new Set(names)) assert.ok(fs.statSync(path.join(ui, n)).size > 500, n);
+});
