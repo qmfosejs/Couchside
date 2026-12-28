@@ -3,6 +3,8 @@ import { h, icon, call } from './lib.js';
 
 export function walkthrough({ root, onBack, create, profile, done, bySelf, stremio, youtube, canLeave, phone, guide, offer }) {
   let trail = [], timer = null, alive = true, chosen = null; // channels followed so far
+  // Problem reports are a question for each PC, asked here once. Whoever skips setup finds it in Settings
+  let ask = false; if (!phone) call('reportsState').then(r => { ask = r.on === null && !r.own; }, () => { });
   const off = onBack(() => { if (trail.length > 1) back(); return true; });
   const stop = () => { alive = false; clearInterval(timer); off(); };
   const watch = (fn, ms = 2500) => { clearInterval(timer); let busy = false; timer = setInterval(async () => { if (busy) return; busy = true; try { await fn(); } catch { /* look again */ } busy = false; }, ms); };
@@ -10,7 +12,7 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, strem
   const back = () => { trail.pop(); show(trail.pop()); };
 
   function show(s) {
-    if (!alive) return; if (s === 'history' && !offer()) s = 'done'; clearInterval(timer); trail.push(s); const v = screens[s]();
+    if (!alive) return; if (s === 'history' && !offer()) s = 'done'; if (s === 'done' && ask) s = 'reports'; clearInterval(timer); trail.push(s); const v = screens[s]();
     const err = h('p', { class: 'err', role: 'alert' });
     const press = (b, fn) => async e => { e?.preventDefault?.(); b.disabled = true; err.textContent = ''; try { await fn(); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } };
     const button = ({ label, act, quiet }, first) => { const b = h('button', { class: `btn ${quiet ? 'quiet' : first ? 'main' : ''}`, type: 'button', ...(first && !v.field && { 'data-first': '' }) }, label); b.onclick = press(b, act); return b; };
@@ -74,6 +76,10 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, strem
 
     history: () => ({ part: 2, title: 'Carry on videos from your phone?', text: 'Couchside can bring in your real YouTube history and where you stopped, so videos you started on your phone or TV wait for you here. It uses a small add-on for the free Firefox browser, and takes a few minutes.', skip: 'done',
       buttons: [{ label: 'Yes, show me how', act: () => guide() }, { label: 'Next', act: () => show('done') }] }),
+
+    reports: () => { const say = v => async () => { await call('reportsOn', v); ask = false; trail.pop(); show('done'); }; return { part: 3, title: 'Help fix problems?', text: 'When something in Couchside breaks, it can send a short note to the person who makes it, so it gets fixed without you having to say anything.',
+      list: ['The note holds the error, Couchside’s version and your Windows version.', 'It never holds your name, what you watch, your links or your messages.', 'Only the maker can open it, and you can change your mind in Settings, under Help.'],
+      buttons: [{ label: 'Yes, send them', act: say(true) }, { label: 'No thanks', act: say(false) }] }; },
 
     done: () => ({ part: 3, title: `You’re all set, ${profile().name}`, text: 'Here is all you need to know:',
       list: ['To watch something, press its picture, then press Play.', 'To find something, press the magnifying glass at the top.', 'To go back, press the arrow in the top left corner.', 'If you stop halfway, it waits for you under Continue watching.'],

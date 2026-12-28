@@ -5,7 +5,7 @@ const addons = require('./addons'), { TitleIndex, group, normTitle } = require('
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
+const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), M = require('./music'), W = require('./twitch'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
 const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false, reading = false, aheadDay = { day: '', n: 0 }; const plays = new Map(), writing = new Map();
 // ---- shaping data for the interface ----
@@ -52,12 +52,14 @@ const youtube = id => new YouTube(url => d.youtubePage(id, url));
 // ---- each profile's own YouTube account ----
 const seal = v => d.encrypt(JSON.stringify(v));
 const unseal = v => { try { return v ? JSON.parse(d.decrypt(v)) : null; } catch { return null; } };
-const accounts = new Map();
+const mineOf = new Map(), twitches = new Map(); function twitch(p) { if (!d.twitchClient) return null; if (!twitches.has(p.id)) twitches.set(p.id, new W.Twitch({ client: d.twitchClient, tokens: unseal(p.twitch), save: t => { p.twitch = t ? seal(t) : null; store.save(); }, fetch: d.twitchFetch || fetch })); return twitches.get(p.id); }
+const accounts = new Map(), music = new M.Music(d.music || {});
+const tunes = () => { const p = profile(); return p.music ||= { stations: [], taste: {}, recent: [] }; }, song = s => { if (!s || !/^[\w-]{11}$/.test(s.id || '')) throw new Error('This song could not be found.'); const t = (x, n) => String(x || '').slice(0, n); return { id: s.id, title: t(s.title, 140), artist: t(s.artist, 100), duration: Number(s.duration) || 0, thumb: `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`, channelId: /^UC[\w-]{22}$/.test(s.channelId || '') ? s.channelId : null, ...(/^https:\/\/is\d-ssl\.mzstatic\.com\//.test(s.art || '') && { art: t(s.art, 400) }) }; };
 function account(p) {
   if (!accounts.has(p.id)) { const s = unseal(p.google); accounts.set(p.id, s?.refresh ? new google.Account(s.client, s.refresh, p.laterList, id => { p.laterList = id; store.soon(); }) : null); }
   return accounts.get(p.id);
 }
-const dropGoogle = (p, keepClient) => { const s = unseal(p.google); p.google = keepClient && s ? seal({ client: s.client }) : null; accounts.delete(p.id); store.save(); };
+const dropGoogle = (p, keepClient) => { mineOf.delete(p.id); const s = unseal(p.google); p.google = keepClient && s ? seal({ client: s.client }) : null; accounts.delete(p.id); store.save(); };
 const needAccount = () => { const a = account(profile()); if (!a) throw new Error('Connect this profile’s YouTube account in Settings first.'); return a; };
 function resetTitles() { index = new TitleIndex(); kids?.resetPools(); }
 function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessionKey = key; email = null; }
@@ -461,7 +463,7 @@ const api = {
   setupDone() { delete profile().fresh; store.save(); },
   async youtubeSignOut() { const p = profile(), s = unseal(p.google); if (s?.refresh) await google.revoke(s.refresh); dropGoogle(p, true); },
   youtubeForgetClient() { dropGoogle(profile(), false); },
-  youtubeRecheck() { accounts.delete(profile().id); },
+  youtubeRecheck() { mineOf.delete(profile().id); accounts.delete(profile().id); },
   unfollowAll() { profile().follows = []; store.save(); },
   // What YouTube itself offers while typing. Only the letters typed are sent, with no account
   async youtubeSuggest(q) { q = String(q || '').trim().slice(0, 100); if (q.length < 2) return []; const r = await addons.getJson(`https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=en&q=${encodeURIComponent(q)}`, { timeout: 5000, ttl: 6e5 }); return (Array.isArray(r?.[1]) ? r[1] : []).filter(x => typeof x === 'string' && x && !/#?shorts\b/i.test(x)).slice(0, 8); },
@@ -475,6 +477,48 @@ const api = {
     if (fresh) { p.bellNews = p.bellNews.sort((a, b) => b.at - a.at).slice(0, 40); store.save(); } return fresh;
   },
   youtubeSearch: q => youtube(profile().id).search(q),
+
+  // This profile's own music: likes and playlists of the YouTube account connected to it, songs it played, and its thumbs. Nobody else's
+  async musicYours(fresh) {
+    const p = profile(), a = account(p), k = mineOf.get(p.id); if (!fresh && k && k.a === a && Date.now() - k.at < 10 * 60e3) return k.v; let got = { liked: [], lists: [] }, problem = null; if (a) try { got = await a.music(); } catch (e) { problem = e.message; }
+    const m = tunes(), no = new Set([...Object.values(p.ratings || {}).filter(r => r.kind === 'youtube' && r.value < 0).map(r => r.video.id), ...Object.values(m.taste).filter(t => t.value < 0).map(t => t.id)]), asSong = t => ({ id: t.id, title: `${t.artist} - ${t.title}`, channel: t.artist, channelId: t.channelId, duration: t.duration });
+    const seen = Object.values(p.seen || {}).filter(r => r.cat === 'Music' || / - Topic$|VEVO$/i.test(r.video.channel || '') || /\bofficial (music )?(video|audio)\b|\blyric video\b/i.test(r.video.title)).sort((x, y) => y.at - x.at).slice(0, 300).map(r => r.video), rated = [...Object.values(m.taste).filter(t => t.value > 0).sort((x, y) => y.at - x.at).map(asSong), ...Object.values(p.ratings || {}).filter(r => r.kind === 'youtube' && r.value > 0 && seen.some(v => v.id === r.video.id)).map(r => r.video)];
+    const y = M.yours({ ...got, played: seen, rated }, no), v = { connected: !!a, problem, ...y }; if (!problem) mineOf.set(p.id, { a, at: Date.now(), v }); return v;
+  },
+  async musicMine() { const y = await api.musicYours(); return { connected: y.connected, problem: y.problem, total: y.all.length, liked: y.liked.slice(0, 100), played: y.played.slice(0, 30), lists: y.lists.map(l => ({ id: l.id, name: l.name, count: l.songs.length })), artists: y.artists.slice(0, 18).map(x => ({ ...x.seed })) }; },
+  async musicList(id) { return (await api.musicYours()).lists.find(l => l.id === id)?.songs || []; },
+  // Everything of theirs, shuffled, with nothing played lately at the front
+  async musicMix() { const y = await api.musicYours(), late = new Set(tunes().recent.slice(-40)), l = M.shuffle(y.all); return M.arrange([[...l.filter(s => !late.has(s.id)), ...l.filter(s => late.has(s.id))].slice(0, 300)], tunes().taste).slice(0, 60); },
+
+  // ---- Twitch. Each profile signs in by itself, on Twitch's own page ----
+  twitchHome() { const p = profile(), t = twitch(p); return { ready: !!d.twitchClient, user: t?.signedIn ? { login: t.t.login, name: t.t.name } : null, saved: p.twitchSaved || [], side: p.twitchSide !== false, wide: p.twitchWide || 360, bubbles: p.twitchBubbles !== false }; },
+  async twitchBegin() { const t = twitch(profile()); if (!t) throw new Error('Signing in to Twitch is not set up in this version yet.'); return t.begin(); },
+  twitchFinish: device => twitch(profile()).finish(String(device)),
+  async twitchOut() { const p = profile(); await twitch(p)?.signOut(); await d.clearTwitch?.(p.id); },
+  async twitchLive() { const p = profile(), t = twitch(p), f = await t.followed(), had = new Set(f.map(x => x.login)), rest = (p.twitchSaved || []).map(x => x.login).filter(l => !had.has(l)); return [...f, ...rest.length ? await t.live(rest).catch(() => []) : []].sort((a, b) => b.viewers - a.viewers); },
+  twitchTop: game => twitch(profile()).top(/^\d{1,20}$/.test(game || '') ? game : undefined), twitchGames: () => twitch(profile()).games(),
+  twitchSearch(q) { return twitch(profile()).search(String(q || '').trim().slice(0, 80)); }, twitchChannel: login => { if (!W.NAME.test(login)) throw new Error('That channel was not found on Twitch.'); return twitch(profile()).channel(login.toLowerCase()); }, twitchName: t => W.channelOf(t),
+  twitchSave(c) { const p = profile(), login = W.channelOf(c?.login); if (!login) throw new Error('That channel was not found on Twitch.'); const l = p.twitchSaved ||= [], i = l.findIndex(x => x.login === login); if (i >= 0) l.splice(i, 1); else l.unshift({ login, name: String(c.name || login).slice(0, 40), face: /^https:\/\/static-cdn\.jtvnw\.net\//.test(c.face || '') ? String(c.face).slice(0, 300) : null }); l.splice(80); store.save(); return i < 0; },
+  twitchPrefs(o) { const p = profile(); if ('side' in o) p.twitchSide = !!o.side; if ('wide' in o) p.twitchWide = Math.min(700, Math.max(280, Math.round(Number(o.wide)) || 360)); if ('bubbles' in o) p.twitchBubbles = !!o.bubbles; store.soon(); },
+
+  // ---- Music. Every profile has its own stations and its own taste ----
+  musicHome() { const m = tunes(); return { stations: m.stations, liked: Object.values(m.taste).filter(t => t.value > 0).sort((a, b) => b.at - a.at).slice(0, 60), crates: M.CRATES.map(([id, name]) => ({ id, name })), volume: m.volume ?? 1 }; },
+  async musicSearch(q) { q = String(q || '').trim().slice(0, 120); if (!q) return []; const y = youtube(profile().id), mine = api.musicYours().catch(() => ({ all: [], artists: [] })), found = await y.search(q); let l = M.songs(found); if (l.length < 6) l = M.songs([...found, ...await y.search(`${q} song`).catch(() => [])]); const w = M.flat(q).split(' '), own = (await mine).all.filter(s => { const t = M.flat(`${s.artist} ${s.title}`); return w.every(x => t.includes(x)); }).slice(0, 12), had = new Set(own.map(M.same)); return [...own.map(s => ({ ...s, own: true })), ...l.filter(s => !had.has(M.same(s)))]; },
+  async musicCrate(id) { const c = M.CRATES.find(x => x[0] === id); if (!c) return []; const [l, y] = await Promise.all([youtube(profile().id).search(c[2]).then(v => M.songs(v)), api.musicYours().catch(() => ({ artists: [] }))]); return M.arrange([M.familiar(l, y.artists)], tunes().taste); },
+  // The next songs of a station: YouTube's own mix around its first song and around songs liked on it, with this profile's taste applied
+  async musicNext(seed, had) {
+    seed = song(seed); const m = tunes(), y = youtube(profile().id), st = m.stations.find(s => s.id === seed.id), recent = [...new Set([seed.id, ...(had || []).map(String).slice(-200), ...m.recent.slice(-60)])], up = Object.values(m.taste).filter(t => t.value > 0 && t.station === seed.id).sort((a, b) => b.at - a.at).slice(0, 2), last = (had || []).at(-1), from = [...new Set([seed.id, ...up.map(t => t.id), ...(recent.length > 20 && /^[\w-]{11}$/.test(last || '') ? [last] : [])])];
+    const own = await api.musicYours().catch(() => ({ artists: [], all: [] })), lists = (await Promise.all(from.map(id => y.mix(id).then(l => M.familiar(M.songs(l), own.artists), () => [])))).filter(l => l.length); let out = M.arrange(lists, m.taste, recent);
+    if (out.length < 5) { const more = await Promise.all([y.related(seed.id).then(l => M.songs(l.filter(v => v.duration)), () => []), y.search(`${seed.artist} songs`).then(l => M.songs(l), () => [])]); out = M.arrange([out, ...more.map(l => M.familiar(l, own.artists))], m.taste, recent); } // no mix for this one
+    if (!out.length) out = M.arrange(lists, m.taste, [seed.id, ...(had || []).slice(-8)]); if (st) st.at = Date.now(); return out.slice(0, 25);
+  },
+  musicStart(seed) { seed = song(seed); const m = tunes(), was = m.stations.find(s => s.id === seed.id); m.stations = [{ ...was, ...seed, at: Date.now() }, ...m.stations.filter(s => s.id !== seed.id)].slice(0, 24); store.save(); return m.stations; },
+  musicForget(id) { const m = tunes(); m.stations = m.stations.filter(s => s.id !== id); store.save(); return m.stations; },
+  musicPlayed(id) { const m = tunes(); if (/^[\w-]{11}$/.test(id)) { m.recent = [...m.recent.filter(x => x !== id), id].slice(-120); store.soon(); } },
+  musicRate(s, value, station) { s = song(s); const m = tunes(), was = m.taste[s.id]; if (!value || was?.value === value && value > 0) delete m.taste[s.id]; else m.taste[s.id] = { ...s, value: value > 0 ? 1 : -1, station: /^[\w-]{11}$/.test(station || '') ? station : null, at: Date.now() }; const l = Object.values(m.taste); if (l.length > 1500) delete m.taste[l.sort((a, b) => a.at - b.at)[0].id]; mineOf.delete(profile().id); store.save(); return m.taste[s.id]?.value || 0; },
+  musicTaste: id => tunes().taste[id]?.value || 0,
+  async musicCover(s) { s = song(s); const c = await music.cover(s, d.country || 'US').catch(() => null), m = tunes(), st = m.stations.find(x => x.id === s.id); if (c && st && st.art !== c.art) { st.art = c.art; store.soon(); } return c; },
+  musicWords: s => music.words(song(s)).catch(() => ({ none: 'away' })),
   async youtubeUploads() {
     const p = profile(), a = account(p); let subs = [], problem = null;
     // The channels are remembered, so a sign-in that stopped working never takes the row away

@@ -24,7 +24,7 @@ import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
 import { createSidebar, sideEdge } from './sidebar.js';
-import * as reports from './reports.js'; reports.watch();
+import { createMusic } from './music.js'; import { createTwitch } from './twitch.js'; import * as reports from './reports.js'; reports.watch();
 
 const app = document.querySelector('#app'), phone = !!window.couchside.phone; // the same interface runs on both
 let me = null, page = 'home', main = null, sheetStack = [], browseToken = 0, follows = [], ytSigned = false, yt = {}, colors = [];
@@ -109,7 +109,7 @@ function updateForm() {
   const close = modal(h('h2', {}, `Couchside ${update.version} is ready`), update.notes && h('p', { class: 'whatsnew' }, update.notes), note, bar1, err, h('div', { class: 'actions' }, now, h('button', { class: 'btn', onclick: () => close() }, 'Later')));
 }
 setTimeout(() => lookForUpdate().catch(() => { }), 4000); setInterval(() => lookForUpdate().catch(() => { }), 6 * 3600e3);
-async function whoPage(manage = false) { party.putAway();
+async function whoPage(manage = false) { party.putAway(); tunes?.stop(); streams?.gone();
   await call('leaveProfile').catch(() => { }); document.querySelector('.time-up')?.remove(); document.body.classList.remove('kid-on'); me = null; notes.clear(); applyTheme(null);
   const r = await call('profiles'); colors = r.colors; if (!r.profiles.length && !bySelf) return welcome();
   const face = p => h('button', { class: 'face', style: { '--c': p.color }, onclick: () => !manage ? enter(p) : p.kid ? kidEdit(p.id) : profileForm(p) }, h('span', { class: 'disc' }, faceOf(p)), p.lock && h('span', { class: 'lock', title: 'Needs a code' }, icon('lock')), p.name);
@@ -153,14 +153,16 @@ async function enter(p) {
   if (phone || me.kid) noGreeting(); else hello(me);
   yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));
   if (me.kid) { await kidStart(); go('home'); if (me.up) kidUp(); return; }
-  call('kidList').then(l => { anyKids = l.length > 0; }, () => { }); await loadReminders(); shell(); go('home'); if (!phone) party.start().then(notes.refresh); notes.refresh(); loadBells(); setTimeout(ringBells, 25e3); if (!phone && !me.kid) setTimeout(() => { if (me && !me.kid) reports.askOnce((...a) => modal(...a)); }, 6000); lookAtFirefox(); const who = me.id; setTimeout(() => { if (me?.id === who) call('calendar', true).then(notes.refresh, () => { }); }, 8000);
+  call('kidList').then(l => { anyKids = l.length > 0; }, () => { }); await loadReminders(); shell(); go('home'); if (!phone) party.start().then(notes.refresh); notes.refresh(); loadBells(); setTimeout(ringBells, 25e3); lookAtFirefox(); const who = me.id; setTimeout(() => { if (me?.id === who) call('calendar', true).then(notes.refresh, () => { }); }, 8000);
   if (me.fresh && !me.kid) { const close = modal(h('h2', {}, `Hi ${me.name}`), h('p', { class: 'note' }, 'Want some help setting up your page? It goes one small step at a time.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => { close(); welcome(null, true); } }, 'Yes, show me how'), h('button', { class: 'btn', onclick: () => { close(); call('setupDone'); } }, 'No thanks'))); }
 }
 
 async function loadYouTube() { const who = me?.id; try { const r = await call('youtubeState'); if (me?.id === who) { yt = r; ytSigned = r.signedIn; follows = r.follows; } } catch { /* shown where it matters */ } }
 
 // ---------- frame ----------
-const TABS = [['home', 'Home'], ['series', 'Shows'], ['movie', 'Movies'], ['live', 'Live'], ['sports', 'Sports'], ['youtube', 'YouTube'], ['list', 'My list']];
+const streams = phone ? null : createTwitch({ listeners, onAction, modal: (...a) => modal(...a), suspendPad, clear: () => closeSheets() });
+const tunes = phone ? null : createMusic({ listeners, onAction, openChannel: c => openChannel(c), clear: () => closeSheets() });
+const TABS = [['home', 'Home'], ['series', 'Shows'], ['movie', 'Movies'], ['live', 'Live'], ['sports', 'Sports'], ['youtube', 'YouTube'], ...phone ? [] : [['twitch', 'Twitch'], ['music', 'Music']], ['list', 'My list']];
 const tabs = () => TABS.filter(([id]) => !me?.hidden?.includes(id)); // Home always stays
 const drawTabs = () => document.querySelector('.top nav')?.replaceChildren(...tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label)));
 let anyKids = false; // whether this home has kid profiles
@@ -189,7 +191,7 @@ function go(id) {
   page = id; browseToken++; main.scrollTop = 0; main.classList.remove('named');
   for (const b of document.querySelectorAll('[data-tab]')) b.dataset.tab === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   main.replaceChildren(); if (kid) { (kid[id] || kid.home)(); if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true }); return; }
-  ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, list: listPage, friends: () => party.friendsPage(main), calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
+  ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, music: () => tunes.page(main), twitch: () => streams.page(main), list: listPage, friends: () => party.friendsPage(main), calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
   if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true });
 }
 onAction((a, again) => {

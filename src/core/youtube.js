@@ -1,4 +1,5 @@
 'use strict';
+const { mixOf } = require('./music');
 // Reads YouTube's own pages with the profile's signed-in session. Shorts are dropped everywhere.
 
 const text = t => !t ? '' : typeof t === 'string' ? t : t.content || t.simpleText || (t.runs || []).map(r => r.text).join('');
@@ -114,6 +115,8 @@ class YouTube {
     return { ...head, ...(tab === 'playlists' ? { playlists: extractPlaylists(data.contents) } : { videos: extractVideos(data.contents).map(v => ({ ...v, channel: head.name || v.channel, channelId: head.id })) }) };
   }
   async playlist(id) { if (!/^[\w-]{10,60}$/.test(id)) throw new Error('This playlist could not be found.'); return extractVideos(pageData(await this._page(`/playlist?list=${encodeURIComponent(id)}`)).contents).slice(0, 100); }
+  // YouTube's own mix around one song
+  async mix(id) { return mixOf(pageData(await this._page(`/watch?v=${encodeURIComponent(id)}&list=RD${encodeURIComponent(id)}`))); }
   async related(id) { return extractVideos((await this._watch(id)).contents || {}).filter(v => v.id !== id).slice(0, 30); }
   async channelUploads(channel) {
     const xml = await this.fetchPage(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.id)}`).catch(() => ''); if (/<feed|<entry>/.test(xml)) return parseFeed(xml, channel);

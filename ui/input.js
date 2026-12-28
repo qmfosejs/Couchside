@@ -1,6 +1,6 @@
 // Arrow-key and Xbox controller navigation, plus an on-screen keyboard.
 import { h } from './lib.js';
-const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.sheet,.shell,.who';
+const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.room,.sheet,.shell,.who';
 const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
 // The small buttons on a card are not stops on the way: each has its own button on the controller, and its own key
@@ -10,11 +10,11 @@ const targets = root => [...root.querySelectorAll('button,input,textarea,select,
 export function focusFirst(root = layer()) { (root.querySelector('[data-first]') || targets(root)[0])?.focus({ preventScroll: true }); }
 
 export function move(dir) {
-  const root = layer(), from = document.activeElement;
-  if (!root.contains(from) || from === document.body) return focusFirst(root);
+  const root = layer(), from = document.activeElement, deck = root.matches?.('.shell,.sheet,.room') ? document.querySelector('.deck') : null; // the music player is within reach of every page
+  if (!root.contains(from) && !deck?.contains(from) || from === document.body) return focusFirst(root);
   const a = from.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
   let best = null, score = Infinity;
-  for (const el of targets(root)) {
+  for (const el of [...targets(root), ...deck ? targets(deck) : []]) {
     if (el === from || from.contains(el)) continue;
     const b = el.getBoundingClientRect();
     const ahead = horiz ? sign * ((b.left + b.right) - (a.left + a.right)) / 2 : sign * ((b.top + b.bottom) - (a.top + a.bottom)) / 2;
@@ -29,7 +29,7 @@ export function move(dir) {
   }
   if (!best) return;
   best.focus({ preventScroll: true });
-  best.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: horiz ? 'nearest' : 'center', inline: 'nearest' });
+  if (!deck?.contains(best)) best.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: horiz ? 'nearest' : 'center', inline: 'nearest' });
 }
 
 const handlers = [];

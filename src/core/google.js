@@ -163,6 +163,16 @@ class Account {
     }
     return true;
   }
+  // Songs from this person's own account: what they liked and the playlists that are mostly music. YouTube marks music itself (category 10)
+  music() {
+    return this._cached('music', 60 * 60e3, async () => {
+      const get = q => this._get('videos', { part: 'snippet,contentDetails', maxResults: '50', ...q }), tune = v => v.snippet?.categoryId === '10', to = v => this._video(v), ok = v => tune(v) && isoSeconds(v.contentDetails?.duration) >= 90 && !/#shorts?\b/i.test(v.snippet.title); let liked = [], pageToken;
+      for (let i = 0; i < 6 && liked.length < 200; i++) { const j = await get({ myRating: 'like', ...(pageToken && { pageToken }) }); liked.push(...(j.items || []).filter(ok).map(to)); pageToken = j.nextPageToken; if (!pageToken) break; }
+      const mine = (await this._get('playlists', { part: 'snippet', mine: 'true', maxResults: '25' }).catch(() => null))?.items || [], lists = await Promise.all(mine.filter(p => p.id !== this.later && p.snippet.title !== LATER).slice(0, 20).map(async p => {
+        try { const ids = ((await this._get('playlistItems', { part: 'contentDetails', playlistId: p.id, maxResults: '50' })).items || []).map(i => i.contentDetails.videoId); if (!ids.length) return null; const vs = (await get({ id: ids.join(',') })).items || [], by = new Map(vs.map(v => [v.id, v])); if (vs.filter(tune).length < vs.length * .6 || !vs.length) return null; return { id: p.id, name: p.snippet.title.slice(0, 80), videos: ids.map(i => by.get(i)).filter(v => v && ok(v)).map(to) }; } catch { return null; }
+      })); return { liked, lists: lists.filter(l => l?.videos.length) };
+    });
+  }
   library() {
     const long = vs => this._long(vs);
     return this._cached('library', 15 * 60e3, async () => {

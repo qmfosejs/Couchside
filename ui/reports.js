@@ -18,8 +18,3 @@ export function reportSection() {
     ...!s.own && !s.ready ? [h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: go(() => call('reportsOwn', true)) }, 'I make Couchside: collect reports on this PC'))] : []);
   call('reportsState').then(s => { draw(s); if (s.fresh) call('reportsSeen').catch(() => { }); }, () => sec.remove()); return sec;
 }
-// Asked once on each PC, by a grown-up's profile, and only when there is somewhere to send them
-export async function askOnce(modal) {
-  const s = await call('reportsState').catch(() => null); if (!s || s.own || !s.ready || s.on !== null || document.querySelector('.modal,.sheet')) return;
-  const close = modal(h('h2', {}, 'Help fix problems?'), h('p', {}, PLAIN), h('p', { class: 'note' }, 'You can change this any time, under Help in Settings.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => { close(); call('reportsOn', true).catch(() => { }); toast('Thank you'); } }, 'Send reports'), h('button', { class: 'btn', onclick: () => { close(); call('reportsOn', false).catch(() => { }); } }, 'No thanks')));
-}
