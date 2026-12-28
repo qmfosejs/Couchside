@@ -8,6 +8,7 @@ export const THEMES = [
   { id: 'classic', name: 'Classic', about: 'Your own little cinema, with your profile color', dots: ['#15101d', '#241b31', '#ffb52e'], bar: '#0f0b16', bg: '#15101d', text: '#b5a9c2' },
   { id: 'live', name: 'National park', about: 'The park nearest you, painted, with your real sun, season and weather', dots: ['#5fa9d0', '#f9b46c', '#24564a'], accent: '#f2a93b', bar: '#0f1830', bg: '#131b36', text: '#b9c2d6' },
   { id: 'bookshop', name: 'Cozy bookshop', about: 'A painted shopfront and a sleepy cat, from sunrise to night', dots: ['#1d7a7e', '#e8902a', '#f6dca6'], accent: '#f2b544', bar: '#0b3138', bg: '#123f48', text: '#d9e6dc', posters: 'travel' },
+  { id: 'clean', name: 'Clean', about: 'Only the essentials: plain, quiet and quick, light or dark', dots: ['#ffffff', '#111314', '#8b9296'], bar: '#111314', bg: '#111314', text: '#a0a7ab' },
 ];
 // Only for kid profiles
 const KID = [{ id: 'kids', bar: '#8fd0ef', bg: '#a9def8', text: '#15324c', accent: '#ffc93c' }, { id: 'kidspace', bar: '#141238', bg: '#1c1a4a', text: '#c9c5f2', accent: '#ffd04d' }];
@@ -26,15 +27,16 @@ export function posterChoices(me) { // what Settings offers, each with a small p
 }
 let now = THEMES[0], style = POSTERS[0];
 let who = null; onTone(() => applyTheme(who));
+const WHITE = { bar: '#ffffff', bg: '#ffffff', text: '#596066' }, windowsDark = matchMedia('(prefers-color-scheme:dark)'), cleanLight = () => (tone() || (windowsDark.matches ? 'night' : 'day')) === 'day'; windowsDark.addEventListener('change', () => { if (now.id === 'clean') applyTheme(who); });
 const PAPER = { bar: '#efe8e0', bg: '#f7f3ee', text: '#5b5166' }; // Classic by day
 export function applyTheme(me) {
   who = me; setTone(me?.tone);
   now = [...THEMES, ...KID].find(t => t.id === me?.theme) || THEMES[0]; style = POSTERS.find(p => p.id === me?.posters) || suits(now); const d = document.documentElement;
-  d.dataset.hero = me?.hero || (now.id === 'classic' ? 'large' : 'medium');
-  if (now.id === 'classic') delete d.dataset.theme; else d.dataset.theme = now.id; const paper = now.id === 'classic' && !!me && tone() === 'day'; d.classList.toggle('paper', paper);
-  if (me) d.style.setProperty('--accent', paper ? deepen(me.color) : now.accent || me.color); else d.style.removeProperty('--accent');
+  d.dataset.hero = me?.hero || ({ classic: 'large', clean: 'small' }[now.id] || 'medium');
+  if (now.id === 'classic') delete d.dataset.theme; else d.dataset.theme = now.id; const paper = now.id === 'classic' && !!me && tone() === 'day'; d.classList.toggle('paper', paper); const plain = now.id === 'clean' && cleanLight(); d.classList.toggle('plain', plain);
+  if (me) d.style.setProperty('--accent', paper || plain ? deepen(me.color) : now.accent || me.color); else d.style.removeProperty('--accent');
   if (now.id === 'bookshop') startShop(me); else stopShop();
-  if (now.id === 'live') { startLive(); relight(); } else stopLive(); if (!['live', 'bookshop'].includes(now.id)) { call('look', paper ? PAPER : { bar: now.bar, bg: now.bg, text: now.text }).catch(() => { }); }
+  if (now.id === 'live') { startLive(); relight(); } else stopLive(); if (!['live', 'bookshop'].includes(now.id)) { call('look', paper ? PAPER : plain ? WHITE : { bar: now.bar, bg: now.bg, text: now.text }).catch(() => { }); }
 }
 export const themed = () => now.id;
 

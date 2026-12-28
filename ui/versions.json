@@ -1,7 +1,22 @@
 [
  {
+  "v": "1.43",
+  "on": "2026-12-28T05:24:56Z",
+  "notes": [
+   "New theme: Clean",
+   "Only the essentials: a plain background, simple text and your profile color. No scenery, no animations, no welcome message",
+   "Comes in light and dark. It follows Windows unless you choose one",
+   "Couch time is one line of numbers. Press a number to see what you watched",
+   "Music has a plain page too: covers, the player at the bottom, and a listening room with the cover and the words",
+   "The lightest theme for slower PCs",
+   "Also better",
+   "Cards in a row are all the same height, and videos are as tall as the posters next to them",
+   "Turn Clean on in Settings, under Theme. Each profile picks its own."
+  ]
+ },
+ {
   "v": "1.42",
-  "on": "2026-12-28T04:29:13Z",
+  "on": "2026-12-28T05:00:44Z",
   "notes": [
    "National park: Couch time now fits the scenery",
    "In mountain and lake country you grow painted fir trees, from a seedling for today to a tall one for the year",

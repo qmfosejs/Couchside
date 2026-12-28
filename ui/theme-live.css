@@ -52,3 +52,5 @@
 /* painted firs: cones sway a little, fireflies glow on and off, and at night the trees stand in moonlight */
 .hang{transform-box:fill-box;transform-origin:50% 4%;animation:hang 5.200s ease-in-out var(--n,0s) infinite}@keyframes hang{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}[data-light=night] :is(.firtree,.fir .hang,.fir .grown>image){filter:brightness(.7) saturate(.85)}
 @media (prefers-reduced-motion:reduce){.hang{animation:none}}html.asleep .hang{animation-play-state:paused}
+
+[data-theme=live] .board .clipcard>button>.under{padding-inline:7px}[data-theme=live] .board .strip>:is(.poster,.clipcard),[data-theme=live] .board .strip>.rated>.poster{padding-bottom:6px}[data-theme=live] .board .clipcard>.follow{margin-left:7px}

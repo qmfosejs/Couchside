@@ -418,7 +418,7 @@ body:has(.player.idle):not(.docked) .chat-bubble:not(:has(.count)){opacity:.25}.
 /* where it can be watched, on the corner of a poster */
 .on-mark{position:absolute;right:7px;top:7px;width:30px;height:30px;border-radius:8px;overflow:hidden;background:#0b0d12;box-shadow:0 2px 7px #0009;display:grid;place-items:center;z-index:1}.on-mark img{width:100%;height:100%;object-fit:cover;border-radius:0;aspect-ratio:auto}.on-mark.small img{width:20px;height:20px}
 .from-friend{display:flex!important;align-items:center;gap:5px;color:var(--accent)!important;font-weight:650}.from-friend svg{width:15px;height:15px;flex:none}
-.live-chip .hour{font-variant-numeric:tabular-nums}.recs .strip{align-items:flex-start}
+.live-chip .hour{font-variant-numeric:tabular-nums}
 .live-chip{flex-direction:column;align-items:flex-start!important;gap:1px!important;text-align:left}.live-chip .sky-line{display:flex;align-items:baseline;gap:8px}.live-chip .sky-line b{font-size:18px!important}.live-chip .hour{font-size:26px!important;line-height:1.1!important}
 
 /* welcome back */
@@ -477,3 +477,8 @@ html:not([data-theme]) main:has(>.cine):has(>.board>.couch:first-child){isolatio
 @media(min-width:1921px){.cine{-webkit-mask:linear-gradient(#000 84%,#0000),linear-gradient(90deg,#0000,#000 7%,#000 93%,#0000);-webkit-mask-composite:source-in}}@media(prefers-reduced-motion:reduce){.cine .cine-glow{animation:none}}
 html.paper .cine{-webkit-mask-image:linear-gradient(#000 74%,#0000 93%)}html.paper main:has(>.cine) .cine:after{content:'';position:absolute;inset:0 0 auto;height:96px;background:linear-gradient(var(--bg) 40%,#0000);opacity:.9}
 html.asleep .cine-glow{animation-play-state:paused}
+
+/* cards in a row are all as tall as the tallest one, with their pictures lined up at the top */
+.strip>:is(.rated,.poster,.clipcard){align-self:stretch}.strip>.rated>.poster{height:100%}.strip :is(.poster,.clipcard>button:first-child){display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left}.strip :is(.poster,.clipcard)>.art,.strip .clipcard>button>.art{flex:none;width:100%}
+/* where videos stand between posters, their pictures are as tall as the posters */
+.shell:not(.kid) .strip:has(>.poster,>.rated>.poster)>.clipcard{width:448px}
