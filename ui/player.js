@@ -74,6 +74,13 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     w ||= { head: 'Nothing to play yet', text: 'Your add-ons have nothing for this one right now.' }; if (kid) return say('This one cannot play right now', 'Ask a grown-up to have a look.', backBtn());
     say(w.head, w.text, ...[w.fix && h('button', { class: `btn ${w.maybe ? '' : 'main'}`, ...(!w.maybe && { 'data-first': '' }), onclick: () => { call('showPage', `setup:${w.fix}`); close(); } }, w.maybe ? 'Check my setup' : 'Show me how to fix it'), w.open && h('button', { class: 'btn main', 'data-first': '', onclick: () => call('openExternal', w.open) }, 'Open its website'), h('button', { class: 'btn', onclick: begin }, 'Try again'), backBtn()].filter(Boolean));
   }
+  // In a friend's party, and it does not play here: says which add-on the host uses, and adds it without leaving the party. The usual words come first and stay when it is something else
+  async function partyHelp() {
+    const mine = run, a = await call('partyNeeds').catch(() => null); if (!a || a.have || mine !== run || closed || playing) return; const from = a.u ? new URL(a.u).hostname : '';
+    if (a.u && !a.s) { const add = h('button', { class: 'btn main', 'data-first': '', onclick: async () => { add.disabled = true; add.textContent = 'Adding'; try { await call('addAddon', a.u); begin(); } catch (e) { if (/already added/.test(e.message)) return begin(); add.disabled = false; add.textContent = 'Add it and join in'; toast(e.message); } } }, 'Add it and join in'); return say(`${a.host} is watching this with ${a.n}`, `You do not have that add-on yet. It comes from ${from}. Add-ons are made by other people, so only add ones you trust.`, add, h('button', { class: 'btn', onclick: begin }, 'Try again'), backBtn()); }
+    if (a.u) return say(`${a.host} is watching this with ${a.n}`, 'You do not have that add-on yet, and it needs your own settings first. Its page opens in your browser. Copy the link it gives you, add it in Settings under Add-ons, and come back to the party.', h('button', { class: 'btn main', 'data-first': '', onclick: () => call('openExternal', a.u.replace(/manifest\.json$/, 'configure')) }, 'Open its setup page'), h('button', { class: 'btn', onclick: begin }, 'Try again'), backBtn());
+    say(`${a.host} is watching this with ${a.n}`, `You do not have that add-on yet. ${a.host}’s copy has private settings in it, so its link is not shared. Ask ${a.host} how to set up your own.`, h('button', { class: 'btn main', 'data-first': '', onclick: begin }, 'Try again'), backBtn());
+  }
   async function begin() {
     const mine = ++run;
     holdAhead(false); ahead = null; holding = false; nextBtn.classList.remove('ready'); nextBtn.title = ''; title.textContent = label(); nextBtn.style.display = following() ? '' : 'none'; epBtn.style.display = video && episodes.length > 1 ? '' : 'none'; needsStremio = false; subs = null; noSubs = null; tvPick = tvSound = null; tvSounds = []; miss = null; tries = 0; accept = asked = false; closeEpisodes(); root.querySelector('.subs')?.remove(); clearSubs(); playing = false;
@@ -82,7 +89,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       const r = await call('play', item, video && { id: video.id, season: video.season, episode: video.episode });
       if (mine !== run || closed) return;
       token = r.token; count = r.count; mode = r.mode; original = r.original;
-      if (!count) return sayWhy(r.why, r.kid);
+      if (!count) { sayWhy(r.why, r.kid); return partyHelp(); }
       attempt(0);
     } catch (e) { if (mine === run) say('That did not start', e.message, h('button', { class: 'btn main', 'data-first': '', onclick: begin }, 'Try again'), backBtn()); }
   }
@@ -124,7 +131,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (!r.me) return ['This PC is not connected to your home network. Connect it to the same Wi-Fi as the TV.'];
     const out = []; if (r.vpn) out.push(`A VPN may be in the way (${r.vpn}). Turn it off, then look again.`);
     if (r.others.length) out.push(`Found ${r.others.slice(0, 3).join(' and ')}, but it does not answer to Google Cast. If it has Google Cast, turn that on in the TV’s settings. If not, it needs a Chromecast or Google TV stick.`);
-    else out.push(`No TV with Google Cast answered. Turn the TV on, and check that it is on the same Wi-Fi as this PC and not on a guest network.`, `This PC is at ${r.me}, so the TV’s address should start with ${r.me.split('.').slice(0, 3).join('.')}.`); return out;
+    else out.push(`No TV with Google Cast answered. Turn the TV on, and check that it is on the same Wi-Fi as this PC and not on a guest network.`, `This PC is at ${r.me}, so the TV’s address should start with ${r.start || r.me.split('.').slice(0, 3).join('.')}.`); return out;
   }
   function showTvs() {
     const open = root.querySelector('.subs'); if (open) { open.remove(); if (open.dataset.tv) return; } closeEpisodes();
@@ -171,7 +178,8 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       at = -1;
       if (needsPc) return say('This one needs your PC', 'Phones cannot open this kind of video alone. On your home Wi-Fi, with Couchside open on your PC and this phone connected to it, it plays right here.', h('button', { class: 'btn main', 'data-first': '', onclick: () => { needsPc = false; attempt(0); } }, 'Try again'), backBtn());
       if (needsStremio) return say('Stremio is missing', 'Couchside plays this one itself, but needs a part of Stremio that it could not start. Install Stremio on this PC, then try again. You do not have to open it.', h('button', { class: 'btn main', 'data-first': '', onclick: async () => { say(label(), 'Getting ready'); await call('startStremio').catch(() => { }); needsStremio = false; attempt(0); } }, 'Try again'), backBtn());
-      const w = byHand ? null : await call('playWhy', token).catch(() => null); if (mine !== run || closed) return; if (w) return sayWhy(w);
+      const w = byHand ? null : await call('playWhy', token).catch(() => null); if (mine !== run || closed) return; if (w) { sayWhy(w); return partyHelp(); }
+      if (!byHand) partyHelp();
       return say(byHand ? 'That was the last version' : 'None of the versions would start', byHand ? 'There are no other versions to try.' : 'Try again in a moment, or make sure Stremio is installed on this PC. It lets Couchside play more video formats.', h('button', { class: 'btn main', 'data-first': '', onclick: () => attempt(0) }, 'Start from the best one'), h('button', { class: 'btn', onclick: () => { call('showPage', 'connections'); close(); } }, 'Find out why'), backBtn());
     }
     at = i; startedAt = Date.now(); quietHealth();

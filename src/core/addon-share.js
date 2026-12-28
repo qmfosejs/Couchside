@@ -22,4 +22,11 @@ async function share(a, { list = [], load }) {
 }
 // What a friend sent, checked again on this side
 function read(x) { const u = x && open(x.u), n = str(x?.n, 60); return u && n ? { u, n, ...(str(x.d, 200) && { d: str(x.d, 200) }), ...(x.s && { s: 1 }) } : null; }
-module.exports = { share, read };
+// Everything a friend may see of what is used here: names, and links only where nothing private is in them. m: an id to tell if they have it already
+async function wares(list, { list: known = [], load }) {
+  const out = await Promise.all(list.filter(a => a.enabled !== false && !a.manifest?.behaviorHints?.adult).slice(0, 40).map(async a => { const card = await share(a, { list: known, load }).catch(() => null), n = str(a.manifest?.name, 60); return n && { n, ...(str(a.manifest.description, 120) && { d: str(a.manifest.description, 120) }), ...(card && { u: card.u, ...(card.s && { s: 1 }) }), m: str(a.manifest.id, 80) }; }));
+  const l = out.filter(Boolean); while (l.length && Buffer.byteLength(JSON.stringify(l)) > 2600) { const long = l.findLast(x => x.d); if (long) delete long.d; else l.pop(); } return l; // one letter holds about this much
+}
+const ware = x => { const n = str(x?.n, 60), u = x?.u ? open(x.u) : null; return n ? { n, ...(str(x.d, 200) && { d: str(x.d, 200) }), ...(u && { u, ...(x.s && { s: 1 }) }), ...(str(x.m, 80) && { m: str(x.m, 80) }) } : null; };
+const readWares = l => (Array.isArray(l) ? l : []).slice(0, 40).map(ware).filter(Boolean);
+module.exports = { share, read, wares, ware, readWares };

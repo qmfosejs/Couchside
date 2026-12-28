@@ -39,6 +39,7 @@ class Party {
       if (!g) { if (!m.hello || !/^[\w-]{8,40}$/.test(m.hello.id || '')) return c.destroy(); clearTimeout(slow); this.loose.delete(c); const id = m.hello.id; this.guests.get(id)?.wire.sock.destroy(); g = { id, name: invite.str(m.hello.name, 24) || 'A friend', wire: w, last: Date.now() }; this.guests.set(id, g); this.d.met({ fid: id, name: g.name }); this.d.say(`${g.name} joined`); w.send({ hi: { name: this.d.me().name, fid: this.d.me().fid }, list: this.members(), content: this.content, s: this.lead.s, only: this.onlyHost, now: Date.now() }); this.roll(`${g.name} joined`, id); return; }
       g.last = Date.now(); if (m.ping) return w.send({ pong: m.ping, now: Date.now() }); if (m.away !== undefined) { g.away = !!m.away; if (g.away && this.lead.gone(g.id, Date.now())) this.push(); return this.roll(); }
       if (m.wait !== undefined) { if (this.lead.hold(g.id, g.name, !!m.wait, Date.now())) this.push(m.wait ? `Waiting for ${g.name}` : null); return; }
+      if (m.need) { if (Date.now() - (g.needed || 0) < 3000) return; g.needed = Date.now(); Promise.resolve(this.d.ware?.()).catch(() => null).then(a => w.send({ ware: a || 0 })); return; }
       if (m.act && !this.onlyHost) this.did(m, g.name, g.id);
     }));
     c.on('close', () => { clearTimeout(slow); this.loose?.delete(c); if (g && this.guests?.get(g.id) === g) { this.guests.delete(g.id); if (this.lead.gone(g.id, Date.now())) this.push(); this.d.say(`${g.name} left`); this.roll(`${g.name} left`); } });
@@ -76,6 +77,7 @@ class Party {
   now() { return Date.now() + this.offset; }
   hear(m) {
     if (m.pong) { const rtt = Date.now() - m.pong; if (rtt < this.best + 20) { this.best = Math.min(this.best, rtt); this.offset = m.now + rtt / 2 - Date.now(); } return; }
+    if (m.ware !== undefined) { this.onWare?.(m.ware && typeof m.ware === 'object' ? m.ware : null); return; }
     if (m.hi) { this.hostName = invite.str(m.hi.name, 24) || this.hostName; if (/^[\w-]{8,40}$/.test(m.hi.fid || '')) this.d.met({ fid: m.hi.fid, name: this.hostName }); this.offset = m.now - Date.now(); this.d.say(`You joined ${this.hostName}’s party`); }
     if (m.only !== undefined) this.onlyHost = !!m.only; if (Array.isArray(m.list)) this.list = m.list.slice(0, 12).map(x => ({ id: String(x.id).slice(0, 40), name: invite.str(x.name, 24), host: !!x.host, away: !!x.away })); if (m.say) this.d.say(invite.str(m.say, 120));
     if (m.s && typeof m.s === 'object') { const s = m.s; this.s = { key: s.key ? String(s.key).slice(0, 200) : null, paused: !!s.paused, time: Math.max(0, Number(s.time) || 0), at: Number(s.at) || 0, hold: (Array.isArray(s.hold) ? s.hold : []).slice(0, 9).map(x => invite.str(x, 24)) }; }
@@ -83,6 +85,8 @@ class Party {
     if (m.bye) { this.finish(); this.d.say('The party ended. Your video keeps playing for you.'); return; } this.tell();
   }
   async follow() { if (this.busy || !this.s) return; this.busy = true; try { const l = await this.d.read(); if (this.role !== 'guest' || !this.s) return; const r = this.me.step(l, this.s, this.now(), !this.onlyHost), away = !!this.s.key && !!r.away; if (away !== !!this.away) { this.away = away; this.wire?.send({ away }); this.tell(); } if (r.refused) this.d.say(`Only ${this.hostName} can pause and skip`); if (r.do) this.d.apply(r.do); if (r.say) this.wire?.send(r.say); } finally { this.busy = false; } }
+  // Asks the host which add-on the title comes from. An older Couchside does not answer
+  askWare() { if (this.role !== 'guest' || !this.wire) return Promise.resolve(null); return new Promise(ok => { const t = setTimeout(() => done(null), 9000), done = a => { clearTimeout(t); if (this.onWare === done) this.onWare = null; ok(a); }; this.onWare?.(null); this.onWare = done; this.wire.send({ need: 1 }); }); }
   rejoin() { if (this.role !== 'guest' || !this.content || !this.s?.key) return; this.me = new Follow(); this.d.openContent(invite.content(this.content), this.s.time); }
   lost(run) { if (this.run !== run || this.role !== 'guest') return; const p = this.again; this.wire = null; clearInterval(this.pinger); clearInterval(this.timer); this.d.say('Connection to the party was lost. Trying again.'); this.reach = 'joining'; this.tell(); let n = 0; const go = () => { if (this.run !== run) return; this.dial(p, run).then(w => { if (this.run !== run) return w.sock.destroy(); this.wire = w; this.reach = 'open'; this.best = Infinity; this.wake(w, run); this.timer = setInterval(() => this.follow(), 300); this.pinger = setInterval(() => w.send({ ping: Date.now() }), 5000); }, () => { if (this.run !== run) return; if (++n < 4) return setTimeout(go, 2500); this.finish(); this.d.say('The party ended, or the connection was lost. Your video keeps playing for you.'); }); }; setTimeout(go, 1000); }
 

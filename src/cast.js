@@ -56,7 +56,7 @@ function scan() {
 // What the TV window shows: the TVs, or once every way was tried, what is in the way
 function search(again) {
   if (again && !looking) { swept = 0; started = Math.min(started, Date.now() - 2500); } const tvs = scan(), h = home()[0];
-  return { tvs, done: !!swept && !looking, others: [...others.values()].map(o => o.name), vpn: networks().find(n => VPN.test(n.name))?.name || null, me: h?.address || null };
+  return { tvs, done: !!swept && !looking, others: [...others.values()].map(o => o.name), vpn: networks().find(n => VPN.test(n.name))?.name || null, me: h?.address || null, start: h ? h.address.split('.').slice(0, h.netmask === '255.255.255.0' ? 3 : 2).join('.') : null };
 }
 const knock = (host, port, ms) => new Promise(ok => { const s = net.connect({ host, port }), end = v => { s.destroy(); ok(v); }; s.setTimeout(ms, () => end(false)); s.on('connect', () => end(true)); s.on('error', () => end(false)); });
 async function identify(host, port = 8009) {

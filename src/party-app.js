@@ -1,6 +1,6 @@
 'use strict';
 // Connects watch parties to the rest of the app: the players, each profile's friends, plans, and where the group left off.
-const crypto = require('crypto'), os = require('os'); const invite = require('./core/invite'), { Party, PORT } = require('./party'), { Door } = require('./upnp');
+const crypto = require('crypto'), os = require('os'); const invite = require('./core/invite'), { Party, PORT } = require('./party'), { Door } = require('./upnp'), { ware } = require('./core/addon-share');
 const plain = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''), keyOf = c => !c ? null : c.kind === 'youtube' ? 'yt:' + c.video.id : `${c.item.imdb || plain(c.item.name) + (c.item.type === 'movie' ? c.item.year || '' : '')}${c.video ? `:${c.video.season ?? c.video.id}:${c.video.episode ?? ''}` : ''}`, groupKey = c => c.kind === 'youtube' ? keyOf(c) : keyOf({ ...c, video: null });
 function lan() { const all = Object.entries(os.networkInterfaces()).flatMap(([n, l]) => l.filter(a => a.family === 'IPv4' && !a.internal).map(a => ({ n, a: a.address }))); const home = all.filter(x => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(x.a)), real = home.filter(x => !/vethernet|virtual|vmware|vbox|docker|wsl|tailscale|zerotier|vpn|tun|tap/i.test(x.n)); return (real[0] || home[0] || all[0])?.a || '127.0.0.1'; }
 // d: { store, profile() or null, emit, now() → what plays, control(ops), overVideo(text), copy(text), local?, router?, port? }
@@ -10,6 +10,7 @@ module.exports = function createParties(d) {
   const me = () => { const p = store.profile(mine) || who(); return { fid: p.fid, name: p.name }; };
   const party = new Party({
     me, local: d.local || lan, router: d.router, port: d.port, relay: d.relay, emit: () => changed(), say: t => { d.emit('party-say', t); d.overVideo(t); }, openContent: async (c, at) => { const l = await read(); if (l?.key === keyOf(c) && !l.loading) { if (party.s) d.control(party.me.take(party.s, party.now())); return; } d.emit('party-open', { content: c, at }); }, apply: x => d.control(x),
+    ware: () => d.ware?.(),
     met: f => { const p = store.profile(mine); if (!p || f.fid === p.fid) return; const l = p.friends, old = l.find(x => x.fid === f.fid) || l.find(x => !x.fid && plain(x.name) === plain(f.name)); if (old) Object.assign(old, f, { at: Date.now() }); else l.unshift({ ...f, at: Date.now() }); p.friends = l.slice(0, 60); store.soon(); }, read });
   async function read() {
     const n = await d.now(); if (!n?.content) return null; const c = invite.content(n.content); if (!c) return null; const s = party.state();
@@ -30,6 +31,8 @@ module.exports = function createParties(d) {
   const api = {
     partyState: () => { const p = d.profile(); return !p || p.kid ? null : lists(); },
     partyHost: c => host(c), partyEnd: end, partyControl: only => { party.control(only); return state(); }, partyRejoin: () => party.rejoin(),
+    // In someone else's party and this title does not play here: which add-on the host uses for it. Null when it is not that
+    async partyNeeds() { if (party.role !== 'guest') return null; const g = await party.askWare(), a = g && ware(g); if (!a) return null; return { ...a, host: party.hostName, have: (d.have?.() || []).some(x => x === a.m || x === a.u) }; },
     partyCopy: () => { const l = party.on && party.role === 'host' && party.link(plan?.when || 0); if (!l) throw new Error('Only the host can send invites.'); d.copy(l); return l; },
     // A link from a friend: what it is, before anything happens. Without text: the one that opened Couchside
     linkRead(text) { who(); if (text) waiting = invite.read(text); if (!waiting) return null; const { key, addresses, port, id, ...safe } = waiting; return { ...safe, title: invite.nameOf(waiting.content), mine: waiting.kind === 'party' && waiting.fid === who().fid }; },

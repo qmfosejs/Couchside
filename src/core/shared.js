@@ -64,7 +64,7 @@ const needAccount = () => { const a = account(profile()); if (!a) throw new Erro
 function resetTitles() { index = new TitleIndex(); kids?.resetPools(); }
 function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessionKey = key; email = null; }
 let sessionKey = null;
-const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
+let wares = null; const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
 function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
 // Is it this PC, rather than the video? Two unrelated places are asked
 const online = () => Promise.any(['https://speed.cloudflare.com/__down?bytes=0', 'https://www.gstatic.com/generate_204'].map(u => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw new Error(); return true; }))).catch(() => false);
@@ -668,6 +668,11 @@ const api = {
   },
   // The version of an add-on that is safe to give away
   async addonShare(url) { const a = store.data.addons.find(x => x.url === url); if (!a) throw new Error('That add-on is no longer here.'); const list = await api.addonDirectory().catch(() => []); return require('./addon-share').share(a, { list, load: u => addons.getJson(u, { timeout: 10000 }) }); },
+  // What friends may see, looked up at most once an hour
+  async addonWares() { const now = store.data.addons, key = JSON.stringify(now.map(a => [a.url, a.enabled])); if (wares?.key === key && Date.now() - wares.at < 3600e3) return wares.l; const list = await api.addonDirectory().catch(() => []), l = await require('./addon-share').wares(now, { list, load: u => addons.getJson(u, { timeout: 8000 }) }); wares = { key, at: Date.now(), l }; return l; },
+  // The add-on that what plays now came from, for a friend in the party who does not have it
+  async addonPlaying() { const n = tries[0]?.addon, a = n && store.data.addons.find(x => x.manifest?.name === n); if (!a) return null; return (await require('./addon-share').wares([a], { list: await api.addonDirectory().catch(() => []), load: u => addons.getJson(u, { timeout: 8000 }) }))[0] || null; },
+  addonHave: () => store.data.addons.flatMap(a => [a.manifest?.id, a.url]).filter(Boolean),
   removeAddon(url) { store.data.addons = store.data.addons.filter(a => a.url !== url); store.save(); resetTitles(); return publicAddons(); },
   enableAddon(url, on) { const a = store.data.addons.find(x => x.url === url); if (a) a.enabled = !!on; store.save(); resetTitles(); return publicAddons(); },
 };

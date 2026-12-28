@@ -441,3 +441,10 @@ t('sound tracks: language from the tag or the name, and a TV gets only the right
   a.equal(S.choose(S.offered('#EXTM3U'), 'en', null), null); a.equal(S.choose([{ lang: 'ru', on: true }, { lang: 'ja' }], 'en', 'ja').lang, 'ja'); a.ok(S.stray('ru', 'en', 'ja')); a.ok(!S.stray('ja', 'en', 'ja')); a.ok(!S.stray(null, 'en', null));
   a.equal(fit(hints('Во все тяжкие 1080p LostFilm'), 'english', 'en'), 0); a.equal(fit(hints('Во все тяжкие / Breaking Bad MVO + Original'), 'english', 'en'), 1); a.equal(fit(hints('Breaking Bad 1080p'), 'english', 'en'), 1);
 });
+t('friends’ add-ons: names for all, links only without anything private, no adult ones, and never more than a letter holds', async () => {
+  const a = require('node:assert/strict'), { wares, readWares } = require('../src/core/addon-share'), M = (id, o = {}) => ({ id, name: id.toUpperCase(), description: 'x'.repeat(300), ...o }), load = async () => { throw new Error('no'); };
+  const l = await wares([{ url: 'https://plain.example.com/manifest.json', manifest: M('plain') }, { url: 'https://tor.example.com/realdebrid=SECRETKEY123/manifest.json', manifest: M('tor') }, { url: 'https://user:pw@x.example.com/manifest.json', manifest: M('login') }, { url: 'http://192.168.1.5:7000/manifest.json', manifest: M('lan') }, { url: 'https://xxx.example.com/manifest.json', manifest: M('xxx', { behaviorHints: { adult: true } }) }, { url: 'https://off.example.com/manifest.json', enabled: false, manifest: M('off') }], { load });
+  a.deepEqual(l.map(x => [x.n, x.u]), [['PLAIN', 'https://plain.example.com/manifest.json'], ['TOR', undefined], ['LOGIN', undefined], ['LAN', undefined]]); a.ok(!/SECRET|pw@|192\.168/.test(JSON.stringify(l)));
+  const many = await wares(Array.from({ length: 60 }, (_, i) => ({ url: `https://s${i}.example.com/manifest.json`, manifest: M('addon' + i) })), { load }); a.ok(Buffer.byteLength(JSON.stringify(many)) <= 2600 && many.length > 10);
+  a.deepEqual(readWares([{ n: 'A', u: 'https://k.example.com/key=1/manifest.json?x=1' }, { n: '' }, null, { n: 'B\u0000', u: 'javascript:1', s: 1 }]), [{ n: 'A' }, { n: 'B' }]); a.deepEqual(readWares('x'), []);
+});
