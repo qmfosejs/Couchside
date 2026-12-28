@@ -1,10 +1,16 @@
 // The National park theme's take on couch time: a plant from your part of the country, from a sprout for today to a grown one for the year.
 // Movies are fruit, shows are flowers, and YouTube is butterflies by day and glow bugs after dark.
-const KIND = { pnw: 'apple', woods: 'apple', rockies: 'apple', plains: 'cherry', hills: 'pear', desert: 'saguaro', coast: 'lemon', tropics: 'orange' };
-export const plantFor = place => KIND[place?.auto] || 'apple';
-const NAMES = { apple: 'apple tree', cherry: 'cherry tree', pear: 'prickly pear', saguaro: 'saguaro', lemon: 'lemon tree', orange: 'orange tree' };
+import { paintingOf } from './painted.js';
+const KIND = { pnw: 'fir', woods: 'fir', rockies: 'fir', plains: 'cherry', hills: 'pear', desert: 'saguaro', coast: 'lemon', tropics: 'orange' };
+// What grows in the scene that is on the wall; without a painting, what grows where you live
+const BY_SCENE = { rainier: 'fir', mountains: 'fir', lake: 'fir', desert: 'saguaro', plains: 'cherry', wetland: 'orange' };
+export const plantFor = place => { const at = BY_SCENE[paintingOf(place?.park?.art || place?.scene || place?.auto, place?.park?.id)]; return at || KIND[place?.auto] || (place?.auto ? 'apple' : 'fir'); };
+const NAMES = { fir: 'fir tree', apple: 'apple tree', cherry: 'cherry tree', pear: 'prickly pear', saguaro: 'saguaro', lemon: 'lemon tree', orange: 'orange tree' };
 export const plantName = k => NAMES[k];
+// The mountain set is painted: firs with cones, asters, swallowtails and fireflies
+const pic = (n, w, h, x = -w / 2, y = -h / 2, more = '') => `<image href="assets/themes/national-park/couch-time/${n}.webp" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${h}" ${more}/>`;
 const FRUIT = {
+  fir: pic('cone', 15.2, 24),
   apple: '<path d="M0-6q1-4 4-5" stroke="#5a3a22" stroke-width="1.600" fill="none"/><path d="M1-7q5-5 8-1q-4 4-8 1z" fill="#5f9a45"/><path d="M0-6c3-3 9-2 9 4s-5 10-9 8c-4 2-9-2-9-8s6-7 9-4z" fill="#d23b2e"/><path d="M-6-2q1-3 4-3" stroke="#ffb09a" stroke-width="1.700" fill="none" stroke-linecap="round"/>',
   cherry: '<path d="M-4 2Q0-9 5-10Q6-3 5 3" stroke="#5f7d35" stroke-width="1.500" fill="none"/><circle cx="-4.500" cy="4" r="5" fill="#b81f38"/><circle cx="5" cy="5" r="5" fill="#d2324a"/><circle cx="-6" cy="2.500" r="1.300" fill="#ff9fb0"/><circle cx="3.500" cy="3.500" r="1.300" fill="#ffb5c2"/>',
   lemon: '<path d="M0-8q3-5 7-3q-2 5-7 3z" fill="#5f9a45"/><path d="M0-8c5 0 7 4 7 8s-3 8-7 9c-4-1-7-5-7-9s2-8 7-8z" fill="#f6cf3a"/><path d="M-4-2q0-3 3-4" stroke="#fff3b0" stroke-width="1.700" fill="none" stroke-linecap="round"/>',
@@ -14,14 +20,17 @@ const FRUIT = {
 };
 const petals = (n, r, w, c, mid, k = 0) => Array.from({ length: n }, (_, i) => `<ellipse cy="${-r}" rx="${w}" ry="${r}" transform="rotate(${i * 360 / n + k})" fill="${c}"/>`).join('') + mid;
 const FLOWER = {
+  fir: pic('flower', 18.8, 24),
   apple: petals(5, 4.6, 3.6, '#ffe3ea', '<circle r="2.600" fill="#e8a33a"/>'), cherry: petals(5, 4.800, 3.700, '#f7b3cb', '<circle r="2.600" fill="#b8365f"/>'), lemon: petals(5, 4.700, 3, '#fffaf0', '<circle r="2.600" fill="#f0c040"/>'), orange: petals(5, 4.700, 3, '#fffdf6', '<circle r="2.600" fill="#f0b030"/>'),
   pear: petals(8, 5, 3, '#f7cf3c', '<circle r="3" fill="#e08a24"/>'), saguaro: petals(9, 5, 2.700, '#fffbe8', '<circle r="3.200" fill="#f2c23c"/>'),
 };
 const BUTTERFLY = c => `<g class="flap"><path d="M0-1C-3-10-13-10-11-3C-10 0-4 1 0 0C-5 1-9 5-6 8C-3 10 0 5 0 1z" fill="${c}"/><path d="M0-1C3-10 13-10 11-3C10 0 4 1 0 0C5 1 9 5 6 8C3 10 0 5 0 1z" fill="${c}"/><circle cx="-7" cy="-4" r="1.500" fill="#fff8"/><circle cx="7" cy="-4" r="1.500" fill="#fff8"/></g><path d="M0-4v9" stroke="#3a2a22" stroke-width="1.800" stroke-linecap="round"/>`;
 const BUG = '<circle class="halo" r="11" fill="url(#glowbug)"/><ellipse rx="3" ry="4" fill="#fff6a8"/>';
 const critter = i => `<g class="by-day">${BUTTERFLY(['#3f7fd0', '#e8842a', '#8a5ac0', '#e0a92a', '#d2506e'][i % 5])}</g><g class="by-night">${BUG}</g>`;
+const SWALLOWTAIL = `<g class="flap">${pic('butterfly', 26, 20.5)}</g>`, FIREFLY = `<circle class="halo" cx="5" cy="5" r="14" fill="url(#glowbug)"/>${pic('firefly', 17, 13.3)}`;
+const painted = i => `<g class="by-day"><g transform="rotate(${[-14, 16, -8, 20, 6][i % 5]})">${SWALLOWTAIL}</g></g><g class="by-night"><g transform="scale(${i % 2 ? 1 : -1} 1)">${FIREFLY}</g></g>`;
 // The same names the snacks use, so everything that lists them shows these
-export const symbols = (kind, night) => '<radialGradient id="glowbug"><stop stop-color="#fff7a0" stop-opacity=".95"/><stop offset=".45" stop-color="#f3e85a" stop-opacity=".45"/><stop offset="1" stop-color="#e8e04a" stop-opacity="0"/></radialGradient>' + [['kernel', FRUIT[kind]], ['choc', FLOWER[kind]], ['mallow', night ? BUG : BUTTERFLY('#3f7fd0')]].map(([id, x]) => `<symbol id="${id}" viewBox="-12 -12 24 24" overflow="visible" width="24" height="24" x="-12" y="-12">${x}</symbol>`).join('');
+export const symbols = (kind, night) => '<radialGradient id="glowbug"><stop stop-color="#fff7a0" stop-opacity=".95"/><stop offset=".45" stop-color="#f3e85a" stop-opacity=".45"/><stop offset="1" stop-color="#e8e04a" stop-opacity="0"/></radialGradient>' + [['kernel', FRUIT[kind]], ['choc', FLOWER[kind]], ['mallow', kind === 'fir' ? night ? FIREFLY : SWALLOWTAIL : night ? BUG : BUTTERFLY('#3f7fd0')]].map(([id, x]) => `<symbol id="${id}" viewBox="-12 -12 24 24" overflow="visible" width="24" height="24" x="-12" y="-12">${x}</symbol>`).join('');
 const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const blob = (x, y, r, c) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${c}"/>`;
 // Every shape gives a drawing and the places where fruit and flowers can grow, best first
@@ -43,17 +52,26 @@ function saguaroCactus(size) {
   const body = (c, w, o) => `<path d="M80 184V${top + T.w / 2}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" transform="translate(${o} 0)"/>`, tips = [[80, top, T.w / 2], ...T.arms.map(([d, , l, up]) => [80 + d * l, up, 9])], spots = []; for (const a of [-90, -45, -135, -10, -170]) for (const [x, y, q] of tips) spots.push([x + Math.cos(a * Math.PI / 180) * q * 1.05, y + q + Math.sin(a * Math.PI / 180) * q * 1.05]); for (let i = 0; i < 14; i++) spots.push([80 + (i % 2 ? 1 : -1) * T.w * .44, top + T.w + 8 + i * (T.h - T.w - 30) / 14]);
   return { art: T.arms.map(a => arm(a, '#4a7347', 19, 0)).join('') + body('#4a7347', T.w, 0) + T.arms.map(a => arm(a, '#7fa65c', 10, -2)).join('') + body('#7fa65c', T.w * .62, -3) + `<path d="M72 180V${top + 16}M83 181V${top + 13}" stroke="#4a7347" stroke-width="2" stroke-dasharray="7 5"/>`, spots, s: [, .8, .85, .9][size] };
 }
+// A fir in four ages. Cones hang from the branches, and asters stand in the moss around it. [width, height, cones, how wide the moss is]
+const FIRS = [[45.700, 57.400, [[80, 151], [70, 157], [90, 157], [80, 143]], 17], [67.400, 104, [[80, 108], [64, 128], [96, 126], [58, 146], [103, 145], [78, 134], [88, 112]], 25], [87.200, 148, [[80, 72], [68, 98], [93, 94], [60, 122], [101, 118], [79, 112], [54, 146], [106, 145], [71, 140], [92, 138]], 34], [116.600, 182, [[80, 42], [67, 70], [93, 66], [58, 98], [103, 94], [80, 88], [48, 126], [112, 122], [68, 118], [94, 116], [42, 150], [119, 148]], 46]];
+function fir(size, { full, movies, shows, tube }) {
+  const [w, h, spots, wide] = FIRS[size], [a, b, c] = CAPS[size], cones = howMany(movies, full, Math.min(a, spots.length)), bloom = howMany(shows, full, Math.min(b, [3, 5, 7, 9][size])), wings = howMany(tube, full, c), grow = i => `style="--d:${i * 80}ms"`, tall = [.62, .72, .84, .92][size], AIR = [[24, 58], [138, 48], [16, 112], [146, 104], [122, 14]], air = size ? AIR : [[46, 112], [118, 124]];
+  const flowers = Array.from({ length: bloom }, (_, i) => { const u = (i % 2 ? 1 : -1) * (.34 + (i >> 1) * .19) * wide, up = 179 + Math.abs(u) / wide * 7 + i % 3 * 2, k = (.8 + i * 7 % 5 * .07) * (size ? 1 : .8); return [80 + u, up, k, i]; }).sort((p, q) => p[1] - q[1]);
+  return `<svg viewBox="0 -4 160 204" class="fir"><g class="firtree">${pic(`fir${size + 1}`, w, h, 80 - w / 2, 194 - h)}</g>${spots.slice(0, cones).map(([x, y], i) => `<g transform="translate(${x} ${y}) scale(${tall})"><g class="grown" ${grow(i * 2)}><g class="hang" style="--n:${-i * .9}s">${pic('cone', 17, 27, -8.500, -2)}</g></g></g>`).join('')}${flowers.map(([x, y, k, i]) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${k.toFixed(2)})"><g class="grown" ${grow(i * 2 + 1)}>${pic('flower', 17.200, 22, -8.600, -15)}</g></g>`).join('')}${air.slice(0, wings).map(([x, y], i) => `<g transform="translate(${x} ${y}) scale(${(size ? .95 : .7) + (i % 3) * .1})"><g class="flit" style="--n:${-i * 2.3}s;--t:${7 + i * 1.3}s">${painted(i)}</g></g>`).join('')}</svg>`;
+}
 const CAPS = [[4, 4, 2], [7, 7, 3], [10, 10, 4], [12, 12, 5]]; // fruit, flowers, critters: enough to look full, never a crowd
 export const howMany = (secs, full, cap) => secs < 60 ? 0 : Math.min(cap, Math.max(1, Math.round(secs / full * cap * 1.5)));
 export function plant(size, kind, { full, movies, shows, tube }) {
+  if (kind === 'fir') return fir(size, { full, movies, shows, tube });
   const { art, spots, s } = kind === 'pear' ? pearCactus(size) : kind === 'saguaro' ? saguaroCactus(size) : tree(size, kind), [a, b, c] = CAPS[size], fruit = howMany(movies, full, a), bloom = howMany(shows, full, b), wings = howMany(tube, full, c), used = spots.slice(0, a + b), grow = i => `style="--d:${i * 80}ms"`;
   const put = (n, first, name) => used.filter((_, i) => i % 2 === first).slice(0, n).map(([x, y], i) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s})"><g class="grown" ${grow(i * 2 + first)}>${name}</g></g>`).join('');
   const AIR = [[30, 46], [134, 62], [22, 96], [142, 110], [84, 18]], air = size ? AIR : [[42, 92], [122, 106]];
   return `<svg viewBox="0 -4 160 204"><ellipse cx="80" cy="185" rx="${34 + size * 11}" ry="7" fill="#7a5a3c" opacity=".9"/><path d="M${50 - size * 10} 184q${30 + size * 10}-${8 + size} ${60 + size * 20} 0z" fill="#6f9a4a"/>${art}${put(bloom, 1, FLOWER[kind])}${put(fruit, 0, FRUIT[kind])}${air.slice(0, wings).map(([x, y], i) => `<g transform="translate(${x} ${y}) scale(${.85 + (i % 3) * .1})"><g class="flit" style="--n:${-i * 2.3}s;--t:${7 + i * 1.3}s">${critter(i)}</g></g>`).join('')}</svg>`;
 }
-export const plantWords = (year, kind) => year < .02 ? `Counting starts now. Watch something and your ${NAMES[kind]} begins to bear fruit.` : year < 2 ? `That is ${Math.round(year * 60)} minutes so far. The first ones are showing.` : null;
+export const plantWords = (year, kind) => year < .02 ? `Counting starts now. Watch something and your ${NAMES[kind]} begins to ${kind === 'fir' ? 'grow cones' : 'bear fruit'}.` : year < 2 ? `That is ${Math.round(year * 60)} minutes so far. The first ones are showing.` : null;
 // One title in the close-up: fruit for a movie, a flower for a show, wings for YouTube, each with its picture or name inside
 export function piece(kind, what, r, inside) {
+  if (kind === 'fir') return what === 'movie' ? `${pic('cone', r * 1.72, r * 2.72, -r * .86, -r * 1.42)}${inside(r * .7)}` : what === 'show' ? `${pic('flower-head', r * 2.3, r * 2.3)}${inside(r * .62)}` : `<g class="by-day">${pic('butterfly', r * 2.9, r * 2.28)}</g><circle class="by-night" r="${r * 1.2}" fill="url(#glowbug)"/><circle r="${r * .66}" fill="#24476f"/>${inside(r * .66, true)}`;
   const k = r / 10; if (what === 'movie') { const c = { apple: '#d23b2e', cherry: '#b81f38', lemon: '#f6cf3a', orange: '#f08a24', pear: '#c2335a', saguaro: '#c93a35' }[kind]; return `<path d="M0 ${-r * .8}q${r * .05}-${r * .25} ${r * .22}-${r * .3}" stroke="#5a3a22" stroke-width="${r * .09}" fill="none"/><path d="M${r * .05} ${-r * .88}q${r * .35}-${r * .35} ${r * .55}-${r * .06}q-${r * .28} ${r * .3}-${r * .55} ${r * .06}z" fill="#5f9a45"/><circle r="${r * .9}" fill="${c}"/>${inside(r * .72)}`; }
   if (what === 'show') { const n = ['pear', 'saguaro'].includes(kind) ? 9 : 6, c = { apple: '#ffc9d6', cherry: '#f7a6c2', lemon: '#fff3d8', orange: '#fff6e2', pear: '#f7cf3c', saguaro: '#fff3cf' }[kind]; return Array.from({ length: n }, (_, i) => `<ellipse cy="${-r * .62}" rx="${r * (n > 6 ? .27 : .38)}" ry="${r * .4}" transform="rotate(${i * 360 / n})" fill="${c}"/>`).join('') + `<circle r="${r * .66}" fill="#c98a24"/>${inside(r * .6)}`; }
   return `<g transform="scale(${k})"><g class="by-day">${BUTTERFLY('#3f7fd0')}</g></g><circle class="by-night" r="${r}" fill="url(#glowbug)"/><circle r="${r * .66}" fill="#24476f"/>${inside(r * .66, true)}`;

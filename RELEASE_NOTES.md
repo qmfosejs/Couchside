@@ -1,11 +1,10 @@
-Couchside 1.41
+Couchside 1.42
 
-Every theme is newly painted, in much finer detail
-- National park: Mount Rainier through dawn, day, sunset and night, with autumn color and winter snow. Desert, coast, lake, prairie, mountain and wetland scenes stand in for many other parks
-- Your real sun, moon, clouds, rain, snow and fog move through the scene
-- Cozy bookshop: a new storefront at four times of day, painted vases, and a new cat that still yawns when you click it
-- Classic: your own little cinema, light or dark, with Couch time on its screen
-- Kids: storybook hills, a village on the moon, and new pictures for every topic
+National park: Couch time now fits the scenery
+- In mountain and lake country you grow painted fir trees, from a seedling for today to a tall one for the year
+- Movies are pine cones, shows are alpine asters, and YouTube is swallowtail butterflies by day and glowing fireflies at night
+- Press a tree to see everything you watched as cones, flowers and butterflies
+- Desert, prairie and wetland scenes get the plant that belongs there
 
-Good to know
-- Parks with a famous shape of their own, like Crater Lake or the redwoods, keep their poster look for now
+Fixed
+- No more thin pale outline around trees and mountains at night
