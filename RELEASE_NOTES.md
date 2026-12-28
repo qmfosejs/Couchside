@@ -1,13 +1,11 @@
-Couchside 1.43
+Couchside 1.44
 
-New theme: Clean
-- Only the essentials: a plain background, simple text and your profile color. No scenery, no animations, no welcome message
-- Comes in light and dark. It follows Windows unless you choose one
-- Couch time is one line of numbers. Press a number to see what you watched
-- Music has a plain page too: covers, the player at the bottom, and a listening room with the cover and the words
-- The lightest theme for slower PCs
+New: posters from your add-ons
+- Couchside can get posters from the add-ons you already have, for the titles in My list and Continue watching
+- It only looks when you press Get posters, and it costs nothing
+- They are pressed as old prints in the Vintage style. Switch on "Use as is" for an add-on that already has vintage art
+- You choose which add-ons are asked, and which one goes first
+- Keep a poster you like, get another one, or take it away
+- Each profile has its own. Kids profiles are left out
 
-Also better
-- Cards in a row are all the same height, and videos are as tall as the posters next to them
-
-Turn Clean on in Settings, under Theme. Each profile picks its own.
+Find it in Settings, under Look.

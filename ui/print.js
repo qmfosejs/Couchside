@@ -56,8 +56,17 @@ let worker = null, no = 0; const jobs = new Map(), line2 = [], done = new Map();
 function work(msg, move = []) { worker ||= Object.assign(new Worker('press-worker.js', { type: 'module' }), { onmessage: ({ data }) => { jobs.get(data.id)?.(data); jobs.delete(data.id); } }); return new Promise(ok => { const id = ++no, t = setTimeout(() => { jobs.delete(id); ok({ error: 'too slow' }); }, 30000); jobs.set(id, d => { clearTimeout(t); ok(d); }); worker.postMessage({ id, ...msg }, move); }); }
 const bitmap = svg => new Promise((ok, no) => { const im = new Image(); im.onload = () => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 600; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, 400, 600); ok(g.getImageData(0, 0, 400, 600).data); }; im.onerror = no; im.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900" viewBox="0 0 600 900">${svg}</svg>`); });
 const metahub = (i, what) => { const id = imdbOf(i); return id ? `https://images.metahub.space/${what}/medium/${id}/img` : null; };
+// Posters brought in from the add-ons of whoever is watching (Settings, Look). They come before every other picture in the Vintage style
+let own = null; const ownOf = async ref => { own ||= call('addonPosterMap').catch(() => ({})); const m = await own; return ref && Object.hasOwn(m, ref) ? m[ref] : null; };
+export function ownPosters(refs) { own = null; for (const k of [...done.keys()]) if (k.startsWith('vintage|') && (!refs || refs.includes(k.split('|').slice(2).join('|')))) done.delete(k); }
+async function owned(i, look, seed) {
+  const o = await ownOf(i.ref); if (!o) return null; const press = o.asIs ? 'asis' : look, key = `${VERSION}|${press}|addon:${o.sha}`, out = (file, inks) => ({ src: URL.createObjectURL(new Blob([file], { type: 'image/webp' })), inks, ...(o.asIs && { real: true }) });
+  const was = await call('printLoad', key).catch(() => null); if (was) return out(was.file, was.inks); const bytes = await call('addonPosterFile', i.ref).catch(() => null); if (!bytes) return null;
+  const r = await work({ bytes, look: press, seed }); if (r.error) return null; call('printSave', key, r.inks, new Uint8Array(r.file)).catch(() => { }); return out(r.file, r.inks);
+}
 async function make(i, look, facts) {
   const seed = hash(i.ref || i.name) % 9973 + 1, urls = i.sample ? [] : look === 'travel' ? [i.background, metahub(i, 'background'), i.poster] : [i.poster, metahub(i, 'poster'), i.background];
+  if (look !== 'travel' && !i.sample) { const p = await owned(i, look, seed); if (p) return p; }
   if (look === 'manga') { const url = (await cover(i))?.url, p = url && await one(url, 'cover', seed); if (p) return { ...p, real: true }; }
   for (const url of [...new Set(urls.filter(u => /^https:/.test(u || '')))]) { const p = await one(url, look, seed); if (p) return p; }
   const r = await work({ pixels: await bitmap(scene(spec({ ...i, anime: isAnime(i) }, facts))), w: 400, h: 600, look, seed }); if (r.error) throw new Error(r.error); return { src: URL.createObjectURL(new Blob([r.file], { type: 'image/webp' })), inks: r.inks, drawn: true };

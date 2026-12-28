@@ -85,7 +85,8 @@ async function findPlay(item, video) {
 }
 const markKey = e => e.imdb || refOf(e);
 const marks = new Marks({ file: d.marksFile, busy: () => Date.now() - watching < 45000 || !current, pause: d.marksPause ?? 7000, tell: x => emit('marks', x), find: async t => { const r = await addons.fetchStreams(store.data.addons, [t]); if (!r.asked) throw new Error('No add-on to ask'); return r.streams; } });
-const prints = new (require('./prints').Prints)(d.printsDir || require('path').join(require('os').tmpdir(), 'couchside-prints'), d.printHosts ? { hosts: d.printHosts } : {}); const placeFacts = new Facts(d.factsFile || null); let watching = 0;
+const prints = new (require('./prints').Prints)(d.printsDir || require('path').join(require('os').tmpdir(), 'couchside-prints'), d.printHosts ? { hosts: d.printHosts } : {}); const mine2 = new (require('./addonposters').AddonPosters)({ dir: d.addonPostersDir || require('path').join(require('os').tmpdir(), 'couchside-addon-posters'), tell: x => { if (x.who === current) emit('addon-posters', x); } });
+const placeFacts = new Facts(d.factsFile || null); let watching = 0;
 const ahead = createAhead({ find: (item, video) => findPlay(item, video), warm: d.warm || (async () => ({ ok: false })), now: h => d.torrentNow ? d.torrentNow(h) : null, health });
 // Summaries once came from a paid service as well. A key saved for it is deleted, with what it wrote
 { const s = store.data.ai && unseal(store.data.ai), old = store.data.summaries || {}, keep = Object.fromEntries(Object.entries(old).filter(([, x]) => x.none || x.by === 'Gemini')); if (s && s.kind !== 'gemini') store.data.ai = null; if (s && s.kind !== 'gemini' || Object.keys(keep).length !== Object.keys(old).length) { store.data.summaries = keep; store.soon(); } }
@@ -141,7 +142,7 @@ const api = {
   profiles: () => ({ profiles: store.data.profiles.map(publicProfile), colors: COLORS }),
   createProfile: p => { kids.mayChange(null, null); return publicProfile(store.createProfile(p)); },
   updateProfile: (id, patch) => { kids.mayChange(id, patch); return publicProfile(store.updateProfile(id, patch)); },
-  async deleteProfile(id) { kids.mayChange(id, null); const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); if (current === id) current = null; await d.forgetProfile(id); },
+  async deleteProfile(id) { kids.mayChange(id, null); const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); mine2.forget(id); if (current === id) current = null; await d.forgetProfile(id); },
   leaveProfile() { if (kids.isKid(current)) { d.onProfile(current); current = null; } },
   selectProfile(id, code) { if (!store.profile(id)) throw new Error('That profile no longer exists.'); kids.open(id, code); d.onProfile(id); current = id; return publicProfile(store.profile(id)); },
 
@@ -236,6 +237,12 @@ const api = {
   // For the drawn posters: where and when these titles take place, and the Japanese cover of an anime
   posterFacts: ids => placeFacts.many(ids),
   async animeCover(item) { const e = entry(item); return filler.cover({ name: e.name, year: e.year, key: refOf(e) }, store); },
+  // Posters from this profile's add-ons, for My list and Continue watching. Only when asked
+  addonPosters: () => mine2.state(profile().id, store.data.addons), addonPosterMap: () => mine2.map(profile().id), addonPosterFile: ref => mine2.file(profile().id, String(ref)),
+  addonPosterSet(key, o) { const id = profile().id; mine2.setAddon(id, store.data.addons, String(key), { use: o?.use, asIs: o?.asIs }); return mine2.state(id, store.data.addons); }, addonPosterMove(key, by) { const id = profile().id; mine2.move(id, store.data.addons, String(key), Number(by) || 0); return mine2.state(id, store.data.addons); },
+  async addonPosterPull(o) { const p = profile(), now = await api.continueWatching(), l = [...p.list.filter(x => x.kind !== 'youtube'), ...now.filter(r => r.kind === 'title').map(r => r.item)].filter(x => x?.ref && !addons.isLive(x.type) && x.type !== 'channel').map(x => view(entry(x))); if (!l.length) throw new Error('Add something to My list or start watching first. Those are the titles this looks up.'); return mine2.pull(p.id, store.data.addons, l, { again: !!o?.again }); },
+  addonPosterOne(ref) { const p = profile(), g = mine2.of(p.id).got[String(ref)]; if (!g) return null; return mine2.pull(p.id, store.data.addons, [view(entry(g.item))], { only: true }); },
+  addonPosterStop: () => mine2.halt(profile().id), addonPosterLock: (ref, on) => mine2.lock(profile().id, String(ref), !!on), addonPosterDrop: ref => mine2.drop(profile().id, String(ref)),
   printLoad: key => prints.load(key), printSave: (key, inks, file) => prints.save(key, inks, file), printArt: url => prints.art(String(url || '')),
   // 4K, HDR and Dolby Atmos, for the titles on the page
   marks(items) { return marks.look((Array.isArray(items) ? items : []).slice(0, 150).filter(i => i && typeof i.ref === 'string' && !addons.isLive(i.type)).map(i => { const imdb = /^tt\d+$/.test(i.imdb || '') ? i.imdb : null; return { key: imdb || i.ref, target: !imdb ? null : i.type === 'movie' ? { type: 'movie', id: imdb } : { type: 'series', id: `${imdb}:1:1` } }; })); },

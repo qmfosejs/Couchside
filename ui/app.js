@@ -12,8 +12,8 @@ import { padPicture, cardAction } from './pad.js';
 import { away as liveAway, words as liveWords, onLive, tryLive, placeChanged } from './live.js';
 import { liveSettings, shopSettings, townSettings } from './live-settings.js';
 import { TONES } from './tone.js';
-import { gotMarks } from './print.js';
-import { applyTheme, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
+import { gotMarks, ownPosters } from './print.js'; import { addonPosters, posterNews } from './addon-posters.js';
+import { applyTheme, posterStyle, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
 import { walkthrough } from './welcome.js';
 import { couchTime } from './couch.js';
@@ -38,7 +38,7 @@ listeners.mini = m => {
   else if (!m.on && m.youtube && !m.ended) nowYouTube?.unstash();
 };
 let nowYouTube = null; // the open video's bar and sidebar, kept while it floats
-listeners.marks = gotMarks;
+listeners.marks = gotMarks; listeners['addon-posters'] = posterNews;
 listeners['yt-gone'] = () => nowYouTube?.dispose();
 listeners['stage-closed'] = () => { tvBtn.style.display = 'none'; if (playedFrom?.isConnected) playedFrom.focus(); refreshAfterWatching(); };
 listeners['play-youtube'] = v => watchYouTube(v, 0);
@@ -149,7 +149,7 @@ async function unlock(p) {
 }
 async function enter(p) {
   const opened = await unlock(p).catch(e => { toast(e.message); return null; }); if (!opened) return; me = opened; document.body.classList.toggle('kid-on', !!me.kid); document.body.classList.toggle('novotes', !me.votes);
-  applyTheme(me); // each profile has its own look and color
+  applyTheme(me); ownPosters(); // each profile has its own look, color and posters
   if (phone || me.kid) noGreeting(); else hello(me);
   yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));
   if (me.kid) { await kidStart(); go('home'); if (me.up) kidUp(); return; }
@@ -858,7 +858,7 @@ function youtubeSection() {
   draw(); again(); return sec;
 }
 // Settings are folded into groups. Each remembers whether it was open, and a link to one of its parts opens it
-const GROUPS = [['You', 'Profile, password and kids', '#my-settings,#kid-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controller and phone', 'What each button does', '[data-g=pad],#phone-settings'], ['Help', 'Setup guide, connection test and problem reports', '#guide,#connection-settings,#report-settings']];
+const GROUPS = [['You', 'Profile, password and kids', '#my-settings,#kid-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#poster-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controller and phone', 'What each button does', '[data-g=pad],#phone-settings'], ['Help', 'Setup guide, connection test and problem reports', '#guide,#connection-settings,#report-settings']];
 let openGroups = new Set();
 function fold(wrap) {
   try { const t = JSON.parse(localStorage.getItem('test-settings')); if (t) openGroups = new Set(t); } catch { /* as they are */ }
@@ -913,6 +913,7 @@ async function settingsPage() {
         h('h3', {}, 'Light or dark'), h('p', { class: 'note' }, 'Works with every theme. In the National park, dark is always night and light is always day. The bookshop keeps its painted walls and changes the street outside.'), h('div', { class: 'choices', id: 'tone', role: 'group', 'aria-label': 'Light or dark' }, TONES.map(([v, l]) => h('button', { 'aria-pressed': String((me.tone || 'theme') === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { tone: v }); applyTheme(me); draw(); }) }, l))),
         h('h3', {}, 'Featured titles'), h('p', { class: 'note' }, 'How big the featured show or movie is on your pages.'), h('div', { class: 'choices', role: 'group', id: 'hero-size', 'aria-label': 'Featured titles' }, [['large', 'Large'], ['medium', 'Medium'], ['small', 'Small']].map(([v, l]) => h('button', { 'aria-pressed': String(document.documentElement.dataset.hero === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { hero: v }); applyTheme(me); draw(); }) }, l))),
         h('h3', {}, 'Posters'), h('p', { class: 'note' }, 'For shows and movies, with any theme. YouTube thumbnails always stay as they are.'), h('div', { class: 'themes', id: 'poster-styles', role: 'group', 'aria-label': 'Posters' }, posterChoices(me).map(c => h('button', { class: 'theme-card', 'data-style': c.id, 'aria-pressed': String(me.posters === c.id), onclick: guard(async () => { me = await call('updateProfile', me.id, { posters: c.id }); applyTheme(me); draw(); }) }, h('div', { class: 'samples', 'aria-hidden': 'true' }, c.pics), h('span', {}, h('b', {}, c.name), h('small', {}, c.about)))))),
+      ...phone || me.kid ? [] : [addonPosters({ me, vintage: posterStyle() === 'vintage', useVintage: guard(async () => { me = await call('updateProfile', me.id, { posters: 'vintage' }); applyTheme(me); draw(); }) })],
       ...me.theme === 'live' ? [liveSettings()] : me.theme === 'bookshop' ? [shopSettings(me, guard(async patch => { me = await call('updateProfile', me.id, patch); applyTheme(me); }))] : phone || me.kid ? [] : [townSettings()],
       ...phone || me.kid ? [] : [h('section', { id: 'hello-settings' }, h('h2', {}, 'Welcome message'), h('p', { class: 'note' }, 'A short “Welcome back” when you open Couchside, with a sound that fits your theme: the weather outside, or the bell over the shop door. It never plays when you only switch profiles.'), h('div', { class: 'choices', role: 'group', 'aria-label': 'Welcome message' }, [['on', 'With sound'], ['quiet', 'Without sound'], ['off', 'Off']].map(([v, l]) => h('button', { 'aria-pressed': String((me.hello || 'on') === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { hello: v }); draw(); }) }, l))))],
       ...phone || me.kid ? [] : [h('section', { id: 'message-settings' }, h('h2', {}, `Messages for ${me.name}`), ...[['chime', 'Chime when a message comes in', 'A soft sound when a friend writes or shares something. It stays quiet while you are watching.'], ['receipts', 'Read receipts', 'Friends see when you have read their messages, and you see when they have read yours. When this is off, neither of you does.']].map(([k, l, d]) => h('div', { class: 'switch-line' }, h('div', {}, h('b', {}, l), h('p', { class: 'note' }, d)), h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(me[k] !== false), 'aria-label': l, 'data-k': k, onclick: guard(async e => { const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true'; me = await call('updateProfile', me.id, { [k]: on }); b.setAttribute('aria-checked', String(on)); }) }))))],

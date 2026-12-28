@@ -38,6 +38,7 @@ export function applyTheme(me) {
   if (now.id === 'bookshop') startShop(me); else stopShop();
   if (now.id === 'live') { startLive(); relight(); } else stopLive(); if (!['live', 'bookshop'].includes(now.id)) { call('look', paper ? PAPER : plain ? WHITE : { bar: now.bar, bg: now.bg, text: now.text }).catch(() => { }); }
 }
+export const posterStyle = () => style.id;
 export const themed = () => now.id;
 
 // The cover of a title, in the style this profile chose, with its small print
