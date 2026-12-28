@@ -7,7 +7,7 @@ function original(meta, type) {
   return type === 'anime' || /^(kitsu|mal|anilist|anidb):/.test(meta?.id || '') ? 'ja' : null;
 }
 const FLAGS = { '🇬🇧': 'en', '🇺🇸': 'en', '🇯🇵': 'ja', '🇰🇷': 'ko', '🇨🇳': 'zh', '🇹🇼': 'zh', '🇫🇷': 'fr', '🇩🇪': 'de', '🇪🇸': 'es', '🇲🇽': 'es', '🇮🇹': 'it', '🇵🇹': 'pt', '🇧🇷': 'pt', '🇷🇺': 'ru', '🇮🇳': 'hi', '🇹🇷': 'tr', '🇵🇱': 'pl', '🇳🇱': 'nl', '🇺🇦': 'uk', '🇸🇪': 'sv', '🇩🇰': 'da', '🇳🇴': 'no', '🇫🇮': 'fi' };
-const WORDS = { en: /\b(english|eng)\b/, ja: /\b(japanese|jpn|jap)\b/, ko: /\b(korean|kor)\b/, zh: /\b(chinese|mandarin|cantonese)\b/, fr: /\b(french|truefrench|vff|vostfr)\b/, de: /\b(german|deutsch)\b/, es: /\b(spanish|castellano|latino)\b/, it: /\b(italian|ita)\b/, pt: /\b(portuguese|dublado)\b/, ru: /\b(russian|rus)\b/, hi: /\bhindi\b/, ta: /\btamil\b/, te: /\btelugu\b/, tr: /\bturkish\b/, pl: /\bpolish\b/ };
+const WORDS = { en: /\b(english|eng)\b/, ja: /\b(japanese|jpn|jap)\b/, ko: /\b(korean|kor)\b/, zh: /\b(chinese|mandarin|cantonese)\b/, fr: /\b(french|truefrench|vff|vostfr)\b/, de: /\b(german|deutsch)\b/, es: /\b(spanish|castellano|latino)\b/, it: /\b(italian|ita)\b/, pt: /\b(portuguese|dublado)\b/, ru: /\b(russian|rus|lostfilm|newstudio|coldfilm|baibako|alexfilm|hdrezka|jaskier|anilibria|anidub|rutracker)\b|[а-яё]{4,}/, hi: /\bhindi\b/, ta: /\btamil\b/, te: /\btelugu\b/, tr: /\bturkish\b/, pl: /\bpolish\b/ };
 
 function hints(raw) {
   let t = String(raw).toLowerCase().replace(/[._]/g, ' '); const langs = new Set(); let subbed = false;
@@ -16,7 +16,7 @@ function hints(raw) {
   if (/\b(subsplease|erai-raws|horriblesubs)\b/.test(t)) subbed = true;
   for (const [f, l] of Object.entries(FLAGS)) if (raw.includes(f)) langs.add(l);
   for (const [l, re] of Object.entries(WORDS)) if (re.test(t)) langs.add(l);
-  const dual = /\bdual\b|\bmulti\b(?![\s-]*season)/.test(t);
+  const dual = /\bdual\b|\bmulti\b(?![\s-]*season)/.test(t) || langs.has('ru') && /\b(original|orig)\b/.test(t);
   if (/\bdub(bed)?\b/.test(t) && !langs.size) langs.add('en');
   return { langs: [...langs], dual, dub: /\bdub(bed)?\b/.test(t), subbed };
 }

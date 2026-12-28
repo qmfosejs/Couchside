@@ -1,14 +1,10 @@
-Couchside 1.44.2
+Couchside 1.44.3
 
-Fixed: subtitles that came late or not at all
-- English subtitles now put themselves in time. Couchside matches them to the video, or listens for voices in the first minutes
-- Subtitles inside the video come first. If there are none, other versions are tried
-- Anime subtitles keep their own colors, fonts and signs
-- Under Audio and subtitles you can still move them by 0.1 second. The menu lists English only
+Fixed: subtitles out of time when casting to a TV
+- The TV now gets the same English subtitles as the PC, including the ones inside the video, at the same times
+- Still a little off on your TV? Open Audio and subtitles while casting and use Timing on the TV. Couchside remembers it for that show
 
-New: Couchside says what is wrong
-- When nothing plays, it names the problem, like a TorBox key that was not accepted
-- One button takes you to the step that fixes it
-
-Better: the setup guide
-- Every step is in it: Stremio, TorBox, connecting the two, and Anime Kitsu. It is in Settings, under Help
+Fixed: shows switching to Russian or another language
+- Couchside no longer stays on a version in a language you did not ask for while there is a better one
+- Looking for English subtitles no longer lands on a Russian version
+- On a TV, the right language is picked before it starts, and you can change the sound there too

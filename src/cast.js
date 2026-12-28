@@ -1,4 +1,5 @@
 'use strict';
+const { only } = require('./core/sounds');
 // Plays shows and movies on a TV with Google Cast. Finds TVs on the home network, talks to them directly,
 // and hands them the video through a small server that only runs while casting.
 const tls = require('tls'), http = require('http'), crypto = require('crypto'), path = require('path');
@@ -126,7 +127,7 @@ class Door {
     const h = { ...cors, 'content-type': type || 'video/mp4' }; for (const n of ['content-length', 'content-range', 'accept-ranges']) if (a.headers.get(n)) h[n] = a.headers.get(n);
     r.writeHead(a.status, h); if (q.method === 'HEAD' || !a.body) return r.end(); Readable.fromWeb(a.body).on('error', () => r.destroy()).pipe(r);
   }
-  rewrite(text, from) { const go = u => { try { return this.link(new URL(u, from).href); } catch { return u; } }; return text.split(/\r?\n/).map(l => l.startsWith('#') ? l.replace(/URI="([^"]+)"/g, (_m, u) => /^data:/.test(u) ? _m : `URI="${go(u)}"`) : l.trim() ? go(l.trim()) : l).join('\n'); }
+  rewrite(text, from) { if (this.sound) text = only(text, this.sound); const go = u => { try { return this.link(new URL(u, from).href); } catch { return u; } }; return text.split(/\r?\n/).map(l => l.startsWith('#') ? l.replace(/URI="([^"]+)"/g, (_m, u) => /^data:/.test(u) ? _m : `URI="${go(u)}"`) : l.trim() ? go(l.trim()) : l).join('\n'); }
   close() { this.server?.close(); this.server?.closeAllConnections?.(); }
 }
 const two = l => ({ eng: 'en', jpn: 'ja', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', kor: 'ko', ita: 'it', por: 'pt', chi: 'zh', zho: 'zh', hin: 'hi' }[String(l || '').toLowerCase()] || String(l || '').toLowerCase().slice(0, 2));
@@ -140,9 +141,11 @@ class Caster {
     await s.open(); this.session = s; this.door = await new Door().open(s.lan); this.poll = setInterval(() => s.refresh(), 5000);
   }
   caps() { const s = sharp(this.device); return { video: s ? ['h264', 'vp8', 'vp9', 'h265', 'hevc'] : ['h264', 'vp8'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], channels: 2, cast: true }; }
+  // The playlist as it is, to see which languages it offers
+  async peek(out, headers) { try { const r = await fetch(out.url, { headers: headers || {}, signal: AbortSignal.timeout(30e3) }); return r.ok ? await r.text() : ''; } catch { return ''; } }
   // out: what the player module prepared; info: { title, line, poster, time, vtt, lang, live }
   async play(out, headers, info) {
-    const { session: s, door } = this; door.headers = headers || {}; door.texts.clear(); const media = { contentId: door.link(out.url), streamType: info.live ? 'LIVE' : 'BUFFERED', contentType: 'video/mp4', metadata: { metadataType: 0, title: info.title, subtitle: info.line || undefined, images: /^https:/.test(info.poster || '') ? [{ url: info.poster }] : [] } };
+    const { session: s, door } = this; door.headers = headers || {}; door.texts.clear(); door.sound = info.sound || null; const media = { contentId: door.link(out.url), streamType: info.live ? 'LIVE' : 'BUFFERED', contentType: 'video/mp4', metadata: { metadataType: 0, title: info.title, subtitle: info.line || undefined, images: /^https:/.test(info.poster || '') ? [{ url: info.poster }] : [] } };
     if (out.mode === 'hls') {
       media.contentType = 'application/x-mpegurl'; let text = await (await fetch(out.url, { headers: door.headers, signal: AbortSignal.timeout(30e3) })).text(), child = text.split(/\r?\n/).find(l => l.trim() && !l.startsWith('#'));
       if (child && /#EXT-X-STREAM-INF/.test(text)) text = await (await fetch(new URL(child.trim(), out.url), { headers: door.headers, signal: AbortSignal.timeout(30e3) })).text();

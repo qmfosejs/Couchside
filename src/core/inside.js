@@ -25,17 +25,17 @@ async function open(file) {
   const b = await file.part(0, 256 * 1024), top = head(b, 0); if (top?.id !== ID.EBML) return null; const seg = head(b, top.from + top.size); if (seg?.id !== ID.SEG) return null; const S = seg.from, at = {}; let info = null, tracks = null;
   for (const k of kids(b, S)) { if (k.id === ID.CLUSTER) break; if (k.id === ID.SEEK) for (const s of kids(k.b)) { if (s.id !== 0x4DBB) continue; const id = pick(s.b, 0x53AB), p = pick(s.b, 0x53AC); if (id && p) at[uint(id)] ??= S + uint(p); } if (k.whole && k.id === ID.INFO) info = k.b; if (k.whole && k.id === ID.TRACKS) tracks = k.b; }
   const load = async (id, most) => { const p = at[id]; if (!p) return null; const x = p + 16 <= b.length ? b.subarray(p, p + 16) : await file.part(p, 16), h = head(x, 0); if (h?.id !== id || h.size < 0 || h.size > most) return null; return file.part(p + h.n, h.size, 25000); };
-  tracks ||= await load(ID.TRACKS, 4e6); if (!tracks) return null; info ||= await load(ID.INFO, 1e6); const scale = info && uint(pick(info, 0x2AD7B1) || []) || 1e6, list = [], pics = [];
+  tracks ||= await load(ID.TRACKS, 4e6); if (!tracks) return null; info ||= await load(ID.INFO, 1e6); const scale = info && uint(pick(info, 0x2AD7B1) || []) || 1e6, list = [], pics = [], sound = [];
   for (const t of kids(tracks)) {
-    if (t.id !== 0xAE) continue; const v = id => pick(t.b, id), codec = str(v(0x86) || []); if (uint(v(0x83) || []) !== 0x11) continue; const name = str(v(0x536E) || []), enc = v(0x6D80); let pack = null;
+    if (t.id !== 0xAE) continue; const v = id => pick(t.b, id), codec = str(v(0x86) || []), kind = uint(v(0x83) || []); if (kind === 2) sound.push({ tag: str(v(0x22B59D) || v(0x22B59C) || []), name: str(v(0x536E) || []) }); if (kind !== 0x11) continue; const name = str(v(0x536E) || []), enc = v(0x6D80); let pack = null;
     if (enc) { const e = pick(enc, 0x6240), c = e && pick(e, 0x5034); if (!c) continue; const how = uint(pick(c, 0x4254) || []); if (how !== 0 && how !== 3) continue; pack = { how, front: how === 3 ? Buffer.from(pick(c, 0x4255) || []) : null }; }
     const ass = /ASS|SSA/.test(codec); let top = ass && v(0x63A2); if (top && pack) try { top = zlib.inflateSync(top, { maxOutputLength: 2e6 }); } catch { /* only the lines are packed */ }
     (TEXT.test(codec) ? list : pics).push({ n: uint(v(0xD7) || []), ass, head: top ? str(top) : null, lang: str(v(0x22B59D) || v(0x22B59C) || Buffer.from('eng')), name, main: v(0x88) ? !!uint(v(0x88)) : true, partial: !!uint(v(0x55AA) || []) || /sign|song|forced|karaoke/i.test(name) && !/full|dialog/i.test(name), pack, at: [] });
   }
-  if (!list.length && !pics.length) return { scale, list, pics }; const cues = await load(ID.CUES, 12e6); if (!cues) return { scale, list: [], pics: [] }; const by = new Map([...list, ...pics].map(t => [t.n, t]));
+  if (!list.length && !pics.length) return { scale, list, pics, sound }; const cues = await load(ID.CUES, 12e6); if (!cues) return { scale, list: [], pics: [], sound }; const by = new Map([...list, ...pics].map(t => [t.n, t]));
   const clusters = new Map();
   for (const p of kids(cues)) { if (p.id !== 0xBB) continue; const t = uint(pick(p.b, 0xB3) || []); for (const k of kids(p.b)) { if (k.id !== 0xB7) continue; const tr = by.get(uint(pick(k.b, 0xF7) || [])), c = pick(k.b, 0xF1), r = pick(k.b, 0xF0), d = pick(k.b, 0xB2); if (c && !clusters.has(uint(c))) clusters.set(uint(c), { t: t * scale / 1e9, pos: S + uint(c) }); if (tr && c && r) tr.at.push({ t: t * scale / 1e9, pos: S + uint(c) + uint(r), len: d ? uint(d) * scale / 1e9 : null }); } }
-  return { scale, list, pics, files: at[ID.FILES] || 0, end: at[ID.CUES] > S ? at[ID.CUES] : file.size, clusters: [...clusters.values()].sort((a, b) => a.pos - b.pos) };
+  return { scale, list, pics, sound, files: at[ID.FILES] || 0, end: at[ID.CUES] > S ? at[ID.CUES] : file.size, clusters: [...clusters.values()].sort((a, b) => a.pos - b.pos) };
 }
 // A line of the ASS kind, without its drawing and effect codes. null: nothing to read
 function assText(raw) {
@@ -61,12 +61,12 @@ async function fonts(file, m, most = 45e6) {
   if (!m?.files) return []; const h = head(await file.part(m.files, 16), 0); if (h?.id !== ID.FILES || h.size < 1 || h.size > most) return []; const b = await file.part(m.files + h.n, h.size, 60000), out = [];
   for (const k of kids(b)) { if (k.id !== 0x61A7 || !k.whole) continue; const name = str(pick(k.b, 0x466E) || []), d = pick(k.b, 0x465C); if (d && /\.(ttf|otf|ttc|otc)$/i.test(name) && out.length < 80) out.push(new Uint8Array(d)); } return out;
 }
-async function lines(file, m, tr, from, to, raw = false) {
-  const l = tr.at.filter(c => c.t < to && c.t + (c.len ?? 5) > from).slice(0, raw ? 5000 : 700).sort((a, b) => a.pos - b.pos), runs = [], out = [];
+async function lines(file, m, tr, from, to, raw = false, most = 700, at = 4) {
+  const l = tr.at.filter(c => c.t < to && c.t + (c.len ?? 5) > from).slice(0, raw ? 5000 : most).sort((a, b) => a.pos - b.pos), runs = [], out = [];
   for (const c of l) { const r = runs.at(-1); if (r && c.pos - r.end < NEAR && c.pos - r.from < 2e6) { r.end = c.pos + LINE; r.l.push(c); } else runs.push({ from: c.pos, end: c.pos + LINE, l: [c] }); }
   const add = (x, t, long) => { if (raw) { const len = long ?? x.len ?? 4; if (len > .005 && x.raw.length < 20000) out.push({ start: t, end: t + len, raw: x.raw.replace(/[\r\n]+/g, '') }); return; } const a = tr.ass ? assText(x.raw) : { text: x.raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim() }, len = long ?? x.len ?? 4; if (a?.text && len > .005) out.push({ start: t, end: t + len, text: a.text.slice(0, 600), top: !!a.top, sign: !!a.sign }); };
   if (!tr.at.length) for (const { x, t } of await walk(file, m, tr, from, to)) if (t < to && t + (x.len ?? 4) > from) add(x, t);
-  let i = 0; await Promise.all(Array.from({ length: 4 }, async () => { while (i < runs.length) { const r = runs[i++], n = r.end - r.from, b = await file.part(r.from, n).catch(() => file.part(r.from, n)); for (const c of r.l) { let x = null; for (const k of [tr.k, 8, 1, 2, 3, 4, 5, 6, 7]) if (k && (x = block(b, c.pos - r.from + 4 + k, tr, m.scale))) { tr.k = k; break; } // the index counts from inside the group, whose own start is 5 to 12 bytes long
+  let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < runs.length) { const r = runs[i++], n = r.end - r.from, b = await file.part(r.from, n).catch(() => file.part(r.from, n)); for (const c of r.l) { let x = null; for (const k of [tr.k, 8, 1, 2, 3, 4, 5, 6, 7]) if (k && (x = block(b, c.pos - r.from + 4 + k, tr, m.scale))) { tr.k = k; break; } // the index counts from inside the group, whose own start is 5 to 12 bytes long
     if (x) add(x, c.t, c.len); } } }));
   if (raw) return out.sort((a, b) => a.start - b.start);
   // Moving signs are written as many short pieces with the same words: joined to one

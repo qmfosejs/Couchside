@@ -91,6 +91,9 @@ const inside = require('./inside'), within = (job, ms) => Promise.race([job, new
 const playingFile = p => p?.now ? p.now.file ||= new inside.File(p.now.media.url, p.now.media.headers) : null;
 const playingInside = p => { const f = playingFile(p); return f ? p.now.inside ||= inside.open(f).catch(() => null) : null; };
 const playingHash = (p, i) => { const f = p.now?.i === i ? playingFile(p) : null; return f ? within(p.now.hash ||= inside.hashOf(f).catch(() => null), 9000) : null; };
+const sounds = require('./sounds'), stamp = t => { const s = Math.max(0, t); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(Math.floor(s % 60 * 1000) / 1000).toFixed(3).padStart(6, '0')}`; };
+const oneFile = (l, by) => 'WEBVTT\n\n' + l.map(x => `${stamp(x.start + by)} --> ${stamp(Math.max(.05, x.end + by))}${x.top ? ' line:8%' : ''}\n${x.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/-->/g, '→').replace(/\n+/g, '\n')}\n`).join('\n');
+const shifted = (vtt, by, speed = 1) => !by && speed === 1 || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => stamp(t.split(':').reduce((n, x) => n * 60 + Number(x), 0) * speed + by); return f(a) + m + f(b); });
 const subsync = require('./subsync'), sha = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 20);
 // Which file is playing, and which subtitles: only a short fingerprint is kept, never an address
 const playing = p => p?.now?.file?.size > 1e6 ? String(p.now.file.size) : null, subKey = (key, s) => sha(`${key}|${s.url.split('?')[0]}`);
@@ -359,9 +362,11 @@ const api = {
   // Subtitles from an add-on, compared with the times inside the file. Best first; null when the file has nothing to compare with
   async subSync(token, only) {
     const p = plays.get(token), m = await within(Promise.resolve(playingInside(p)), 9000); if (!p?.subs) return null; const key = playing(p), known = key && store.data.subSync || {}, clock = m && (p.now.clock ||= inside.clock(m)), list = p.subs.map((s, n) => ({ s, n })).filter(x => only === undefined ? /^en/i.test(x.s.lang) : x.n === only).slice(0, 5), out = [];
-    await Promise.all(list.map(async ({ s, n }) => { try { const old = known[subKey(key, s)]; if (old && !clock) { out.push({ n, sure: true, shift: old[0], speed: old[1] || 1, by: 'known' }); return; } if (!clock) return; const t = subsync.times(await subText(p, n)); p.fits ||= new Map(); const at = `${p.now.i}|${s.url}`; if (!p.fits.has(at)) p.fits.set(at, subsync.fit(clock.list, t, { dots: clock.dots })); const r = await p.fits.get(at); if (r) out.push({ n, sure: r.sure, shift: r.shift || 0, speed: r.speed || 1, score: r.score, by: 'file' }); } catch { /* this one cannot be read */ } }));
+    await Promise.all(list.map(async ({ s, n }) => { try { const mine = p.heardFits?.get(`${p.now.i}|${s.url}`); if (mine) { out.push({ n, sure: true, ...mine, by: 'known' }); return; } const old = known[subKey(key, s)]; if (old && !clock) { out.push({ n, sure: true, shift: old[0], speed: old[1] || 1, by: 'known' }); return; } if (!clock) return; const t = subsync.times(await subText(p, n)); p.fits ||= new Map(); const at = `${p.now.i}|${s.url}`; if (!p.fits.has(at)) p.fits.set(at, subsync.fit(clock.list, t, { dots: clock.dots })); const r = await p.fits.get(at); if (r) out.push({ n, sure: r.sure, shift: r.shift || 0, speed: r.speed || 1, score: r.score, by: 'file' }); } catch { /* this one cannot be read */ } }));
     return clock || out.length ? out.sort((a, b) => b.sure - a.sure || (b.score || 0) - (a.score || 0) || a.n - b.n) : null;
   },
+  // What listening found for this very file, kept for the moment a TV takes over
+  subFitted(token, n, shift, speed) { const p = plays.get(token), s = p?.subs?.[n]; if (s && p.now && Number.isFinite(shift) && Number.isFinite(speed) && speed > .9 && speed < 1.1) (p.heardFits ||= new Map()).set(`${p.now.i}|${s.url}`, { shift, speed }); },
   // Or with the voices heard while it plays: loud is how much voice there was, in every tenth of a second from a moment on
   async subHeard(token, n, from, loud, keep) {
     const p = plays.get(token), s = p?.subs?.[n]; if (!s || !Array.isArray(loud) || loud.length > 12000 || !(from >= 0)) return null; const r = await subsync.hear(from, loud.map(x => Number.isFinite(x) ? x : -1), subsync.times(await subText(p, n)));
@@ -370,6 +375,16 @@ const api = {
   // Whether anime subtitles keep their own look, for this profile
   subStyle(v) { const p = profile(); if (v !== undefined) { p.subStyle = !!v; store.soon(); } return p.subStyle !== false; },
   async insideText(token, n, step) { const p = plays.get(token), m = await playingInside(p), t = m?.list.find(x => x.n === n), k = Math.floor(Number(step)); if (!t || !(k >= 0 && k < 1000)) return null; return inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP); },
+  // English subtitles for a TV, as one piece: the ones inside the video first, because they were made for it. Others are put in time as on the PC
+  async tvSubs(token, i, lang, { pick = null, ms = 22000 } = {}) {
+    const p = plays.get(token); if (!p) return null; const ref = p.ref || '', key = pick && Number.isInteger(pick.n) ? p.subs?.[pick.n]?.url : null, by = k => ref ? api.subShift(`${ref}|${k}`) : 0, tv = by('tv');
+    if (!key) { const m = await within(Promise.resolve(playingInside(p)), 9000), full = (m?.list || []).filter(t => pick?.inside === t.n || !t.partial && t.at.length), is = t => sounds.langOf(t.lang === 'eng' && /[а-яё]{3,}/i.test(t.name) ? '' : t.lang, t.name) === lang, t = full.find(t => t.n === pick?.inside) || full.filter(is).sort((a, b) => !!b.main - !!a.main)[0];
+      if (t) { p.now.whole ||= new Map(); if (!p.now.whole.has(t.n)) p.now.whole.set(t.n, inside.lines(p.now.file, m, t, 0, 1e6, false, 6000, 8).catch(() => { p.now?.whole?.delete(t.n); return null; })); const l = await within(p.now.whole.get(t.n), ms); if (l?.length) return { vtt: oneFile(l, by('in') + tv), from: 'video' }; } }
+    await api.subtitles(token, i); const re = lang === 'en' ? /^en/i : new RegExp(`^${lang}`, 'i'), all = p.subs.map((s, n) => ({ s, n })).filter(x => re.test(x.s.lang)), fits = lang === 'en' ? await within(api.subSync(token).catch(() => null), 12000) : null, fit = n => fits?.find(f => f.n === n && f.sure), order = [...all.filter(x => x.s.url === key), ...(fits || []).filter(f => f.sure).map(f => all.find(x => x.n === f.n)), ...all].filter(Boolean);
+    for (const { n } of [...new Set(order)].slice(0, 6)) try { const f = fit(n) || (key && (await within(api.subSync(token, n).catch(() => null), 9000))?.[0]), text = await api.subtitleText(token, n); return { vtt: shifted(text, (f?.sure ? f.shift + by('sync') : by('v2')) + tv, f?.sure ? f.speed : 1), from: 'addon', synced: !!f?.sure }; } catch { /* the next one */ } return null;
+  },
+  // The sound tracks of the file that is playing, as the file itself names them
+  async fileSounds(token) { const m = await within(Promise.resolve(playingInside(plays.get(token))), 9000); return (m?.sound || []).map(t => ({ ...t, lang: sounds.langOf(t.tag, t.name) })); },
   // How much later (or earlier, below zero) the subtitles of a title should come, for this profile
   subShift(ref, v) { const p = profile(), l = p.subShift || {}; if (v === undefined) return l[ref] || 0; const n = Math.max(-60, Math.min(60, Number(v) || 0)); delete l[ref]; if (n && /^[\w:|.-]{3,120}$/.test(ref)) l[ref] = n; p.subShift = Object.fromEntries(Object.entries(l).slice(-300)); store.soon(); return n; },
   // Whether [door slams] and the like are left out, for this profile

@@ -17,6 +17,8 @@ function capabilities() {
 const quality = r => r >= 2160 ? '4K' : r ? `${r}p` : '';
 const TWO = { eng: 'en', jpn: 'ja', jap: 'ja', kor: 'ko', zho: 'zh', chi: 'zh', cmn: 'zh', spa: 'es', fra: 'fr', fre: 'fr', deu: 'de', ger: 'de', ita: 'it', por: 'pt', pob: 'pt', rus: 'ru', hin: 'hi', ara: 'ar', tur: 'tr', pol: 'pl', nld: 'nl', dut: 'nl', swe: 'sv', dan: 'da', nor: 'no', nob: 'no', fin: 'fi', tha: 'th', heb: 'he', ell: 'el', gre: 'el', fas: 'fa', per: 'fa', isl: 'is', tam: 'ta', tel: 'te' };
 const code = l => { l = String(l || '').toLowerCase().split(/[-_]/)[0]; l = TWO[l] || l; return /^[a-z]{2,3}$/.test(l) && !/^(und|mis|mul|zxx)$/.test(l) ? l : null; };
+const NAMED = [['uk', /\bukrainian\b|українськ/i], ['ru', /\b(russian|rus)\b|[а-яё]{3,}/i], ['en', /\b(english|eng)\b/i], ['ja', /\b(japanese|jpn|jap)\b|日本/i], ['ko', /\b(korean|kor)\b/i], ['es', /\b(spanish|castellano|latino)\b/i], ['fr', /\b(french|vff)\b/i], ['de', /\b(german|deutsch)\b/i], ['it', /\b(italian|ita)\b/i]];
+const heardIn = (lang, name) => code(lang) || NAMED.find(([, re]) => re.test(name || ''))?.[0] || null; // many files only name the track
 const langName = c => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(c.length === 3 ? ({ eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', pob: 'pt-BR', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh', rus: 'ru', ara: 'ar', dut: 'nl', nld: 'nl', swe: 'sv', pol: 'pl', tur: 'tr', hin: 'hi' }[c] || c) : c); } catch { return c; } };
 
 // item: title, video: episode or null, episodes: full list for "next episode"
@@ -74,7 +76,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   }
   async function begin() {
     const mine = ++run;
-    holdAhead(false); ahead = null; holding = false; nextBtn.classList.remove('ready'); nextBtn.title = ''; title.textContent = label(); nextBtn.style.display = following() ? '' : 'none'; epBtn.style.display = video && episodes.length > 1 ? '' : 'none'; needsStremio = false; subs = null; noSubs = null; miss = null; tries = 0; accept = asked = false; closeEpisodes(); root.querySelector('.subs')?.remove(); clearSubs(); playing = false;
+    holdAhead(false); ahead = null; holding = false; nextBtn.classList.remove('ready'); nextBtn.title = ''; title.textContent = label(); nextBtn.style.display = following() ? '' : 'none'; epBtn.style.display = video && episodes.length > 1 ? '' : 'none'; needsStremio = false; subs = null; noSubs = null; tvPick = tvSound = null; tvSounds = []; miss = null; tries = 0; accept = asked = false; closeEpisodes(); root.querySelector('.subs')?.remove(); clearSubs(); playing = false;
     stop(); say(label(), live ? 'Tuning in' : 'Finding the best version');
     try {
       const r = await call('play', item, video && { id: video.id, season: video.season, episode: video.episode });
@@ -92,29 +94,31 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     onTv.replaceChildren(icon('cast'), h('p', {}, !playing ? `Getting ready on ${remote.name}` : remote.playing ? `Playing on ${remote.name}` : `Paused on ${remote.name}`)); if (item.background) onTv.style.backgroundImage = `linear-gradient(#000b,#000b),url("${item.background.replace(/["\\]/g, encodeURIComponent)}")`;
     playBtn.replaceChildren(icon(remote.playing ? 'pause' : 'play')); ticker = setInterval(tick, 500); tick();
   }
-  async function castAttempt(i) {
-    const mine = ++run, tv = remote; stop(); playing = false; clearSubs(); show();
+  let tvSounds = [], tvPick = null, tvSound = null, tvLate = 0, tvTimer = 0; // tvPick: subtitles chosen by hand; tvSound: the sound track chosen by hand, for one version
+  async function castAttempt(i, { sound } = {}) {
+    if (sound !== undefined) tvSound = { i, sound }; else if (tvSound?.i !== i) tvSound = null;
+    clearTimeout(tvTimer); const mine = ++run, tv = remote; stop(); playing = false; clearSubs(); ownList = null; show();
     if (i >= count || i >= 6) return say(`This would not play on ${tv.name}`, 'None of the versions worked on that TV.', h('button', { class: 'btn main', 'data-first': '', onclick: () => playHere() }, 'Watch on this PC'), backBtn());
     at = i; say(label(), `Sending it to ${tv.name}`);
     try {
-      const s = await call('castLoad', token, i, { ref: item.ref, title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : '', poster: item.background || item.poster, time: resumeAt > 5 ? resumeAt : 0, lang: want(), live, subs: subPick !== undefined ? subPick : heard === 'en' && mode === 'english' ? null : undefined });
-      if (mine !== run || remote !== tv) return; onSub = s.subs ? { built: false, n: -1, lang: 'en' } : null; Object.assign(tv, { done: false, time: s.time || resumeAt, at: Date.now(), duration: s.duration || 0, playing: true }); vol.value = s.volume * 100; vol.style.setProperty('--p', vol.value + '%');
+      const s = await call('castLoad', token, i, { ref: item.ref, title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : '', poster: item.background || item.poster, time: resumeAt > 5 ? resumeAt : 0, lang: want(), live, subs: subPick !== undefined ? subPick : heard === 'en' && mode === 'english' ? null : undefined, pick: tvPick, sound: tvSound?.sound });
+      if (mine !== run || remote !== tv) return; onSub = s.subs ? { built: false, n: -1, lang: 'en', inside: s.from === 'video', ...(tvPick && { id: tvPick.inside, n: tvPick.n ?? -1 }) } : null; at = s.i ?? i; if (tvSound) tvSound.i = at; subs = null; tvSounds = s.sounds || []; heard = s.heard || heard; if (s.stray) toast(`Only ${langName(s.heard)} sound was found for this one`); call('subShift', `${item.ref}|tv`).then(v => { tvLate = Number(v) || 0; }, () => { }); Object.assign(tv, { done: false, time: s.time || resumeAt, at: Date.now(), duration: s.duration || 0, playing: true }); vol.value = s.volume * 100; vol.style.setProperty('--p', vol.value + '%');
       playing = true; status.style.display = 'none'; call('keepAwake', true); show(); wake(); playBtn.focus(); loadSkips(mine); offerBack();
     } catch (e) { if (mine === run && remote === tv) castAttempt(i + 1); }
   }
   function onCast(s) {
     if (!remote) return;
-    if (s.gone) { resumeAt = pos(); save(); remote = null; heard = null; stop(); playing = false; show(); accept = false; return say('The TV stopped playing', 'It was turned off, disconnected, or someone started something else on it.', h('button', { class: 'btn main', 'data-first': '', onclick: () => attempt(Math.max(0, at)) }, 'Watch on this PC'), backBtn()); }
+    if (s.gone) { resumeAt = pos(); save(); remote = null; tvSounds = []; heard = null; stop(); playing = false; show(); recheck(); return say('The TV stopped playing', 'It was turned off, disconnected, or someone started something else on it.', h('button', { class: 'btn main', 'data-first': '', onclick: () => attempt(Math.max(0, at)) }, 'Watch on this PC'), backBtn()); }
     if (!playing || remote.done) return;
     if (s.state === 'IDLE') { if (s.why === 'FINISHED') { remote.done = true; remote.time = remote.duration || remote.time; remote.playing = false; save(); following() ? next() : close(); } else if (s.why === 'ERROR') { resumeAt = pos(); castAttempt(at + 1); } return; }
     if (s.duration > 0) remote.duration = s.duration; const was = remote.playing; remote.playing = s.state === 'PLAYING'; if (s.state !== 'BUFFERING' || s.time) { remote.time = s.time; remote.at = Date.now(); } if (document.activeElement !== vol) { vol.value = s.volume * 100; vol.style.setProperty('--p', vol.value + '%'); } if (was !== remote.playing) { show(); if (!remote.playing) save(); }
   }
   async function startTv(d) {
-    root.querySelector('.subs')?.remove(); resumeAt = playing ? pos() : resumeAt; save(); const from = at; run++; stop(); playing = false; say(label(), `Connecting to ${d.name}`);
+    root.querySelector('.subs')?.remove(); resumeAt = playing ? pos() : resumeAt; save(); const from = at; tvPick = onSub?.inside ? { inside: onSub.id } : onSub && !onSub.built && onSub.n >= 0 ? { n: onSub.n } : null; tvSound = null; run++; stop(); playing = false; say(label(), `Connecting to ${d.name}`);
     try { await call('castConnect', d.id); } catch (e) { toast(e.message); at = from; accept = true; return attempt(Math.max(0, from)); }
     if (closed) return call('castStop'); remote = { id: d.id, name: d.name, playing: false, time: resumeAt, at: Date.now(), duration: 0 }; castAttempt(Math.max(0, from));
   }
-  function playHere() { root.querySelector('.subs')?.remove(); resumeAt = playing ? pos() : resumeAt; save(); remote = null; show(); call('castStop'); accept = false; miss = null; tries = 0; attempt(Math.max(0, at)); }
+  function playHere() { root.querySelector('.subs')?.remove(); resumeAt = playing ? pos() : resumeAt; save(); remote = null; tvSounds = []; show(); call('castStop'); recheck(); attempt(Math.max(0, at)); }
   function showTvs() {
     const open = root.querySelector('.subs'); if (open) { open.remove(); if (open.dataset.tv) return; } closeEpisodes();
     const ip = h('input', { class: 'field', placeholder: 'TV address, like 192.168.1.25', 'aria-label': 'TV address' }), ipErr = h('p', { class: 'err' });
@@ -167,7 +171,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (miss !== null && !accept || asked && i === 0) say(label(), `Looking for a version with ${want() ? langName(want()) : 'the original'} audio`);
     else if (!byHand && i === 0) say(label(), 'Starting the best version'); else say(label(), 'Trying the next best version');
     const tell = (state, more) => call('attemptState', token, i, state, more).catch(() => { });
-    const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why.replace('the last one', 'it') : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) resumeAt = el.currentTime || resumeAt; attempt(i + 1); };
+    const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why.replace('the last one', 'it') : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) { resumeAt = el.currentTime || resumeAt; recheck(); } attempt(i + 1); };
     const unwatch = live ? () => { } : watchHealth(mine, i, i + 1 < Math.min(count, 12), fail); cleanup = unwatch;
     let p;
     try { p = await call('attempt', token, i, capabilities()); } catch { p = null; }
@@ -209,22 +213,28 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   let mode = 'english', original = null, miss = null, tries = 0, accept = false, asked = false, heard = null, subPick; // subPick: undefined lets Couchside decide
   const want = () => mode === 'english' ? 'en' : original;
   function sounds() {
-    if (hls) return (hls.audioTracks || []).map((t, n) => ({ lang: code(t.lang), label: t.name || '', on: hls.audioTrack === n, use: () => { hls.audioTrack = n; } }));
-    const all = [...(el.audioTracks || [])]; return all.map(t => ({ lang: code(t.language), label: t.label || '', on: t.enabled, use: () => { t.enabled = true; for (const x of all) if (x !== t) x.enabled = false; } }));
+    if (remote) return tvSounds.map((t, n) => ({ ...t, use: t.fixed ? null : () => { resumeAt = pos(); castAttempt(at, { sound: n }); } }));
+    if (hls) return (hls.audioTracks || []).map((t, n) => ({ lang: heardIn(t.lang, t.name), label: t.name || '', on: hls.audioTrack === n, use: () => { hls.audioTrack = n; } }));
+    const all = [...(el.audioTracks || [])]; return all.map(t => ({ lang: heardIn(t.language, t.label), label: t.label || '', on: t.enabled, use: () => { t.enabled = true; for (const x of all) if (x !== t) x.enabled = false; } }));
   }
   const spoken = () => { const all = sounds(), main = all.filter(t => !/comment|descri/i.test(t.label)); return main.length ? main : all; };
   // Returns false when it moved on to another version instead
+  const stray = l => !!l && l !== want() && l !== original && l !== 'en'; let missStray = false; // a language nobody asked for, like a Russian dub
+  const recheck = () => { accept = false; miss = null; tries = 0; };
   let noEnglish = false, noSubs = null; // noSubs: versions without English subtitles, tried in turn
   function settle(p, i) {
     noEnglish = false;
-    const all = spoken(), w = want(); let t = w ? all.find(x => x.lang === w) : all.length > 1 && all.find(x => x.lang && x.lang !== 'en');
-    if (t) { if (!t.on) t.use(); heard = t.lang; }
+    const all = spoken(), w = want(); let t = w ? all.find(x => x.lang === w) : all.length > 1 && (all.find(x => x.lang && !['en', 'ru', 'uk'].includes(x.lang)) || all.find(x => x.lang === 'en'));
+    if (!t && original) t = all.find(x => x.lang === original); if (!t && all.some(x => x.on && stray(x.lang))) t = all.find(x => !stray(x.lang));
+    if (t && !t.on) t.use(); if (t && (!w || t.lang === w)) heard = t.lang;
     else {
-      heard = (all.find(x => x.on) || all[0])?.lang || (p.fit === 2 ? w : null);
-      const wrong = w && (heard ? heard !== w : asked && p.fit === 0);
+      heard = (t || all.find(x => x.on) || all[0])?.lang || (p.fit === 2 ? w : null);
+      const odd = stray(heard), wrong = w && (heard ? heard !== w : asked && p.fit === 0);
+      // Looking for English subtitles must not end in another language
+      if (noSubs && !noSubs.over && i !== noSubs.from && (heard ? heard !== w && heard !== noSubs.heard : p.fit === 0)) { accept = true; if (noSubs.n < 4 && p.nextFit > 0) { noSubs.n++; attempt(i + 1); } else { noSubs.over = true; attempt(noSubs.from); } return false; }
       if (wrong && !accept) {
-        if (miss === null) miss = i;
-        if (tries < 4 && (p.nextFit === 2 || asked && p.nextFit === 1)) { tries++; attempt(i + 1); return false; }
+        if (miss === null || missStray && !odd) { miss = i; missStray = odd; }
+        if (tries < (missStray ? 6 : 4) && (p.nextFit === 2 || asked && p.nextFit === 1 || missStray && p.nextFit >= 0)) { tries++; attempt(i + 1); return false; }
         if (miss !== i) { accept = true; attempt(miss); return false; }
       }
       if (wrong && mode === 'english') noEnglish = true; else if (wrong) toast(`No version with ${w ? langName(w) : 'original'} audio was found`);
@@ -397,7 +407,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     return [...own.length ? own : built, ...subs].filter(reads).sort((a, b) => (code(b.lang) === 'en') - (code(a.lang) === 'en') || !!a.partial - !!b.partial || !!(b.built || b.inside) - !!(a.built || a.inside) || !!b.main - !!a.main || langName(a.lang).localeCompare(langName(b.lang)));
   }
   // Subtitles inside the file: made for this very version, so never late. They come a minute at a time while it plays
-  let startedAt = 0, ownList = null, feed = null; const insideList = () => ownList ||= remote || live ? Promise.resolve([]) : call('insideSubs', token).then(l => l || [], () => []);
+  let startedAt = 0, ownList = null, feed = null; const insideList = () => ownList ||= live ? Promise.resolve([]) : call('insideSubs', token).then(l => l || [], () => []);
   // Drawn in their own look when they have one. Anything that goes wrong there gives the plain words instead
   let drawn = null, looks = true, auto = null; const cannotDraw = new Set(); if (!phone) call('subStyle').then(v => { looks = v !== false; }, () => { });
   const drawable = s => looks && !phone && !remote && s.head && !cannotDraw.has(`${s.id}`);
@@ -412,14 +422,14 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   // ---- subtitles from an add-on, put in time by themselves ----
   // First by the times inside the file, at once. Without those, by listening for voices while it plays
   const moveBy = () => shift + (auto?.shift || 0); let stopSync = () => { };
-  function setAuto(r) { auto = { shift: r.shift, speed: r.speed || 1 }; const s = onSub; if (s) { s.synced = true; loadShift(s); } moveCues(); }
+  function setAuto(r, heardIt) { if (heardIt && onSub?.n >= 0) call('subFitted', token, onSub.n, r.shift, r.speed || 1).catch(() => { }); auto = { shift: r.shift, speed: r.speed || 1 }; const s = onSub; if (s) { s.synced = true; loadShift(s); } moveCues(); }
   async function putInTime(s, ready) {
     const mine = run, dead = () => mine !== run || closed || onSub !== s; if (ready?.sure) return setAuto(ready);
     const r = await call('subSync', token, s.n).catch(() => null); if (dead()) return; const x = r?.[0]; if (x?.sure) { setAuto(x); if (x.by === 'file' || x.by === 'known') return; } if (remote || live || phone) return;
     const ears = voices(); let off = null, over = false, timer = 0, was = null, set = false, hits = 0; stopSync = () => { over = true; clearInterval(timer); off?.(); stopSync = () => { }; };
     let lastT = 0; off = await listenVoices(el, (part, t) => { if (el.paused || el.seeking || el.playbackRate !== 1 || Math.abs(t - lastT) > 1) { lastT = t; return; } lastT = t; ears.hear(part, t); }).catch(() => null); if (over || dead()) return off?.(); if (!off) return;
     let next = 75, busy = false; timer = setInterval(async () => { const h = ears.read(); if (busy || !h || h.heard < next) return; busy = true; next = h.heard + (set ? 90 : 15); try { const r = await call('subHeard', token, s.n, h.from, h.list, false); if (over || dead()) return; if (!r?.sure) { was = null; return; }
-      const same = was !== null && Math.abs(r.shift - was) < .35; was = r.shift; if (!same) return; if (!set || Math.abs(r.shift - (auto?.shift || 0)) > .4) { set = true; setAuto({ shift: r.shift, speed: 1 }); } if (++hits === 3 && Math.abs(r.shift - auto.shift) < .3) call('subHeard', token, s.n, h.from, h.list, true).catch(() => { }); } catch { /* the next time */ } finally { busy = false; } }, 3000);
+      const same = was !== null && Math.abs(r.shift - was) < .35; was = r.shift; if (!same) return; if (!set || Math.abs(r.shift - (auto?.shift || 0)) > .4) { set = true; setAuto({ shift: r.shift, speed: 1 }, true); } if (++hits === 3 && Math.abs(r.shift - auto.shift) < .3) call('subHeard', token, s.n, h.from, h.list, true).catch(() => { }); } catch { /* the next time */ } finally { busy = false; } }, 3000);
   }
   function useInside(s) {
     if (drawable(s)) return drawInside(s);
@@ -450,7 +460,13 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   let plain = true; call('subTidy').then(v => { plain = v !== false; }, () => { });
   const tidyBtn = () => h('button', { 'aria-pressed': String(plain), onclick: async e => { plain = !plain; e.currentTarget.setAttribute('aria-pressed', String(plain)); call('subTidy', plain).catch(() => { }); const s = onSub; if (s && !s.built) try { await useSub(s); } catch { /* stays as it was */ } } }, 'Hide sounds, like [door slams]');
   const looksBtn = () => h('button', { 'aria-pressed': String(looks), onclick: async e => { looks = !looks; cannotDraw.clear(); e.currentTarget.setAttribute('aria-pressed', String(looks)); call('subStyle', looks).catch(() => { }); const s = onSub; if (s) try { await useSub(s); } catch { /* stays as it was */ } } }, 'Keep their own colors and fonts');
+  // On a TV the subtitles are sent along with the video, so it starts again from the same spot
+  function tvTiming() {
+    const now = h('b', { 'aria-live': 'polite' }, late(tvLate)), set = d => () => { tvLate = d ? Math.max(-60, Math.min(60, Math.round((tvLate + d) * 10) / 10)) : 0; now.textContent = late(tvLate); call('subShift', `${item.ref}|tv`, tvLate).catch(() => { }); clearTimeout(tvTimer); tvTimer = setTimeout(() => { if (remote && playing) { resumeAt = pos(); castAttempt(at); } }, 1600); };
+    return h('div', { class: 'sub-timing' }, h('span', { class: 'sub-head' }, 'Timing on the TV'), h('div', {}, h('button', { onclick: set(-.5), title: 'The words come too late' }, '− 0.5 s'), now, h('button', { onclick: set(.5), title: 'The words come too soon' }, '+ 0.5 s')), h('div', {}, h('button', { onclick: set(-2), title: 'Much too late' }, '− 2 s'), h('button', { onclick: set(0) }, 'Reset'), h('button', { onclick: set(2), title: 'Much too soon' }, '+ 2 s')), h('span', { class: 'note' }, 'Words too late? Press −. The TV loads again after each change.'));
+  }
   function timing() {
+    if (remote) return tvTiming();
     const now = h('b', { 'aria-live': 'polite' }, late(shift)), set = d => () => { shift = d ? Math.max(-60, Math.min(60, Math.round((shift + d) * 10) / 10)) : 0; now.textContent = late(shift); moveCues(); call('subShift', shiftKey, shift).catch(() => { }); };
     return h('div', { class: 'sub-timing' }, h('span', { class: 'sub-head' }, 'Timing'), h('div', {}, h('button', { onclick: set(-.1), title: 'The words come too late' }, '− 0.1 s'), now, h('button', { onclick: set(.1), title: 'The words come too soon' }, '+ 0.1 s')), h('div', {}, h('button', { onclick: set(-1), title: 'Much too late' }, '− 1 s'), h('button', { onclick: set(0) }, 'Reset'), h('button', { onclick: set(1), title: 'Much too soon' }, '+ 1 s')), h('span', { class: 'note' }, onSub?.synced ? 'Put in time by itself. Still a little late? Press −.' : 'Words too late? Press −. Never quite right? Pick another choice from the list.'));
   }
@@ -464,7 +480,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     for (const picky of [true, false]) for (const s of list.slice(0, 5)) try { await useSub(s, picky); got(); return; } catch { if (mine !== run || closed) return; /* try the next one */ }
     if (mine !== run || closed) return; onSub = null; if (!tell) return;
     if (!noSubs?.over && !remote && !live && el.currentTime < resumeAt + 90 && Date.now() - startedAt < 120000) { // very likely another version has them
-      noSubs ||= { from: at, n: 0 }; if (noSubs.n < 4 && at + 1 < count) { noSubs.n++; if (el.currentTime > 5) resumeAt = el.currentTime; toast('This version has no English subtitles. Looking for one that does'); accept = true; return attempt(at + 1); }
+      noSubs ||= { from: at, n: 0, heard }; if (noSubs.n < 4 && at + 1 < count) { noSubs.n++; if (el.currentTime > 5) resumeAt = el.currentTime; toast('This version has no English subtitles. Looking for one that does'); accept = true; return attempt(at + 1); }
       if (at !== noSubs.from) { noSubs.over = true; accept = true; return attempt(noSubs.from); }
     }
     toast(noEnglish ? 'No version with English audio or subtitles was found' : 'No English subtitles were found for this one');
@@ -472,16 +488,16 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   async function showSubs() {
     const open = root.querySelector('.subs'); if (open) return open.remove(); closeEpisodes();
     const head = t => h('span', { class: 'sub-head' }, t), all = spoken(), foreign = original ? original !== 'en' : all.some(t => t.lang && t.lang !== 'en');
-    const pick = async s => { box.remove(); subBtn.focus(); subPick = s ? code(s.lang) || s.lang : null; if (remote) { resumeAt = pos(); return castAttempt(at); } try { await useSub(s); } catch (e) { onSub = null; toast(e.message); } };
+    const pick = async s => { box.remove(); subBtn.focus(); subPick = s ? code(s.lang) || s.lang : null; if (remote) { resumeAt = pos(); tvPick = !s ? null : s.inside ? { inside: s.id } : { n: s.n }; return castAttempt(at); } try { await useSub(s); } catch (e) { onSub = null; toast(e.message); } };
     const wait = h('span', { class: 'note' }, 'Looking for subtitles'), subsPart = h('div', {}, wait);
     const box = h('div', { class: 'subs' },
       foreign && [head('Watch with'), ...[['english', 'English audio'], ['original', `${original ? langName(original) : 'Original'} audio, English subtitles`]].map(([m, l]) => h('button', { 'aria-pressed': String(mode === m), onclick: () => chooseMode(m) }, l))],
-      all.length > 1 && [head('Sound in this version'), ...all.map(t => h('button', { 'aria-pressed': String(t.on), onclick: () => { t.use(); heard = t.lang; box.remove(); subBtn.focus(); } }, [t.lang && langName(t.lang), t.label && !/^(soundhandler|audio_?\d*)$/i.test(t.label) && t.label !== (t.lang && langName(t.lang)) && t.label].filter(Boolean).join(', ') || 'Unlabeled'))],
+      (all.length > 1 || all.some(t => stray(t.lang))) && [head('Sound in this version'), ...all.map(t => h('button', { 'aria-pressed': String(t.on), disabled: !t.on && !t.use, onclick: () => { if (!t.on) t.use(); heard = t.lang; box.remove(); subBtn.focus(); } }, [t.lang && langName(t.lang), t.label && !/^(soundhandler|audio_?\d*)$/i.test(t.label) && t.label !== (t.lang && langName(t.lang)) && t.label].filter(Boolean).join(', ') || 'Unlabeled'))],
       head('Subtitles'), subsPart);
     root.append(box); wake(); (box.querySelector('[aria-pressed=true]') || box.querySelector('button'))?.focus();
     const full = await subList(); if (!box.isConnected) return; const count2 = {}, list = full.filter(s => { const k = code(s.lang) || s.lang, n = count2[k] = (count2[k] || 0) + 1; s.nth = n; return n === 1 || k === 'en' || s === onSub || k === subPick || s.inside || s.built; }); // other choices only where they are likely to be wanted
     const about = s => s.inside || s.built ? s.partial ? ' (signs and songs)' : ' (from the video)' : s.nth > 1 ? `, choice ${s.nth}` : '';
-    subsPart.replaceChildren(...list.length ? [h('button', { 'aria-pressed': String(!onSub), onclick: () => pick(null) }, 'Off'), ...list.map(s => h('button', { 'aria-pressed': String(onSub === s || !!onSub && !onSub.built && !s.built && !onSub.inside && !s.inside && onSub.n === s.n || !!onSub?.inside && !!s.inside && onSub.id === s.id), onclick: () => pick(s) }, langName(s.lang) + about(s))), onSub && !onSub.built && !remote && tidyBtn(), onSub && !remote && (onSub.head || drawn) && looksBtn(), onSub && !remote && timing()].filter(Boolean) : [h('span', { class: 'note' }, 'No subtitles found for this one')]);
+    subsPart.replaceChildren(...list.length ? [h('button', { 'aria-pressed': String(!onSub), onclick: () => pick(null) }, 'Off'), ...list.map(s => h('button', { 'aria-pressed': String(onSub === s || !!onSub && !onSub.built && !s.built && !onSub.inside && !s.inside && onSub.n === s.n || !!onSub?.inside && !!s.inside && onSub.id === s.id), onclick: () => pick(s) }, langName(s.lang) + about(s))), onSub && !onSub.built && !remote && tidyBtn(), onSub && !remote && (onSub.head || drawn) && looksBtn(), onSub && timing()].filter(Boolean) : [h('span', { class: 'note' }, 'No subtitles found for this one')]);
     if (!box.contains(document.activeElement)) box.querySelector('button')?.focus();
   }
 

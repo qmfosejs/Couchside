@@ -433,3 +433,11 @@ t('Summaries: slowed-down Wikipedia is asked again, and Rotten Tomatoes fills in
   busy = 1; await a.rejects(G.summarize(ai, T, get, false), /busy/); busy = 99; s = await G.summarize(ai, T, get); a.equal(s.sources.length, 1, 'works with Wikipedia away altogether');
   a.deepEqual(G.reviewPages({ type: 'movie', name: 'Spider-Man: No Way Home', year: 2021 }).map(x => x.url), ['https://www.rottentomatoes.com/m/spider_man_no_way_home_2021', 'https://www.rottentomatoes.com/m/spider_man_no_way_home', 'https://www.metacritic.com/movie/spider-man-no-way-home/']);
 });
+
+t('sound tracks: language from the tag or the name, and a TV gets only the right one', () => {
+  const S = require('../src/core/sounds'), { hints, fit } = require('../src/core/language'); a.equal(S.langOf('rus'), 'ru'); a.equal(S.langOf('und', 'Дубляж'), 'ru'); a.equal(S.langOf('', 'English 5.1'), 'en'); a.equal(S.langOf('', 'Stereo'), null);
+  const M = '#EXTM3U\r\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="one",LANGUAGE="rus",DEFAULT=YES,AUTOSELECT=YES,URI="1.m3u8"\r\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="two",LANGUAGE="eng",DEFAULT=NO,URI="2.m3u8"\r\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="x",URI="3.m3u8"\r\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\r\nv.m3u8', l = S.offered(M), x = S.choose(l, 'en', null), o = S.only(M, x);
+  a.deepEqual(l.map(t => [t.lang, t.on]), [['ru', true], ['en', false]]); a.equal(x.lang, 'en'); a.ok(!/rus/.test(o) && /LANGUAGE="eng".*DEFAULT=YES/.test(o) && /SUBTITLES/.test(o) && /v\.m3u8/.test(o)); a.equal(S.only(M, { name: 'gone', tag: '' }), M);
+  a.equal(S.choose(S.offered('#EXTM3U'), 'en', null), null); a.equal(S.choose([{ lang: 'ru', on: true }, { lang: 'ja' }], 'en', 'ja').lang, 'ja'); a.ok(S.stray('ru', 'en', 'ja')); a.ok(!S.stray('ja', 'en', 'ja')); a.ok(!S.stray(null, 'en', null));
+  a.equal(fit(hints('Во все тяжкие 1080p LostFilm'), 'english', 'en'), 0); a.equal(fit(hints('Во все тяжкие / Breaking Bad MVO + Original'), 'english', 'en'), 1); a.equal(fit(hints('Breaking Bad 1080p'), 'english', 'en'), 1);
+});

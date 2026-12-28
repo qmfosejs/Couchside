@@ -3,7 +3,7 @@ const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialo
 const http = require('http'), fs = require('fs'), path = require('path');
 globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts }); // follows Windows proxy and certificate settings
 const createShared = require('./core/shared');
-const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), { Remote } = require('./remote'), sync = require('./core/sync');
+const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), sounds = require('./core/sounds'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
 const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord'), createReports = require('./reports'), { MusicView } = require('./music-view'), { TwitchView, partition: twitchPart } = require('./twitch-view'), { bug } = require('./core/problems');
 
@@ -131,7 +131,6 @@ async function pickFile(title, name, ext) {
 }
 
 // Subtitles for a TV, with every time moved by so many seconds
-const moved = (vtt, by, speed = 1) => !by && speed === 1 || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => { const s = Math.max(0, t.split(':').reduce((n, x) => n * 60 + Number(x), 0) * speed + by); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`; }; return f(a) + m + f(b); });
 // ---- picture in picture ----
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
@@ -263,13 +262,23 @@ const buildApi = () => ({
   castDevices: () => cast.scan(),
   castAddress: text => cast.byAddress(String(text)),
   castConnect: id => caster.connect(id),
+  // info: { ref, title, line, poster, time, lang, live, subs, pick: subtitles chosen by hand, sound: a track chosen by hand }
   async castLoad(token, i, info) {
-    const p = shared.plays.get(token); let s = p?.list[i]; if (!s || !caster.device) throw new Error('Nothing to send.');
-    if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
-    const out = await player.prepare(s, { episode: p.episode, caps: caster.caps(), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.'); p.now = out.media ? { i, media: out.media, file: null, inside: null, hash: null } : null;
-    const foreign = p.original && p.original !== 'en', want = info.subs !== undefined ? info.subs : foreign && (p.mode === 'original' || s.fit < 2) ? 'en' : null; let vtt = null;
-    if (want) { await api.subtitles(token, i); for (const [n, x] of p.subs.entries()) if (new RegExp(want === 'en' ? '^en' : `^${want}`, 'i').test(x.lang)) try { const fit = (await api.subSync(token, n))?.[0], text = await api.subtitleText(token, n); vtt = fit?.sure ? moved(text, fit.shift + shared.api.subShift(`${p.item?.ref || info.ref || ''}|sync`), fit.speed) : moved(text, shared.api.subShift(`${p.item?.ref || info.ref || ''}|v2`)); break; } catch { /* try the next one */ } }
-    return { ...await caster.play(out, s.headers, { ...info, vtt }), subs: !!vtt };
+    const p = shared.plays.get(token); if (!p?.list[i] || !caster.device) throw new Error('Nothing to send.'); const caps = caster.caps(), want = info.lang || null, tried = new Set(); p.ref = info.ref || ''; let first = null, use = null;
+    const ready = async n => {
+      let s = p.list[n]; if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
+      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const out = await player.prepare(s, { episode: p.episode, caps, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+      if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
+      const x = { n, s, out, sounds: out.mode === 'hls' ? sounds.offered(await caster.peek(out, s.headers)) : [] };
+      if (!info.live && (!x.sounds.length || x.sounds.some(t => !t.lang))) { const own = await api.fileSounds(token).catch(() => []); if (!x.sounds.length) x.sounds = own.map((t, k) => ({ ...t, on: !k, fixed: true })); else if (own.length === x.sounds.length) x.sounds.forEach((t, k) => { t.lang ||= own[k].lang; }); }
+      x.sound = x.sounds[info.sound] || sounds.choose(x.sounds, want, p.original); return x;
+    };
+    // A version that only speaks a language nobody asked for is passed over while there are others
+    for (let n = i; n < p.list.length && n < i + 5; n++) { let x = null; try { x = await ready(n); } catch (e) { if (n === i) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
+    if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
+    const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = info.subs !== undefined ? info.subs : foreign ? 'en' : null;
+    const words = lang && !info.live ? await api.tvSubs(token, use.n, lang, { pick: info.pick }).catch(() => null) : null;
+    return { ...await caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }), subs: !!words, from: words?.from || null, i: use.n, heard, stray: sounds.stray(heard, want, p.original), sounds: use.sounds.map(t => ({ lang: t.lang, label: t.name, on: t === use.sound, fixed: !!t.fixed })) };
   },
   castCommand: (what, v) => caster.command(what, v),
   castStop: () => handover ? null : caster.stop(),
