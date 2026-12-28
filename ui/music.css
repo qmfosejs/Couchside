@@ -28,7 +28,7 @@ svg.lp{stroke:none}
 /* the deck */
 .deck{position:fixed;inset:auto 0 0;z-index:36;height:128px;display:flex;align-items:center;gap:22px;padding:0 24px 0 0;background:linear-gradient(#5e3a22,#38200f);border-top:3px solid #a56a3c;box-shadow:0 -10px 30px #0006}
 .deck-pic{position:relative;flex:none;width:222px;height:125px}.deck.bare{padding-left:32px}.deck.bare .deck-pic{display:none}.deck.bare .deck-name{flex-basis:320px;width:320px}.deck-video{position:absolute;left:0;top:0;width:222px;height:125px;background:#000 center/cover}.deck-name{width:210px;min-width:120px;flex:0 1 210px;display:grid;justify-items:start}.deck-name>*{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.deck-name b{font-size:18px}.deck-who{color:var(--dim)}.deck-who:not(:disabled):hover{color:var(--text);text-decoration:underline}.deck-who:disabled{cursor:default}
-.deck-keys{display:flex;gap:10px;align-items:center}.knob{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#0005;flex:none}.knob:hover{background:#0009}.knob.big{width:52px;height:52px;background:var(--accent);color:var(--ink)}.knob.on{background:var(--accent);color:var(--ink)}
+.deck-keys{display:flex;gap:10px;align-items:center}.knob{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--dim);flex:none}.knob:hover{color:var(--text);background:#ffffff12}.knob.big{width:52px;height:52px;background:var(--accent);color:var(--ink)}.knob.on{color:var(--accent)}
 .deck-line{flex:1;display:flex;gap:14px;align-items:center;min-width:120px}.deck-time{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}.deck-vol{display:flex;gap:8px;align-items:center;width:112px;flex:none}
 .deck input.groove.groove{appearance:none;flex:1;min-width:0;width:100%;height:22px;background:linear-gradient(90deg,var(--accent) var(--f,0%),#0007 0) center/100% 7px no-repeat;border-radius:4px;cursor:pointer}.groove::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:#fff2d6;box-shadow:0 1px 4px #0008}
 @keyframes spin33{to{transform:rotate(1turn)}}
@@ -54,4 +54,6 @@ body:has(.ytbar) .deck,body:not(.docked):has(.player) .deck{visibility:hidden}
 .desk-full #toasts{bottom:40px}
 @media(prefers-reduced-motion:reduce){.deck.full,.room.full .told,.room.full::after{transition:none;transform:none}}
 .sleeve .label b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.listing .find p{display:none}
+/* subscribing sits quietly beside the artist */
+.deck-by{display:flex;align-items:baseline;gap:12px}.deck-by .deck-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.deck-by .btn.sub{flex:none;padding:0;border:0;background:none;box-shadow:none;border-radius:0;min-height:0;font-size:13px;font-weight:600;color:var(--dim);opacity:.8}.deck-by .btn.sub:is(:hover,:focus-visible){color:var(--text);opacity:1;filter:none}.deck-by .btn.sub.on{color:var(--accent)}
 .sleeve .label .long{color:#f3d9a4}

@@ -1,7 +1,17 @@
 [
  {
+  "v": "1.45.1",
+  "on": "2026-12-28T20:27:15Z",
+  "notes": [
+   "The music player, simpler",
+   "Only the title and the artist are shown",
+   "A small Subscribe sits next to the artist's name. Press it again to undo it. Without a connected YouTube account it says Follow",
+   "Like, \"not this one\" and the other buttons are plain icons now, so the desk gets the attention"
+  ]
+ },
+ {
   "v": "1.45",
-  "on": "2026-12-28T19:57:38Z",
+  "on": "2026-12-28T20:25:40Z",
   "notes": [
    "The Music page, redone",
    "Everything fits on one screen: search and your records on the left, the desk on the right. No more scrolling down",

@@ -161,7 +161,7 @@ async function loadYouTube() { const who = me?.id; try { const r = await call('y
 
 // ---------- frame ----------
 const streams = phone ? null : createTwitch({ listeners, onAction, modal: (...a) => modal(...a), suspendPad, clear: () => closeSheets() });
-const tunes = phone ? null : createMusic({ listeners, onAction, openChannel: c => openChannel(c), clear: () => closeSheets() });
+const tunes = phone ? null : createMusic({ listeners, onAction, openChannel: c => openChannel(c), subButton: () => subButtons(), clear: () => closeSheets() });
 const TABS = [['home', 'Home'], ['series', 'Shows'], ['movie', 'Movies'], ['live', 'Live'], ['sports', 'Sports'], ['youtube', 'YouTube'], ...phone ? [] : [['twitch', 'Twitch'], ['music', 'Music']], ['list', 'My list']];
 const tabs = () => TABS.filter(([id]) => !me?.hidden?.includes(id)); // Home always stays
 const drawTabs = () => document.querySelector('.top nav')?.replaceChildren(...tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label)));

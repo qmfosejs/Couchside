@@ -82,7 +82,7 @@ export function createDesk({ src = n => `assets/themes/lofi-desk/${n}.webp`, pic
     // What the room looks like: the sun's height in degrees, and { cloud, rain, snow, fog }
     outside(alt, w) { sun = alt; air = { ...air, ...w }; light(); },
     play(p) { on = !!p; root.classList.toggle('playing', on); wake(); }, progress(f) { at = Number(f) || 0; },
-    song(s) { label.children[0].textContent = s?.title || ''; label.children[1].textContent = s?.artist || ''; const [a, b, c] = note.children; a.textContent = s ? 'On now' : ''; b.textContent = s?.title || 'Pick a record'; c.textContent = s?.artist || ''; note.classList.toggle('long', (s?.title || '').length > 22); },
+    song(s) { label.children[0].textContent = s?.title || ''; label.children[1].textContent = s?.artist || ''; const [a, b, c] = note.children; a.textContent = ''; b.textContent = s?.title || 'Pick a record'; c.textContent = s?.artist || ''; note.classList.toggle('long', (s?.title || '').length > 22); },
     // The sleeve slides over the one before it. Pictures: addresses, best first
     cover(...urls) { const l = urls.filter(Boolean), mine = cover.want = Symbol(), old = [...cover.children]; if (!l.length) return old.forEach(e => e.remove()); const i = new Image(); i.alt = ''; let n = 0; i.onerror = () => { if (++n < l.length) i.src = l[n]; }; i.onload = () => { if (cover.want !== mine) return; i.className = 'in'; cover.append(i); i.offsetWidth; i.classList.remove('in'); for (const e of old) { e.classList.add('out'); setTimeout(() => e.remove(), 1000); } }; i.src = l[0]; },
     // 'off', 'static', 'picture', or 'video' when the app lays a video over it
