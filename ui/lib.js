@@ -13,6 +13,7 @@ export function h(tag, props = {}, ...kids) {
   return el;
 }
 const P = {
+  smile: '<circle cx="12" cy="12" r="8.500"/><path d="M8.300 14.200c.9 1.400 2.200 2.100 3.700 2.100s2.800-.7 3.700-2.100M9 9.600h.01M15 9.600h.01"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', friends: '<circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M15.500 5.300a3.500 3.500 0 0 1 0 6.400M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/>', rows: '<rect x="4" y="4.500" width="16" height="6" rx="1.500"/><rect x="4" y="13.500" width="16" height="6" rx="1.500"/>', bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2.500h-15zM10 21.500h4"/>', calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', fresh: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>',
   page: '<rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M3.500 9.500h17M7 7.300h.01"/>', chat: '<path d="M4 5.500A1.500 1.500 0 0 1 5.500 4h13A1.500 1.500 0 0 1 20 5.500v9a1.500 1.500 0 0 1-1.500 1.500H11l-5 4v-4h-.5A1.500 1.500 0 0 1 4 14.500z"/><path d="M8 8.500h8M8 11.800h5"/>', min: '<path d="M10 4v6H4M14 20v-6h6M10 10 4 4M14 14l6 6"/>',
   shuffle: '<path d="M3 7h3.500c5.500 0 5.500 10 11 10H21M3 17h3.500c2 0 3.300-1.300 4.300-3M14 9c.900-1.200 2-2 3.500-2H21M18 4l3 3-3 3M18 14l3 3-3 3"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',

@@ -42,7 +42,7 @@ body:has(.ytbar) .deck,body:not(.docked):has(.player) .deck{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.sleeve *,.fan i,.words .w{transition:none}}
 
 .mix{padding:0 var(--edge)}.mix-main{display:flex;align-items:center;gap:22px;width:min(640px,100%);padding:14px 26px 14px 14px;border-radius:10px;background:linear-gradient(100deg,#8a3a1d,#5e2b4b);box-shadow:0 10px 26px #0007;color:#fff4de}.mix-main:hover{filter:brightness(1.12)}.mix-main .lp{width:92px;height:92px}.mix-main>span{flex:1;display:grid;gap:3px}.mix-main b{font:700 32px/1 var(--display)}.mix-main small{font-size:15px;color:#f6dcc0}.mix-main>svg:last-child{width:34px;height:34px}
-.link-up{padding:0 var(--edge);display:grid;gap:12px;justify-items:start;max-width:760px}.link-up h2{padding:0;margin:0}.wood small{display:block;font:600 14px Figtree,sans-serif;margin-top:4px}.wood.long{font-size:19px;padding:0 12px}.shop-out>*+*,.mine>*+*{margin-top:38px}.mine:empty{display:none}
+.link-up{padding:0 var(--edge);display:grid;gap:12px;justify-items:start;max-width:760px}.link-up h2{padding:0;margin:0}.wood small{display:block;font:600 14px Figtree,sans-serif;margin-top:4px}.wood.long{font-size:19px;padding:0 12px}.shop-out>*+*,.shop .mine>*+*{margin-top:38px}.mine:empty{display:none}
 
 /* the desk over the whole screen. The words are a separate choice, and take a third of it when they are on */
 .room.full{inset:0;padding:0;gap:0;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr}.room.full .desk{position:absolute;inset:0;align-self:stretch;justify-self:stretch;width:auto;height:auto;max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}.room.full:not(.worded) .words,.room.full .told,.room.full.worded .far{display:none}

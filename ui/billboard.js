@@ -1,4 +1,4 @@
-// The Music page in Rooftop Dusk: a terrace across from a huge billboard. The video plays on the billboard, the cover is the record sleeve by the player, and the lit sign has the name of the song. It has the same parts as desk.js, so the Music page can use either.
+// The Music page in Cityscape: a terrace across from a huge billboard. The video plays on the billboard, the cover is the record sleeve by the player, and the lit sign has the name of the song. It has the same parts as desk.js, so the Music page can use either.
 import { onto } from './desk.js';
 import { press } from './sleeve.js';
 import { painting } from './rooftop.js';

@@ -58,6 +58,9 @@ function plays(info, caps) {
   if (!info?.tracks) return false; const v = info.tracks.filter(t => t.kind === 'video'), a = info.tracks.filter(t => t.kind === 'audio'); return v.length > 0 && caps.video.includes(v[0].codec) && (!a.length || caps.audio.includes(a[0].codec));
 }
 
+// With Stremio's converter on the PC, other sound and pictures work too: it changes them while they play. Only kinds that it knows
+const HELPED = new Set(['h264', 'hevc', 'vp8', 'vp9', 'av1', 'aac', 'mp3', 'opus', 'vorbis', 'flac', 'ac3', 'eac3', 'dts', 'truehd']), helped = info => !!info?.tracks?.some(t => t.kind === 'video') && info.tracks.filter((t, i, l) => l.findIndex(x => x.kind === t.kind) === i).every(t => HELPED.has(t.codec));
+
 // ---- the list ----
 // blobs: files, by a name that says nothing. lists: per profile, which titles point to which file
 class List {
@@ -83,4 +86,4 @@ const keepItem = i => ({ ref: words(i.ref, 120), type: words(i.type, 20), metaTy
 const keepVideo = v => v ? { id: words(v.id, 120), season: Number.isFinite(v.season) ? v.season : null, episode: Number.isFinite(v.episode) ? v.episode : null, name: words(v.name, 200), thumb: pic(v.thumb) } : null;
 // What a page gets to see. Not the file's name on the disk, and never why in technical words
 const show = (e, blob, live) => ({ id: e.id, item: e.item, video: e.video, state: e.state, why: e.why || null, size: blob?.size || e.size || 0, got: live?.got ?? e.got ?? 0, speed: live?.speed || 0, left: live?.speed > 0 && blob?.size ? Math.round((blob.size - (live.got || 0)) / live.speed) : null, resolution: e.resolution || 0, subs: (blob?.subs || []).length, at: e.at });
-module.exports = { FREE, BIG, SLICE, NO, Refused, mayUse, mayReach, choose, copyKey, waitFor, room, look, index, plays, List, keepItem, keepVideo, show };
+module.exports = { FREE, BIG, SLICE, NO, Refused, mayUse, mayReach, choose, copyKey, waitFor, room, look, index, plays, helped, List, keepItem, keepVideo, show };

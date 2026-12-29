@@ -1,7 +1,7 @@
 'use strict';
 // Everything Couchside does that is the same on a PC and on a phone. Each app passes in its own way of
 // saving secrets, reaching YouTube and playing video.
-const watched = require('./watched'), addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
+const watched = require('./watched'), turns = require('./turns'), addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
@@ -192,9 +192,10 @@ const api = {
     const r = addons.catalogRows(store.data.addons, type).find(r => what === 'fresh' ? /new|latest|recent/i.test(r.label) : /popular|trending|top/i.test(r.label)); return r ? (await addons.fetchRow(r, index).catch(() => [])).slice(0, 30).map(view) : [];
   },
   // One row of suggestions: what friends sent first, then what fits this profile
-  async pageRecs(type) {
+  // quiet: only to pick from, not for somebody to look at
+  async pageRecs(type, quiet) {
     const p = profile(), fits = i => i && !i.live && (type === 'movie' ? i.type === 'movie' : ['series', 'anime'].includes(i.type)), used = new Set(), out = [], put = (i, by) => { if (fits(i) && !used.has(i.ref) && !(p.ratings?.[i.ref]?.value < 0)) { used.add(i.ref); out.push(by ? { ...i, by } : i); } };
-    for (const x of (p.inbox || []).filter(x => x.content?.kind === 'title' && Date.now() - x.at < 45 * 864e5).slice(0, 8)) put(view(entry(x.content.item)), x.from); const rows = (await api.recommend().catch(() => [])).map(r => r.items); for (let i = 0; i < 30; i++) for (const r of rows) put(r[i]); return out.slice(0, 30);
+    for (const x of (p.inbox || []).filter(x => x.content?.kind === 'title' && Date.now() - x.at < 45 * 864e5).slice(0, 8)) put(view(entry(x.content.item)), x.from); const rows = (await api.recommend().catch(() => [])).map(r => r.items); for (let i = 0; i < 30; i++) for (const r of rows) put(r[i]); if (!quiet && turns.shown(p, out.slice(0, turns.FRONT).filter(i => !i.by).map(i => i.ref))) store.soon(); return out.slice(0, 30);
   },
   // Anime from the Anime Kitsu add-on, when this person has it
   async animeRow(type) {
@@ -203,8 +204,8 @@ const api = {
   },
   // Home: a bit of everything from every page
   async homeRecs() {
-    const [s, m, y] = await Promise.all([api.pageRecs('series'), api.pageRecs('movie'), api.youtubePicks().catch(() => [])]), out = []; const all = [...s, ...m].filter(i => i.by), ss = s.filter(i => !i.by), mm = m.filter(i => !i.by); out.push(...all.map(item => ({ item })));
-    for (let i = 0; i < 12; i++) out.push(...[ss[i] && { item: ss[i] }, mm[i] && { item: mm[i] }, y[i] && { video: y[i] }].filter(Boolean)); return out.slice(0, 34);
+    const [s, m, y] = await Promise.all([api.pageRecs('series', true), api.pageRecs('movie', true), api.youtubePicks().catch(() => [])]), out = []; const all = [...s, ...m].filter(i => i.by), ss = s.filter(i => !i.by), mm = m.filter(i => !i.by); out.push(...all.map(item => ({ item })));
+    for (let i = 0; i < 12; i++) out.push(...[ss[i] && { item: ss[i] }, mm[i] && { item: mm[i] }, y[i] && { video: y[i] }].filter(Boolean)); const p = profile(); if (turns.shown(p, out.slice(0, turns.FRONT).filter(x => x.item && !x.item.by).map(x => x.item.ref))) store.soon(); return out.slice(0, 34);
   },
   async homeFresh() {
     const [s, m, u] = await Promise.all([api.topRow('fresh', 'series').catch(() => []), api.topRow('fresh', 'movie').catch(() => []), api.youtubeUploads().catch(() => null)]), y = u?.videos || [], out = []; for (let i = 0; i < 12; i++) out.push(...[s[i] && { item: s[i] }, m[i] && { item: m[i] }, y[i] && { video: y[i] }].filter(Boolean)); return out;
@@ -227,7 +228,7 @@ const api = {
   },
   // Rows picked from what this profile watched. Nothing leaves the PC except ordinary catalog requests.
   async recommend() {
-    const p = profile(), watched = Object.values(p.progress).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at).slice(0, 40);
+    const p = profile(), tired = r => turns.tired(p, r), watched = Object.values(p.progress).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at).slice(0, 40);
     const titles = p.list.filter(x => x.kind !== 'youtube' && !x.live);
     const rated = Object.values(p.ratings || {}).filter(r => r.kind === 'title').sort((a, b) => b.at - a.at).slice(0, 60), scored = new Set(rated.map(r => r.key));
     const seen = new Set([...scored, ...watched.map(r => r.item.ref), ...titles.map(x => x.ref)]);
@@ -236,9 +237,9 @@ const api = {
     if (!seeds.some(s => s.weight > 0)) return [];
     await Promise.all(seeds.map(async s => { s.facts = await facts(s.item); }));
     const rows = [], used = new Set(seen), take = (label, list, n) => { const items = list.map(view).filter(i => !used.has(i.ref)).slice(0, n); if (items.length >= 1) { items.forEach(i => used.add(i.ref)); rows.push({ label, items }); } };
-    take(`Recommended for ${p.name}`, await smart.similar(store.data.addons, index, seeds, seen), 30);
-    for (const s of seeds.filter(x => x.liked).slice(0, 2)) take(`Because you liked ${s.item.name}`, await smart.similar(store.data.addons, index, [{ facts: s.facts, weight: 1 }], seen), 20);
-    for (const s of seeds.filter(x => !x.liked && x.weight > 0.3 && watched.some(r => r.item === x.item)).slice(0, 2)) take(`Because you watched ${s.item.name}`, await smart.similar(store.data.addons, index, [{ facts: s.facts, weight: 1 }], seen), 20);
+    take(`Recommended for ${p.name}`, await smart.similar(store.data.addons, index, seeds, seen, tired), 30);
+    for (const s of seeds.filter(x => x.liked).slice(0, 2)) take(`Because you liked ${s.item.name}`, await smart.similar(store.data.addons, index, [{ facts: s.facts, weight: 1 }], seen, tired), 20);
+    for (const s of seeds.filter(x => !x.liked && x.weight > 0.3 && watched.some(r => r.item === x.item)).slice(0, 2)) take(`Because you watched ${s.item.name}`, await smart.similar(store.data.addons, index, [{ facts: s.facts, weight: 1 }], seen, tired), 20);
     return rows;
   },
   // YouTube has no way to ask for its own home page picks, so these come from what it relates to videos this profile watched or liked.
@@ -277,9 +278,11 @@ const api = {
     const all = store.data.filler ||= {}; all[key] = { at: Date.now(), ids: got.ids }; const keys = Object.keys(all); if (keys.length > 200) for (const k of keys.sort((a, b) => all[a].at - all[b].at).slice(0, 50)) delete all[k]; store.soon(); return got.ids.length;
   },
   fillerHide(ref, on) { const p = profile(); if (!/^[\w:|.-]{3,120}$/.test(ref || '')) return; (p.filler ||= {})[ref] = !!on; p.filler = Object.fromEntries(Object.entries(p.filler).slice(-300)); store.soon(); },
-  async details(item) {
+  // opened: somebody looks at the title's own page
+  async details(item, opened) {
     const e = entry(item), m = await addons.fetchMeta(store.data.addons, e), p = profile();
     if (m) for (const f of ['background', 'logo', 'description', 'poster']) e[f] ||= m[f] || null;
+    if (opened && turns.opened(p, refOf(e))) store.soon();
     const vids = episodesOf(m);
     const f = fillerOf(e), hidden = f.hide ? vids.filter(v => f.ids.has(v.id)) : [];
     if (watched.count(p, refOf(e), vids, { genres: m?.genres, anime: m ? filler.isAnime(m) || !!e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)) : undefined })) store.soon();

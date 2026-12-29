@@ -707,7 +707,7 @@ async function details(item) {
   const close = () => { sheet.remove(); sheetStack = sheetStack.filter(c => c !== close); if (before?.isConnected) before.focus(); if (page === 'list' && changed) go('list'); };
   let changed = false; sheetStack.push(close); document.body.append(sheet); focusFirst(sheet);
   sheet.refresh = async () => {
-    let d; try { d = await call('details', item); } catch (e) { toast(e.message); d = { ...item, videos: [], genres: item.genres || [], cast: [], progress: {} }; }
+    let d; try { d = await call('details', item, true); } catch (e) { toast(e.message); d = { ...item, videos: [], genres: item.genres || [], cast: [], progress: {} }; }
     if (!sheet.isConnected) return;
     const listBtn = h('button', { class: 'btn', onclick: guard(async () => { const { videos, progress, last, ...keep } = d; changed = true; label(await call('toggleList', { ...keep, year: parseInt(d.year) || null })); }) });
     const label = on => listBtn.replaceChildren(icon(on ? 'check' : 'plus'), on ? 'On my list' : 'Add to my list'); label(d.inList);

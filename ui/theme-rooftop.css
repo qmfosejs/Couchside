@@ -1,4 +1,4 @@
-/* Rooftop Dusk: up on a roof with the city behind your shows. The city is the loud part. Everything in front of it is dark, calm and easy to read */
+/* Cityscape: up on a roof with the city behind your shows. The city is the loud part. Everything in front of it is dark, calm and easy to read */
 @font-face{font-family:Bangers;font-weight:400;src:url(vendor/bangers-latin-400-normal.woff2)}
 [data-theme=rooftop]{--bg:#15162e;--raise:#23253f;--line:#4b4e78;--text:#f4f2ff;--dim:#b7badb;--tint:#dfe2ff;--ink:#0b0c1c;--hot:#3fe4f2;--alert:#ff5c96;--edge-line:#7a7da8;--display:Bangers,'Barlow Condensed','Segoe UI',sans-serif;--dots:radial-gradient(circle,#ffffff12 1px,#0000 1.4px) 0 0/6px 6px;color-scheme:dark}
 [data-theme=rooftop] :is(h1,h2,.mark){font-weight:400;letter-spacing:.025em;line-height:1.1}[data-theme=rooftop] :is(h3,h4,.tub strong,.service,.disc,.clock,.digits,.order-no,.initial,.chat-log h2,.menu h3){font-family:Figtree,'Segoe UI',sans-serif;font-weight:750;letter-spacing:0}

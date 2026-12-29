@@ -5,7 +5,7 @@ const GB = 1e9, BIG = 8 * GB;
 export const size = b => !b ? '' : b >= GB ? `${(b / GB).toFixed(b < 10 * GB ? 1 : 0)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
 const left = s => s === null || s === undefined ? '' : s < 90 ? 'about a minute left' : s < 5400 ? `about ${Math.round(s / 60)} minutes left` : `about ${(s / 3600).toFixed(1).replace(/\.0$/, '')} hours left`;
 const quality = r => r >= 2160 ? '4K' : r ? `${r}p` : '', part = v => v ? v.season === null ? v.name || 'Episode' : `Season ${v.season || 'special'}, episode ${v.episode}${v.name ? `: ${v.name}` : ''}` : 'Movie';
-const WHY = { private: 'This one can’t be downloaded privately. You can still stream it.', broke: 'The download stopped and could not be finished. Try again later.', full: 'Paused: less than 10 GB would be left on this PC. It goes on when there is room.', offline: 'Waiting for the internet.' };
+const WHY = { private: 'This one can’t be downloaded privately. You can still stream it.', sound: 'This one needs Stremio on this PC to play its sound. Install Stremio, then try again.', broke: 'The download stopped and could not be finished. Try again later.', full: 'Paused: less than 10 GB would be left on this PC. It goes on when there is room.', offline: 'Waiting for the internet.' };
 export const heavy = text => h('span', { class: 'dl-heavy', role: 'note' }, icon('disk'), text);
 let state = { list: [], used: 0, prefs: { quality: 1080, tidy: false } }, ctx = null, listening = false; const watchers = new Set();
 const guard = f => async (...a) => { try { return await f(...a); } catch (e) { toast(e.message); } };

@@ -1,4 +1,4 @@
-// The Rooftop Dusk theme's take on couch time: four painted brick houses, from a small one for today to a tall one for the year.
+// The Cityscape theme's take on couch time: four painted brick houses, from a small one for today to a tall one for the year.
 // Every bit of watching puts the light on behind a window: amber for shows, cyan for movies, magenta for YouTube.
 const AT = 'assets/themes/rooftop/house', TINT = { movie: ['#b9fbff', '#35cfe0'], show: ['#ffe9ad', '#ffab26'], tube: ['#ffc4da', '#f5568f'] };
 // Width, height and windows on each picture, from the ground up

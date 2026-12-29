@@ -131,7 +131,8 @@ async function smartSearch(addons, query, index, findTitle) {
 
 // ---- recommendations ----
 // seeds: [{facts: {genres, cast, director, description, name}, weight}]
-async function similar(addons, index, seeds, skip) {
+// tired(ref): shown for days without being opened. Those go behind the others
+async function similar(addons, index, seeds, skip, tired = () => false) {
   const taste = new Map(), plus = (k, w) => taste.set(k, (taste.get(k) || 0) + w);
   const traits = e => [...(e.genres || []).map(g => ['g:' + normTitle(g), 1]), ...(e.cast || []).slice(0, 5).map(c => ['c:' + normTitle(c), 1.4]), ...[].concat(e.director || []).slice(0, 2).map(d => ['d:' + normTitle(d), 1.6]), ...[...new Set(words(e.description || ''))].map(w => ['w:' + w, 0.55])];
   for (const { facts, weight } of seeds) for (const [k, w] of traits(facts)) plus(k, w * weight);
@@ -144,13 +145,13 @@ async function similar(addons, index, seeds, skip) {
   const idf = k => Math.log(1 + all.length / (df.get(k) || 1));
   const ranked = all.map(e => { let s = 0, n = 0; for (const [k, w] of sets.get(e)) { const v = w * idf(k); s += (taste.get(k) || 0) * v; n += v * v; } return [s / Math.sqrt(n + 4) + (Number(e.rating) || 5.5) * 0.06 * Math.min(1, seeds.length), e]; }).sort((a, b) => b[0] - a[0]);
   // Keep the row varied: each repeat of the same lead genre lowers the next one a little
-  const out = [], used = new Map(), rest = ranked.slice(0, 150);
+  const out = [], used = new Map(), rested = ranked.filter(([, e]) => !tired(refOf(e))), late = ranked.filter(([, e]) => tired(refOf(e))), rest = rested.slice(0, 150);
   while (rest.length && out.length < 40) {
     let bi = 0, bs = -Infinity;
     rest.forEach(([s, e], i) => { const v = s * Math.pow(0.95, used.get(e.genres[0]) || 0); if (v > bs) { bs = v; bi = i; } });
     const [[, e]] = rest.splice(bi, 1); used.set(e.genres[0], (used.get(e.genres[0]) || 0) + 1); out.push(e);
   }
-  return out;
+  return [...out, ...late.map(x => x[1])].slice(0, 40);
 }
 const { group } = require('./merge');
 const refOf = e => e.ref || `${group(e.type)}|${e.imdb || e.ids[0].id}`;

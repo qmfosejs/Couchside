@@ -15,6 +15,7 @@ const serverUp = () => json(SERVER + '/settings', {}, 1500).then(() => true, () 
 // Stremio's streaming part is its own small program. Running just that plays everything without opening Stremio's window.
 let quiet = null, starting = null;
 const folders = () => { const local = process.env.LOCALAPPDATA, pf = process.env.ProgramFiles; return [[local, 'Programs/Stremio'], [local, 'Programs/LNV/Stremio-4'], [local, 'Programs/StremioService'], [pf, 'StremioService'], [pf, 'Stremio']].filter(([b]) => b).map(([b, d]) => path.join(b, d)); };
+const installed = () => !!folders().find(d => ['stremio-runtime.exe', 'server.js'].every(f => fs.existsSync(path.join(d, f)))) || !!process.env.COUCHSIDE_DATA && !!process.env.COUCHSIDE_FAKE_NET; // the tests have a made-up one
 async function startQuietly() {
   if (await serverUp()) return true;
   return starting ||= (async () => {
@@ -104,4 +105,4 @@ function toVtt(text) {
   return 'WEBVTT\n\n' + text.replace(/(\d+:\d{2}:\d{2}),(\d{3})/g, '$1.$2').replace(/\{\\[^}]*\}/g, '');
 }
 
-module.exports = { warm, torrentStats, torrentNow, startQuietly, stopQuiet, prepare, serverUp, toVtt, SERVER };
+module.exports = { installed, warm, torrentStats, torrentNow, startQuietly, stopQuiet, prepare, serverUp, toVtt, SERVER };

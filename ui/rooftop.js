@@ -1,4 +1,4 @@
-// Rooftop Dusk: a painted city that follows your sun and your weather. The same painting code dresses the Music scene in billboard.js.
+// Cityscape: a painted city that follows your sun and your weather. The same painting code dresses the Music scene in billboard.js.
 import { h } from './lib.js';
 import { lit } from './tone.js';
 import { moment, weatherNow, watchOutside, weatherFx } from './outside.js';

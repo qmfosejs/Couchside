@@ -22,5 +22,6 @@
 
 .dk-label{transition:background .8s,color .8s}.dk-label.tinted{background:radial-gradient(circle,#0000 58%,#0002 100%),var(--card);color:var(--ink-on)}.dk-label.tinted::before{border-color:color-mix(in srgb,var(--ink-on) 42%,#0000)}
 
-/* a line of the hour, written across the paper */
+/* the fact of the hour, written across the paper */
 .dk-note{display:grid;align-content:center;padding:70px 26px 10px 44px}.dk-note :is(small,span){display:none}.dk-note b{font-size:40px;line-height:1.14;max-height:none;text-wrap:balance}.dk-note.long b{font-size:35px;max-height:none}
+.dk-note.longer{padding-top:122px}.dk-note.longer b{font-size:29px}

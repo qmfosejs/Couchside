@@ -9,7 +9,7 @@ export const THEMES = [
   { id: 'classic', name: 'Classic', about: 'Your own little cinema, with your profile color', bar: '#0f0b16', bg: '#15101d', text: '#b5a9c2' },
   { id: 'live', name: 'National park', about: 'The park nearest you, painted, with your real sun, season and weather', accent: '#f2a93b', bar: '#0f1830', bg: '#131b36', text: '#b9c2d6' },
   { id: 'bookshop', name: 'Cozy bookshop', about: 'A painted shopfront and a sleepy cat, from sunrise to night', accent: '#f2b544', bar: '#0b3138', bg: '#123f48', text: '#d9e6dc', posters: 'travel' },
-  { id: 'rooftop', name: 'Rooftop Dusk', about: 'A painted city at your own time of day and weather, with music videos on a billboard', accent: '#ffb02e', bar: '#101125', bg: '#15162e', text: '#b7badb' },
+  { id: 'rooftop', name: 'Cityscape', about: 'A painted city at your own time of day and weather, with music videos on a billboard', accent: '#ffb02e', bar: '#101125', bg: '#15162e', text: '#b7badb' },
   { id: 'clean', name: 'Clean', about: 'Only the essentials: plain, quiet and quick, light or dark', bar: '#111314', bg: '#111314', text: '#a0a7ab' },
 ];
 // Only for kid profiles

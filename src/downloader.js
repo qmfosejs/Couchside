@@ -26,8 +26,9 @@ const mark = r => { const e = r.headers.etag; return { etag: e && !/^W\//.test(e
 
 class Downloader {
   // find(profile, item, video): the copies, best first. subs(item, video, about): texts of English subtitles. test(id): opens the finished file once, in the app's own player part
-  constructor({ dir, find, subs, test, caps, emit, awake = () => { }, free, ask, agent, pace = 1 }) {
-    Object.assign(this, { dir, find, subs, test, caps, emit, awake, ask, agent, pace }); this.free = free || (async () => { const s = await fsp.statfs(this.dir); return Number(s.bavail) * Number(s.bsize); });
+  // help: is Stremio's converter on this PC?
+  constructor({ dir, find, subs, test, caps, emit, help = () => false, awake = () => { }, free, ask, agent, pace = 1 }) {
+    Object.assign(this, { dir, find, subs, test, caps, emit, help, awake, ask, agent, pace }); this.free = free || (async () => { const s = await fsp.statfs(this.dir); return Number(s.bavail) * Number(s.bsize); });
     fs.mkdirSync(dir, { recursive: true }); this.list = new D.List(path.join(dir, 'downloads.json')); this.key = crypto.randomBytes(18).toString('base64url'); this.now = null; this.stopped = false; this.sweep();
   }
   part(e) { return path.join(this.dir, `${e.id}.part`); }
@@ -85,7 +86,8 @@ class Downloader {
     const { e, profile } = job, tried = new Map(); let fresh = 0;
     for (; ;) {
       const found = await this.patient(job, () => this.find(profile, e.item, e.video)), l = D.choose(found.list, e.most).filter(s => (tried.get(D.copyKey(s)) || 0) < 3); if (!found.list.length && found.offline) throw this.halt('offline', 'offline');
-      if (!l.length) { if (tried.size) throw this.halt('failed', job.unfit && !job.other ? 'private' : 'broke'); throw new D.Refused('none'); }
+      if (!l.length) { // Nothing plays by itself. Then a copy that Stremio's converter can handle, when it is there
+        if (job.needs && !job.helped && this.help()) { job.helped = true; tried.clear(); continue; } if (tried.size) throw this.halt('failed', job.needs && !job.helped ? 'sound' : job.unfit && !job.other ? 'private' : 'broke'); throw new D.Refused('none'); }
       const s = l.find(s => D.copyKey(s) === e.copy) || l[0], k = D.copyKey(s); if (e.copy !== k) { e.copy = k; e.size = e.got = 0; e.mark = null; await fsp.rm(this.part(e), { force: true }); } e.resolution = s.resolution; e.original = found.original || null;
       try { return await this.one(job, s); } catch (err) {
         if (err instanceof Stopped || err.state || job.stop.signal.aborted) throw err; tried.set(k, (tried.get(k) || 0) + (err instanceof D.Refused || err.unfit ? 3 : 1)); if (err instanceof D.Refused || err.unfit) { job.unfit = true; e.copy = null; } else job.other = true; if (++fresh > 12) throw this.halt('failed', 'broke');
@@ -100,7 +102,7 @@ class Downloader {
     const bad = () => { throw Object.assign(new Error('unfit'), { unfit: true }); }; if (!size || /mpegurl|text\/|json/i.test(first.headers['content-type'] || '') || head.toString('latin1', 0, 7) === '#EXTM3U') bad();
     if (s.bytes > 0 && Math.abs(size - s.bytes) > s.bytes * .1 || !s.bytes && s.size > 3e8 && size < s.size * .3) throw Object.assign(new Error('not ready'), { unfit: true }); // the short "not ready yet" clip that services send
     let info = D.look(head); if (info?.need && pieces) { const from = info.need.from, r = from < size && size - from < 80e6 ? await get(`bytes=${from}-${size - 1}`) : null; if (!r || r.statusCode !== 206) bad(); const tail = await body(r, size - from); info = D.look(Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom\0\0\0\0', 'latin1'), tail])); }
-    if (!info?.tracks || !D.plays(info, this.caps())) bad(); e.secs = Math.round(info.secs) || 0;
+    const alone = D.plays(info, this.caps()); if (!alone && D.helped(info)) { job.needs = true; if (!job.helped) bad(); } else if (!alone) bad(); e.secs = Math.round(info.secs) || 0;
     const slice = async at => { const r = await get(`bytes=${at}-${at + D.SLICE - 1}`); if (!r || r.statusCode !== 206) return null; return body(r, D.SLICE); };
     if (pieces && size > D.SLICE * 8) { const mid = await slice(Math.floor(size / 2)), end = await slice(size - D.SLICE), print = mid && end && sha(String(size), head.subarray(0, D.SLICE), mid, end), old = print && Object.values(this.list.data.blobs).find(b => b.print === print); if (old && fs.existsSync(this.file(old))) { e.blob = old.id; e.state = 'ready'; e.size = size; e.got = size; e.copy = e.mark = null; await fsp.rm(part, { force: true }); return; } e.print = print || null; } else e.print = null;
     // From where it stopped, but only when it is certainly the same file
@@ -112,7 +114,7 @@ class Downloader {
       if (got && (r.statusCode !== 206 || !String(r.headers['content-range']).startsWith(`bytes ${got}-`))) { r.destroy(); await fsp.rm(part, { force: true }); throw new Error('again'); } if (total(r) !== size) { r.destroy(); throw Object.assign(new Error('other file'), { fresh: true }); }
       await this.pour(job, r, part, got, size); got = (await fsp.stat(part)).size; if (got < size) throw new Error('dropped');
     });
-    await this.finish(job, s, part, size, info);
+    await this.finish(job, s, part, size, info, !alone);
   }
   async pour(job, res, part, got, size) {
     const h = await fsp.open(part, got ? 'r+' : 'w'); let at = got, since = Date.now(), n = 0, checked = Date.now(); job.got = at;
@@ -120,11 +122,11 @@ class Downloader {
       for await (const c of res) { if (job.stop.signal.aborted) throw new Stopped(); if (at + c.length > size) throw Object.assign(new Error('too long'), { fresh: true }); await h.write(c, 0, c.length, at); at += c.length; n += c.length; job.got = job.e.got = at; const now = Date.now(); if (now - since > 1000) { const v = n / (now - since) * 1000; job.speed = job.speed ? job.speed * .7 + v * .3 : v; n = 0; since = now; this.tell(); } if (now - checked > 5000) { checked = now; await this.space(size - at); this.save(); } }
     } catch (e) { if (job.stop.signal.aborted) throw new Stopped(); if (e.code === 'ENOSPC') throw this.halt('full', 'full'); throw e; } finally { res.destroy(); await h.sync().catch(() => { }); await h.close(); }
   }
-  async finish(job, s, part, size, info) {
+  async finish(job, s, part, size, info, help = false) {
     const { e } = job; e.state = 'verifying'; job.speed = 0; this.save(); this.tell(); if ((await fsp.stat(part)).size !== size) throw new Error('size');
     const h = await fsp.open(part, 'r'), rd = async at => { const b = Buffer.alloc(Math.min(D.SLICE, size)); await h.read(b, 0, b.length, at); return b; }; let print; try { print = sha(String(size), await rd(0), await rd(Math.floor(size / 2)), await rd(Math.max(0, size - D.SLICE))); } finally { await h.close(); }
     if (e.print && print !== e.print) { await fsp.rm(part, { force: true }); throw Object.assign(new Error('changed'), { fresh: true }); }
-    const b = { id: id(), size, print, secs: e.secs, kind: info.kind, subs: [] }; b.name = `${b.id}.${info.kind === 'mkv' ? 'mkv' : 'mp4'}`;
+    const b = { id: id(), size, print, secs: e.secs, kind: info.kind, subs: [], ...(help && { help }) }; b.name = `${b.id}.${info.kind === 'mkv' ? 'mkv' : 'mp4'}`;
     for (const [n, t] of (await Promise.resolve(this.subs(e.item, e.video, { file: s.file, hash: s.hash, size })).catch(() => [])).slice(0, 3).entries()) { const name = `${b.id}.en${n + 1}.sub`; await fsp.writeFile(path.join(this.dir, name), t.slice(0, 5e6)).then(() => b.subs.push({ name, lang: 'eng' }), () => { }); }
     if (job.stop.signal.aborted) throw new Stopped(); await fsp.rename(part, this.file(b)); this.list.data.blobs[b.id] = b; e.blob = b.id; this.save();
     const ok = await this.test(this.url(b), b).catch(() => false); if (!ok) { delete this.list.data.blobs[b.id]; e.blob = null; this.erase(b); throw Object.assign(new Error('does not open'), { unfit: true }); }
