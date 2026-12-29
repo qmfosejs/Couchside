@@ -1,8 +1,12 @@
-Couchside 1.52.2
+Couchside 1.53
 
-- Downloads: titles with Dolby or DTS sound can be saved too. Stremio on your PC changes the sound while you watch, by itself. Without Stremio, Couchside says so
-- Recommended: a daily mix. Titles you left unopened for three days make room for other good matches, and can come back after two weeks
-- Messages: an emoji button, with the ones you used last in front. One to three emojis on their own show up large
-- Music: the paper on the desk has a funny fact, a new one every hour
-- The theme Rooftop Dusk is now called Cityscape
-- Fixed the gap between your own message and its time
+National park: movie night
+- Music now plays at a campsite. The video runs on a bedsheet between two pines, thrown there by an old projector, and looks like old film
+- The song name is written on the tape of the film reel
+- Sunset, night, morning and day follow your real sun, with rain, snow and fog. The fire burns in the evening and is ash in the morning
+- The moon has its real shape. The fuller it is, the fewer stars you see
+
+Cozy bookshop
+- A new cat, painted in ink and watercolor. It breathes, yawns and flicks its tail
+- Four new flower pots, new flowers and new bees
+- New lettering and warmer text colors that are easier to read
