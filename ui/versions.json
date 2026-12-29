@@ -1,7 +1,14 @@
 [
  {
+  "v": "1.52.1",
+  "on": "2026-12-29T05:25:51Z",
+  "notes": [
+   "Fixed: the small icon for \"in progress\" and \"finished\" disappeared from covers when a themed poster was drawn. It now stays on top"
+  ]
+ },
+ {
   "v": "1.52",
-  "on": "2026-12-29T04:42:50Z",
+  "on": "2026-12-29T05:16:31Z",
   "notes": [
    "Watch history",
    "New History button on Home, Shows and Movies: everything you watched, by month, with one line per show, like 12 of 60 episodes",
