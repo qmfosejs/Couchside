@@ -75,9 +75,11 @@ export function createSidebar({ onPlay, onHide, onSettings, onChannel, onSeek })
   function reactions(c, parent, done) {
     return h('div', { class: 'c-faces', role: 'group', 'aria-label': `Reply to ${c.author} with an emoji` }, FACES.map(f => h('button', { title: `Reply with ${f}. Everyone can see it`, onclick: async e => { const l = [...e.currentTarget.parentElement.querySelectorAll('button')]; l.forEach(b => { b.disabled = true; }); try { done(await call('postReply', parent || c.id, f)); } catch (x) { toast(x.message); l.forEach(b => { b.disabled = false; }); } } }, f)), h('button', { class: 'c-act', title: 'Opens this comment on YouTube in your browser', onclick: () => call('openExternal', `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}&lc=${encodeURIComponent(c.id)}`) }, 'Like it on YouTube'));
   }
+  // “Read more” is there whenever some of the text is cut off, however wide the sidebar is
+  const cut = new WeakMap(), sizes = new ResizeObserver(l => { for (const { target: t } of l) { const b = cut.get(t); if (b && t.clientHeight && !t.classList.contains('open')) b.hidden = t.scrollHeight <= t.clientHeight + 1; } });
   function comment(c, parent) {
     const text = h('p', { class: 'c-text' }, c.text), kids = h('div', { class: 'c-replies' }), slot = h('div');
-    const expand = c.text.length > 260 || c.text.split('\n').length > 5 ? h('button', { class: 'c-act', onclick: () => { const open = text.classList.toggle('open'); expand.textContent = open ? 'Show less' : 'Read more'; } }, 'Read more') : null;
+    const expand = h('button', { class: 'c-act', hidden: true, 'aria-expanded': 'false', onclick: () => { const open = text.classList.toggle('open'); expand.textContent = open ? 'Show less' : 'Read more'; expand.setAttribute('aria-expanded', String(open)); } }, 'Read more'); cut.set(text, expand); sizes.observe(text);
     const reply = h('button', { class: 'c-act', onclick: () => {
       if (slot.firstChild) return slot.replaceChildren();
       slot.append(composer(`Reply to ${c.author}`, 'Reply', async t => { const r = await call('postReply', parent || c.id, t); slot.replaceChildren(); (parent ? node.parentElement : kids).append(comment(r, parent || c.id)); }, () => { slot.replaceChildren(); reply.focus(); })); slot.querySelector('textarea').focus();
@@ -91,7 +93,7 @@ export function createSidebar({ onPlay, onHide, onSettings, onChannel, onSeek })
     const label = () => c.replies === 1 ? '1 reply' : `${c.replies} replies`; if (many) many.textContent = label();
     const pic = h('span', { class: 'c-pic' }, (c.author.replace(/^@/, '')[0] || '?').toUpperCase()); if (c.avatar) pic.append(h('img', { src: c.avatar, alt: '', loading: 'lazy', onerror: e => e.target.remove() }));
     if (c.channelId) { pic.classList.add('chan'); pic.title = `Open ${c.author}`; pic.addEventListener('click', () => onChannel({ id: c.channelId, name: c.author })); }
-    const node = h('div', { class: 'comment' }, pic, h('div', {}, h('div', { class: 'c-who' }, c.channelId ? h('a', { class: 'chan', title: `Open ${c.author}`, onclick: () => onChannel({ id: c.channelId, name: c.author }) }, h('b', {}, c.author)) : h('b', {}, c.author), h('span', {}, c.when)), text, h('div', { class: 'c-acts' }, c.likes > 0 && h('span', {}, c.likes === 1 ? '1 like' : `${c.likes.toLocaleString('en-US')} likes`), expand, c.canReply !== false && reply, react, many), slot, kids));
+    const node = h('div', { class: 'comment' }, pic, h('div', {}, h('div', { class: 'c-who' }, c.channelId ? h('a', { class: 'chan', title: `Open ${c.author}`, onclick: () => onChannel({ id: c.channelId, name: c.author }) }, h('b', {}, c.author)) : h('b', {}, c.author), h('span', {}, c.when)), text, h('div', { class: 'c-acts' }, c.likes > 0 && h('span', { class: 'c-likes', role: 'img', title: c.likes === 1 ? '1 like' : `${c.likes.toLocaleString('en-US')} likes`, 'aria-label': c.likes === 1 ? '1 like' : `${c.likes.toLocaleString('en-US')} likes` }, `❤️ ${c.likes.toLocaleString('en-US')}`), expand, c.canReply !== false && reply, react, many), slot, kids));
     return node;
   }
   let own = { id: null, list: [] }; const fit = () => { parts = video && own.id === video.id ? own.list : []; partTab.hidden = parts.length < 2; };

@@ -1,7 +1,18 @@
 [
  {
+  "v": "1.55.1",
+  "on": "2026-12-29T17:16:53Z",
+  "notes": [
+   "YouTube comments",
+   "Fixed: some long comments were cut off with no way to read the rest. Every comment that is cut off now has \"Read more\", in replies too, and whatever the width of the sidebar",
+   "Likes are shown as a heart with the number",
+   "YouTube on your TV",
+   "The cast button for YouTube videos is gone for now. It used the TV's own YouTube app, which shows ads, and Couchside is ad-free. It comes back when it works without them. Movies and shows still go to your TV as before"
+  ]
+ },
+ {
   "v": "1.55",
-  "on": "2026-12-29T16:44:48Z",
+  "on": "2026-12-29T17:08:29Z",
   "notes": [
    "Weather",
    "Click the time and weather on Home and it opens right there: the next 5 days, with rain chance, lows and highs",

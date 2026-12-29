@@ -353,6 +353,7 @@ const buildApi = () => ({
   },
   // A YouTube video on a TV. It keeps playing here until the TV has it
   async castYouTube(id, video, time) {
+    throw new Error('YouTube videos can’t go to a TV yet.'); // the TV's own YouTube app shows ads
     const p = profile(); if (p.kid) throw new Error('Ask a grown-up to do this from their own profile.'); if (!/^[\w-]{11}$/.test(video?.id || '')) throw new Error('This video can’t play on a TV.');
     if (parties?.api.partyState()?.party) throw new Error('A watch party can’t move to a TV yet for YouTube videos. End the party first.');
     const x = {}; for (const k of ['id', 'title', 'channel', 'channelId', 'thumb', 'length', 'duration']) if (video[k] !== undefined) x[k] = video[k];

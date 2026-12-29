@@ -6,6 +6,7 @@
 3. Save generated pictures under `ui/assets/themes/<theme-name>/` (the app only serves files inside `ui/`) and animate them in code. Do not draw illustrations in CSS or SVG.
 
 ## Always
+- **Ad-free, always.** Couchside is an ad-free experience. If anything would let ads through, explain why and get Brandon's yes BEFORE building it, never only a line in the release notes.
 - No real people's faces and no famous characters.
 - Keys and tokens never go into code, logs or this repository.
 - Every version gets release notes, in `RELEASE_NOTES.md`.

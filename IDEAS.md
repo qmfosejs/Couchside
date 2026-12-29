@@ -15,4 +15,5 @@ One line each. Nothing here is being worked on until it is picked.
 - Listening party: friends hear the same music queue in a music scene
 - Friends page: one clear 1-2-3 (share your code, paste a friend's code, start a party) instead of separate boxes, and one short privacy line instead of the ntfy.sh paragraph (the line must stay true: messages leave the PC, but only the friend can read them)
 - Chat: a labeled "Watch together" button next to the friend's name, no arrows icon (check first what it does), and less empty space around the message box
-- NEXT, 1.55.1 (broken today): some long YouTube comments cannot be opened, others can. Every cut-off comment needs its "Read more", also after the sidebar changes width and in replies
+- YouTube on the TV without ads: the video plays inside Couchside, where ads are blocked, and its picture and sound go to the TV (the first try used the ad-showing YouTube app on the TV). Needs a test copy on a real Chromecast
+- NEXT, 1.55.2 (looks broken): campsite fire. No slow blend between the fires, it leaves a faint ghost of the old wood and flames. Three fixed states, evening, morning and day, and it simply changes from one to the next

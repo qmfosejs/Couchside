@@ -11,7 +11,6 @@ Things the automatic tests cannot see. About ten minutes, before sharing a build
 - [ ] Pause, play and skip from the PC, and the volume
 - [ ] Subtitles on the TV are readable and in time
 - [ ] Stop casting: the movie goes on from the same spot on the PC
-- [ ] A YouTube video: the cast button starts it on the TV from the same spot. Pause, skip, volume and "Play on this PC" work
 
 **Downloads**
 - [ ] Download one movie, pause it and go on

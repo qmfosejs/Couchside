@@ -1,11 +1,8 @@
-Couchside 1.55
+Couchside 1.55.1
 
-Weather
-- Click the time and weather on Home and it opens right there: the next 5 days, with rain chance, lows and highs
-- "Next 12 hours" shows it hour by hour. "Change town" still takes you to Settings
+YouTube comments
+- Fixed: some long comments were cut off with no way to read the rest. Every comment that is cut off now has "Read more", in replies too, and whatever the width of the sidebar
+- Likes are shown as a heart with the number
 
 YouTube on your TV
-- New cast button above every YouTube video. Pick your TV and the video goes on there from the same spot
-- Your PC becomes the remote: pause, skip and volume. You can keep browsing, and the next video goes to the same TV
-- "Play on this PC" brings it back, and Continue watching remembers where you were
-- The video plays in the TV's own YouTube app, so YouTube may show ads there
+- The cast button for YouTube videos is gone for now. It used the TV's own YouTube app, which shows ads, and Couchside is ad-free. It comes back when it works without them. Movies and shows still go to your TV as before
