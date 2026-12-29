@@ -1,12 +1,16 @@
-Couchside 1.49
+Couchside 1.50
+
+New theme: Rooftop Dusk
+- A painted city with your real time of day and weather
+- Couch time is four houses whose windows light up as you watch
+- In Music, videos play on a billboard
 
 Music
-- Your own queue: press the plus on any song while another one plays. The new button on the controls shows what is up next
-- Pick one song and you hear similar artists too, also when an artist is little known
-- The record sleeve looks like printed matte paper, and the record's label takes its colors from the song
-- In full screen, the mouse hides with the controls
+- Recently played: the clock button shows your last 30 songs
+- Move a video from YouTube to Music and back. It goes on from the same spot
+- Picture in picture for the plain video
+- The paper on the desk has a new kind line every hour
 
-Search in your own words
-- Gemini now uses the stronger free model and suggests many more titles
-- Ask for a decade and only titles from that decade show
-- A second row adds what Couchside finds by itself
+Safer updates
+- Your profiles, add-ons and sign-ins are copied before an update changes how they are saved. The copy is kept for 30 days
+- Something wrong with a new version? Settings, More: Go back a version

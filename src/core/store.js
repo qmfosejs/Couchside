@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { open, expire, tidyRows, writeWhole, LATEST } = require('./migrations');
 const COLORS = ['#ffb52e', '#ff6f91', '#4fd1c5', '#7aa2ff', '#c792ff', '#9be15d'];
 
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -7,29 +8,28 @@ const weekKey = d => { const s = new Date(d); s.setDate(s.getDate() - s.getDay()
 // A small square photo, already cut to size by the profile screen
 const goodPic = x => typeof x === 'string' && x.length < 200e3 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x);
 class Store {
-  constructor(file) {
-    this.file = file;
-    this.data = { version: 1, addons: [], authKey: null, profiles: [] };
-    try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); this.tidyRows(); }
-    catch (e) {
-      // A file cut off by a power failure: keep it, and carry on from the copy of the day before
-      if (e.code !== 'ENOENT') try { fs.copyFileSync(file, file + '.damaged'); } catch { }
-      if (e.code !== 'ENOENT' || fs.existsSync(file + '.bak')) try { Object.assign(this.data, JSON.parse(fs.readFileSync(file + '.bak', 'utf8'))); this.restored = true; this.tidyRows(); } catch { }
+  // numbered: the data is upgraded step by step and older files are kept as a way back (see migrations.js)
+  constructor(file, { numbered = false, now = Date.now() } = {}) {
+    this.file = file; this.data = { version: numbered ? LATEST : 1, addons: [], authKey: null, profiles: [] };
+    if (!numbered) { // the phone app, as before
+      try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); tidyRows(this.data); }
+      catch (e) { if (e.code !== 'ENOENT') try { fs.copyFileSync(file, file + '.damaged'); } catch { } if (e.code !== 'ENOENT' || fs.existsSync(file + '.bak')) try { Object.assign(this.data, JSON.parse(fs.readFileSync(file + '.bak', 'utf8'))); this.restored = true; tidyRows(this.data); } catch { } }
+      return;
     }
+    const o = open(file, { now }); this.file = o.file; if (o.data) Object.assign(this.data, o.data); this.restored = o.restored; this.upgraded = !!o.upgraded;
+    // Written at once, so the upgrade is done only when it is safely on the disk. If that fails, the old file still has everything and the next start tries again
+    if (o.upgraded || o.joined) try { this.save(); } catch { this.soon(); }
+    try { if (expire(file, this.data, { now })) this.save(); } catch { /* the next start */ }
   }
-  // 1.26 gave every page a few rows to start with. An older arrangement is kept to go back to, and what was hidden on purpose stays hidden
-  tidyRows() { for (const p of this.data.profiles) { if (p.rowsV >= 2) continue; p.rowsV = 2; const old = p.rows; if (!old || !Object.keys(old).length) continue; p.rowsOld = old; p.rows = {}; for (const [page, l] of Object.entries(old)) { const off = (l.off || []).filter(x => /^(couch|services|continue|mine:.*)$/.test(x)); if (off.length) p.rows[page] = { order: [], off, on: [] }; } } }
   save() {
     clearTimeout(this.t); this.t = null;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
     // Once a day the file as it was is set aside, if it is whole
-    if (Date.now() - (this.backed || 0) > 864e5) { this.backed = Date.now(); try { const b = this.file + '.bak', old = fs.statSync(b, { throwIfNoEntry: false }); if (!old || Date.now() - old.mtimeMs > 864e5) { const t = fs.readFileSync(this.file, 'utf8'); if (JSON.parse(t).profiles?.length) { fs.writeFileSync(b + '.tmp', t); fs.renameSync(b + '.tmp', b); } } } catch { } }
-    // On the disk for certain before it takes the old one's place, so a power failure never leaves half a file
-    const h = fs.openSync(this.file + '.tmp', 'w', 0o600); try { fs.writeFileSync(h, JSON.stringify(this.data)); fs.fsyncSync(h); } finally { fs.closeSync(h); }
-    fs.renameSync(this.file + '.tmp', this.file);
+    if (Date.now() - (this.backed || 0) > 864e5) { this.backed = Date.now(); try { const b = this.file + '.bak', old = fs.statSync(b, { throwIfNoEntry: false }); if (!old || Date.now() - old.mtimeMs > 864e5) { const t = fs.readFileSync(this.file, 'utf8'); if (JSON.parse(t).profiles?.length) writeWhole(b, t); } } catch { } }
+    writeWhole(this.file, JSON.stringify(this.data)); // on the disk for certain before it takes the old one's place, so a power failure never leaves half a file
   }
-  soon() { this.t ||= setTimeout(() => this.save(), 1500); }
-  flush() { if (this.t) this.save(); }
+  // A full disk or a busy file: what is there stays whole, and saving is tried again
+  soon(after = 1500) { this.t ||= setTimeout(() => { try { this.save(); } catch { this.soon(20000); } }, after); }
+  flush() { if (this.t) try { this.save(); } catch { /* the file on the disk stays as it was */ } }
 
   profile(id) { return this.data.profiles.find(p => p.id === id); }
   createProfile({ name, color, fresh, pic }) {
@@ -52,7 +52,7 @@ class Store {
     if (typeof patch.pip === 'boolean') p.pip = patch.pip;
     if (patch.pic === null) delete p.pic; else if (goodPic(patch.pic)) p.pic = patch.pic;
     if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
-    if (['classic', 'live', 'bookshop', 'clean', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
+    if (['classic', 'live', 'bookshop', 'rooftop', 'clean', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
     if (['theme', 'original', 'travel', 'vintage'].includes(patch.posters)) p.posters = patch.posters;
     if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; if (['on', 'quiet', 'off'].includes(patch.hello)) p.hello = patch.hello; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
     if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off), on: ids(patch.rows.on) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length && !v.on.length) delete p.rows[patch.rows.page]; }

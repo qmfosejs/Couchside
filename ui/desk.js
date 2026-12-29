@@ -2,6 +2,7 @@
 const W = 1600, H = 900, SKY = 410, STILL = matchMedia('(prefers-reduced-motion:reduce)');
 // Corners on the picture, from top left around
 import { press, labelInk } from './sleeve.js';
+import { quoteAt } from './quotes.js';
 export const PLACES = { sleeve: [[56, 706], [380, 629], [577, 769], [208, 881]], disc: [[634.5, 546], [981.5, 546], [1009.6, 692], [606.4, 692]], tv: [[1128, 278], [1393, 301], [1391, 505], [1127, 479]], note: [[1163, 628], [1335, 610], [1487, 722], [1293, 760]], mug: [487, 528] };
 // The tonearm: its own picture in three parts that turn around one point. The angles are degrees on the turntable, seen from above
 const ARM = { size: .14, from: [1890, 450], at: [958, 527], needle: [595, 1370], flat: .39, rest: -5, first: 6, last: 26, parts: { weight: [1870, 170, 330, 290], block: [1710, 295, 314, 302], tube: [540, 420, 1340, 970] } };
@@ -27,6 +28,8 @@ export function createDesk({ src = n => `assets/themes/lofi-desk/${n}.webp`, pic
   const label = el('div', 'dk-label', el('b'), el('i')), disc = el('div', 'dk-disc', el('div', 'dk-scuff'), label), plate = el('div', 'dk-plate', disc), over = el('div', 'dk-over', plate), cover = el('div', 'dk-cover'), note = el('div', 'dk-note', el('small'), el('b'), el('span')), tv = el('div', 'dk-tv', tube), glow = el('div', 'dk-glow'), shine = el('div', 'dk-tvlight');
   const scene = el('div', 'dk-scene', sky, art, roofs, town, glass, over, arm, cover, note, tv, shine, steam, glow, el('div', 'dk-edge')), root = el('div', 'desk', scene); root.setAttribute('aria-hidden', 'true');
   const q = n => PLACES[n];
+  // The paper has a few kind words, others every hour
+  const jot = () => { const t = quoteAt(); if (note.children[1].textContent === t) return; note.children[1].textContent = t; note.classList.toggle('long', t.length > 24); }, hourly = setInterval(jot, 20e3); jot();
   const part = Object.fromEntries(Object.entries(ARM.parts).map(([n, [x, y, w, h]]) => { const i = new Image(); i.alt = ''; i.src = src('arm-' + n); Object.assign(i.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }); const g = el('div', 'dk-part', i); arm.append(g); return [n, g]; }));
   part.block.style.transform = `translate(${ARM.at[0]}px,${ARM.at[1]}px) scale(${ARM.size}) translate(${-ARM.from[0]}px,${-ARM.from[1]}px)`; for (const [i, [x, y]] of LIT.entries()) { const s = el('i'); Object.assign(s.style, { left: x + 'px', top: y + 'px', opacity: String(.6 + i * 37 % 40 / 100) }); town.append(s); } roofs.style.maskImage = `url("${src('roofs')}")`; glass.style.maskImage = `url("${src('panes')}")`;
   const near = (n, m) => { const p = q(n), c = p.reduce((a, x) => [a[0] + x[0] / 4, a[1] + x[1] / 4], [0, 0]); return p.map(x => [c[0] + (x[0] - c[0]) * m, c[1] + (x[1] - c[1]) * m]); };
@@ -83,13 +86,13 @@ export function createDesk({ src = n => `assets/themes/lofi-desk/${n}.webp`, pic
     // What the room looks like: the sun's height in degrees, and { cloud, rain, snow, fog }
     outside(alt, w) { sun = alt; air = { ...air, ...w }; light(); },
     play(p) { on = !!p; root.classList.toggle('playing', on); wake(); }, progress(f) { at = Number(f) || 0; },
-    song(s) { label.children[0].textContent = s?.title || ''; label.children[1].textContent = s?.artist || ''; const [a, b, c] = note.children; a.textContent = ''; b.textContent = s?.title || 'Pick a record'; c.textContent = s?.artist || ''; note.classList.toggle('long', (s?.title || '').length > 22); },
+    song(s) { label.children[0].textContent = s?.title || ''; label.children[1].textContent = s?.artist || ''; jot(); },
     // The sleeve slides over the one before it. Pictures: addresses, best first
     cover(...urls) { const l = urls.filter(Boolean), mine = cover.want = Symbol(), old = [...cover.children]; if (!l.length) return old.forEach(e => e.remove()); const i = new Image(); i.alt = ''; let n = 0; i.onerror = () => { if (++n < l.length) i.src = l[n]; }; i.onload = () => { if (cover.want !== mine) return; const p = press(i); p.className = 'in'; cover.append(p); p.offsetWidth; p.classList.remove('in'); labelInk(i.src).then(x => { if (cover.want !== mine) return; label.style.setProperty('--card', x.paper); label.style.setProperty('--ink-on', x.ink); label.classList.add('tinted'); }, () => label.classList.remove('tinted')); for (const e of old) { e.classList.add('out'); setTimeout(() => e.remove(), 1000); } }; i.src = l[0]; },
     // 'off', 'static', 'picture', or 'video' when the app lays a video over it
     screen(s) { screen = s; root.classList.toggle('tv-on', s !== 'off'); wake(); },
     // Where the glass of the TV is on the page: a box around it, and its four corners inside that box
     glass() { const r = root.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(scene).transform), p = q('tv').map(([x, y]) => [r.x + m.e + x * m.a, r.y + m.f + y * m.d]), x = Math.floor(Math.min(...p.map(a => a[0]))), y = Math.floor(Math.min(...p.map(a => a[1]))); return { x, y, width: Math.ceil(Math.max(...p.map(a => a[0]))) - x, height: Math.ceil(Math.max(...p.map(a => a[1]))) - y, corners: p.map(a => [a[0] - x, a[1] - y]) }; },
-    stop() { dead = true; cancelAnimationFrame(raf); eye.disconnect(); nap.disconnect(); size.disconnect(); document.removeEventListener('visibilitychange', wake); turn.cancel(); },
+    stop() { dead = true; clearInterval(hourly); cancelAnimationFrame(raf); eye.disconnect(); nap.disconnect(); size.disconnect(); document.removeEventListener('visibilitychange', wake); turn.cancel(); },
   };
 }

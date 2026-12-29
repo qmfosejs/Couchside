@@ -666,3 +666,6 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Rye: Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com), with Reserved Font Name "Rye". Kaushan Script: Copyright (c) 2011, Pablo Impallari (www.impallari.com|impallari@gmail.com), Igino Marini (www.ikern.com|mail@iginomarini.com), with Reserved Font Name Kaushan Script. Both under the SIL Open Font License 1.1, as above.
+
+
+Bangers: Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers). Under the SIL Open Font License 1.1, as above.

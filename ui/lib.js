@@ -20,6 +20,7 @@ const P = {
   rew: '<path d="M4 4v6h6"/><path d="M5 10a8 8 0 1 1-1 5"/>', fwd: '<path d="M20 4v6h-6"/><path d="M19 10a8 8 0 1 0 1 5"/>',
   home: '<path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
   pip: '<path d="M21 11V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h6"/><rect x="13" y="14" width="8" height="6" rx="1"/>',
+  tune: '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>', watch: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
   queue: '<path d="M4 6h16M4 12h9M4 18h9M18 11v8M14 15h8"/>', words: '<path d="M4 6h16M4 11h10M4 16h13M4 21h7"/>', prev: '<path d="m18 5-9 7 9 7zM6 5v14"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', vol: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 0 1 0 6"/>', next: '<path d="m6 5 9 7-9 7zM18 5v14"/>',
 };
 const S = { play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };

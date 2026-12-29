@@ -8,6 +8,7 @@ require('./core/inside').File.way = async (url, headers) => {
   return url;
 }; // follows Windows proxy and certificate settings
 const createShared = require('./core/shared');
+const { Entry } = require('./core/entry'), { Owner } = require('./entry-owner');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), sounds = require('./core/sounds'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
 const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord'), createReports = require('./reports'), { MusicView } = require('./music-view'), { TwitchView, partition: twitchPart } = require('./twitch-view'), { bug } = require('./core/problems');
@@ -107,6 +108,16 @@ async function watchUpdates() {
   bubble?.destroy(); bubble = new Tray(path.join(UI, 'icon.png')); bubble.setToolTip(`Couchside ${u.version} is ready`); const open = () => { bubble?.destroy(); bubble = null; if (win.isMinimized()) win.restore(); win.show(); win.focus(); emit('update-open', show); };
   bubble.on('click', open); bubble.on('balloon-click', open); bubble.displayBalloon({ title: `Couchside ${u.version} is ready`, content: 'Press here to see what is new and update.', iconType: 'custom', icon: path.join(UI, 'icon.png') }); win.flashFrame(true);
 }
+// ---- invites: the list is looked at once a day, and never during a watch party. Nothing waits for it ----
+let entry = null, owner = null, entryNext = 0;
+async function watchEntry() { if (!entry?.on || parties?.party.on || Date.now() < entryNext) return; entryNext = Date.now() + 36e5; if (await entry.check() === 'good') entryNext = Date.now() + 864e5; }
+function startEntry(dir) {
+  const E = require('../package.json').entry || {}, test = process.env.COUCHSIDE_ENTRY ? JSON.parse(process.env.COUCHSIDE_ENTRY) : null, keys = test?.keys || E.keys || [], urls = test?.lists || E.lists || [], seal = v => shared.seal(v), unseal = v => shared.unseal(v);
+  // People who used Couchside before invites existed are marked as friends, once. Damaged data still means somebody was here
+  const existing = () => store.data.profiles.length > 0 || fs.readdirSync(dir).some(f => /^couchside.*\.damaged/.test(f));
+  entry = new Entry({ file: path.join(dir, 'entry.json'), keys, urls, existing, seal, unseal, note: text => problem({ where: 'main', name: 'Invites', message: text, stack: '' }) });
+  owner = new Owner({ dir: process.env.COUCHSIDE_DATA ? path.join(dir, 'owner') : path.join(app.getPath('appData'), 'Couchside Owner'), keys, urls, seal, unseal, link: `https://github.com/${updates.REPO}/releases/latest` });
+}
 // ---- stop timer ----
 let stopAt = 0, stopTick = null;
 // ---- watching with friends ----
@@ -127,6 +138,11 @@ function setStop(minutes) {
 async function stopEverything(kid) {
   if (!kid) emit('timer', 0); if (win.isMinimized()) win.restore(); win.show(); win.focus();
   song.close(); emit('music-gone'); tw.close(); emit('twitch-gone'); await closeStage(); yt.close(); emit('yt-gone'); api.keepAwake(false); ui.webContents.focus(); emit(kid ? 'kid-time-up' : 'time-up');
+}
+// → false when the person cancels
+async function saveFile(title, file, text) {
+  choosing = true; const r = await dialog.showSaveDialog(win, { title, defaultPath: path.join(app.getPath('downloads'), file) }).finally(() => { choosing = false; });
+  if (r.canceled || !r.filePath) return false; fs.writeFileSync(r.filePath, text); return true;
 }
 async function pickFile(title, name, ext) {
   choosing = true; const r = await dialog.showOpenDialog(win, { title, defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name, extensions: [].concat(ext) }] }).finally(() => { choosing = false; });
@@ -215,7 +231,21 @@ const buildApi = () => ({
     for (const f of files) { let client; try { client = google.readClient(fs.readFileSync(f.file, 'utf8')); } catch { continue; } const p = profile(), saved = seal({ client }); if (!saved) return false; p.google = saved; shared.accounts.delete(p.id); store.save(); return true; }
     return false;
   },
+  entryState: () => ({ ...entry.state(), owner: owner.here() }),
+  entryUse: text => entry.use(text),
+  ownerState: () => owner.state(),
+  ownerAdd: name => owner.add(name),
+  ownerCopy(id) { clipboard.writeText(owner.message(id)); },
+  ownerCopyKeys() { const s = owner.state(); clipboard.writeText([s.pub, s.spare].filter(Boolean).join('\n')); },
+  ownerTurn: (id, off) => owner.turn(id, off),
+  ownerBackup: pw => owner.backup(pw, t => saveFile('Save the backup of your signing key', 'Couchside invite backup.json', t)),
+  async ownerRestore(pw, spare) { const t = await pickFile('Choose your invite backup', 'Couchside invite backup', 'json'); return t ? owner.restore(t, pw, spare === true) : owner.state(); },
+  ownerList: sure => owner.list(t => saveFile('Save the list for GitHub', 'invites.json', t), sure === true),
+  ownerUpload() { shell.openExternal(`https://github.com/${updates.REPO}/upload/main/docs`); },
   updateCheck: async () => { const u = await updates.check(); return u && { version: u.version, notes: u.notes, size: u.size }; },
+  // Going back one version. 1.49 and older read the file of saved data from before 1.50, so without that file they would start empty
+  async versionBefore() { const u = await updates.older(); if (!u) return null; const f = path.join(app.getPath('userData'), 'couchside.json'), { parse, readText } = require('./core/migrations'); if (updates.newer('1.50', u.version) && !parse(readText(f) || '')?.profiles.length) return { version: u.version, empty: true }; return { version: u.version, size: u.size, old: updates.newer('1.50', u.version) }; },
+  async versionBack() { const u = await api.versionBefore(); if (!u || u.empty) throw new Error('There is no earlier version to go back to on this computer.'); store.save(); await updates.install(p => emit('update-progress', p), true); setTimeout(() => app.quit(), 400); },
   async updateInstall() { await updates.install(p => emit('update-progress', p)); setTimeout(() => app.quit(), 400); },
   async youtubeClientFile() {
     const p = profile(), text = await pickFile('Choose the file you downloaded from Google', 'Google client file', 'json'); if (!text) return false;
@@ -301,6 +331,8 @@ const buildApi = () => ({
   musicPlace: r => { song.place(r); },
   musicStill(on) { song.still(!!on); const c = screen.getCursorScreenPoint(), b = win.getContentBounds(), a = frame.area(), x = c.x - b.x, y = c.y - b.y - a.y; if (on && win.isFocused() && x >= 0 && y >= 0 && x < a.width && y < a.height) ui.webContents.sendInputEvent({ type: 'mouseMove', x, y }); }, musicStop: () => { song.close(); },
   musicControl: (op, v) => { if (op === 'volume') { const m = profile().music; if (m) { m.volume = Math.min(1, Math.max(0, Number(v) || 0)); store.soon(); } } return song.control(String(op), v); },
+  // A song's plain video in the small window, or back in its place
+  musicPop: () => { if (mini.music && mini.view) { mini.close(); return false; } return song.view ? mini.open(true, true, true) : false; },
   closeYouTube: () => { yt.close(); ui.webContents.focus(); },
   youtubeFullPage: () => yt.fullPage(true),
   youtubeImmersive: on => yt.setImmersive(on),
@@ -337,7 +369,8 @@ app.on('window-all-closed', () => app.quit());
 let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } post?.stop(); reports?.stop(); discord?.stop(); store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
 
 app.whenReady().then(async () => {
-  store = new Store(path.join(app.getPath('userData'), 'couchside.json'));
+  // Data that cannot be opened is never taken for empty data
+  for (;;) try { store = new Store(path.join(app.getPath('userData'), 'couchside.json'), { numbered: true }); break; } catch (e) { if (e.code !== 'LOCKED') throw e; if (dialog.showMessageBoxSync({ type: 'info', title: 'Couchside', message: 'Couchside cannot open its saved data right now', detail: 'Another program is using it, such as a virus scanner or a backup. Nothing is lost. Wait a moment, then try again.', buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return app.exit(0); }
   const kept = n => path.join(app.getPath('userData'), n);
   shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
@@ -356,7 +389,7 @@ app.whenReady().then(async () => {
   openedWith ||= linkIn(process.argv); if (app.isPackaged && process.platform === 'win32' && !process.env.COUCHSIDE_DATA) app.setAsDefaultProtocolClient('couchside');
   reports = createReports({ store, emit, about: { app: app.getVersion(), system: process.platform === 'win32' ? `Windows ${Number(require('os').release().split('.')[2]) >= 22000 ? 11 : 10} (${require('os').release()})` : process.platform }, seal: k => shared.seal(k), unseal: k => shared.unseal(k), to: process.env.COUCHSIDE_REPORTS || require('../package.json').reports || null, relay: process.env.COUCHSIDE_RELAY, ...(process.env.COUCHSIDE_DATA && { wait: 200 }), folder: () => process.env.COUCHSIDE_DATA || path.join(app.getPath('downloads'), 'Claude Progress') });
   for (const x of early.splice(0)) reports.add(x); if (!process.env.COUCHSIDE_DATA || process.env.COUCHSIDE_RELAY) reports.start(); app.on('child-process-gone', (_e, d) => { if (!['clean-exit', 'killed'].includes(d.reason)) problem({ where: 'process', name: 'Stopped', message: `${d.type} ${d.name || ''} ${d.reason} ${d.exitCode}`, stack: '' }); });
-  api = buildApi(); origin = await serve();
+  startEntry(app.getPath('userData')); api = buildApi(); origin = await serve();
   const own = session.defaultSession;
     // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
   const plain = (d, h) => { if (d.resourceType === 'media') for (const k of Object.keys(h)) if (/^origin$/i.test(k)) delete h[k]; return h; };
@@ -373,11 +406,11 @@ app.whenReady().then(async () => {
   let fell = []; ui = appView(); ui.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `menus ${d.reason} ${d.exitCode}`, stack: '' }); fell = fell.filter(t => Date.now() - t < 60e3); if (fell.push(Date.now()) <= 3) setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.loadURL(origin + '/').catch(() => { }); }, 400); });
   ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
   yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; }, id => shared.api.youtubeChapters(id));
-  mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.view });
+  mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.view, getMusic: () => song?.view });
   mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
   yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area();
-  song = new MusicView(win, emit); song.area = () => frame.area(); song.focusUi = () => ui.webContents.focus(); song.onGone = d => problem({ where: 'process', name: 'Stopped', message: `Music ${d.reason} ${d.exitCode}`, stack: '' }); setInterval(() => song.cover(!!stage || !!yt.view || !!tw.view), 300);
+  song = new MusicView(win, emit); song.area = () => frame.area(); song.focusUi = () => ui.webContents.focus(); song.onGone = d => problem({ where: 'process', name: 'Stopped', message: `Music ${d.reason} ${d.exitCode}`, stack: '' }); song.forget = v => mini.forget(v); song.isAway = () => !!mini.view && mini.view === song.view; mini.onMusic = v => song.float(!!v); setInterval(() => { const c = !!stage || !!yt.view || !!tw.view; if (c && mini.music) mini.close(); song.cover(c); }, 300);
   tw = new TwitchView(win, emit); tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
@@ -398,7 +431,7 @@ app.whenReady().then(async () => {
   await ui.webContents.loadURL(origin + '/'); win.show(); ui.webContents.focus(); if (openedWith) parties.opened(openedWith);
   if (remote.phones.length) remote.start().catch(() => { });
   if (store.data.startFirefox) firefox.quietly();
-  if (!process.env.COUCHSIDE_DATA) { setTimeout(watchUpdates, 20e3); setInterval(watchUpdates, 5 * 60e3); }
+  if (!process.env.COUCHSIDE_DATA) { setTimeout(watchUpdates, 20e3); setInterval(watchUpdates, 5 * 60e3); setTimeout(watchEntry, 30e3); setInterval(watchEntry, 5 * 60e3); }
   shared.autoSync(0); setInterval(() => shared.autoSync(60e3), 10 * 60e3);
   // A kid profile's TV time, by the clock or for the day
   let upFor = null; setInterval(() => { const id = shared.current, p = store.profile(id); if (!p?.kid) { upFor = null; return; } if (shared.kids.isUp(p)) { if (upFor !== id) { upFor = id; stopEverything(true); } } else upFor = null; }, 2000);

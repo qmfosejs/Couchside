@@ -8,8 +8,8 @@ const VIDEO = `(document.querySelector('.player > video')||document.querySelecto
 const FILL = `#movie_player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000}#movie_player .html5-video-container,#movie_player video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}`;
 
 class Mini {
-  constructor({ win, origin, getStage, getYouTube, emit, store }) {
-    Object.assign(this, { win, origin, getStage, getYouTube, emit, store }); this.view = null;
+  constructor({ win, origin, getStage, getYouTube, getMusic, emit, store }) {
+    Object.assign(this, { win, origin, getStage, getYouTube, getMusic, emit, store }); this.view = null; this.music = false; // music: a song's video, only ever by its own button
     this.logFile = path.join(app.getPath('userData'), 'mini-player.log'); try { fs.writeFileSync(this.logFile, ''); } catch { /* only for troubleshooting */ }
     ipcMain.on('mini', (e, cmd, arg) => { if (e.sender === this.controls?.webContents) this.command(cmd, arg); else if (this.dot && !this.dot.isDestroyed() && e.sender === this.dot.webContents) this.dotCommand(cmd); });
     this.build();
@@ -33,7 +33,8 @@ class Mini {
   shape(ratio) { this.ratio = Math.max(1, Math.min(2.6, ratio)); this.setWidth(this.size.width); this.box.setMinimumSize(320, Math.round(320 / this.ratio)); this.box.setAspectRatio(this.ratio); }
   // Another video, or one with another shape: keeps the corner it sits in
   reshape(s) { if (!(s.w > 0 && s.h > 0) || this.dragging || Date.now() - (this.byHand || 0) < 1000) return; const want = Math.max(1, Math.min(2.6, s.w / s.h)); if (Math.abs(want - this.ratio) < 0.01) return; const b = this.box.getBounds(), a = screen.getDisplayMatching(b).workArea; this.shape(want); const { width, height } = this.size; this.box.setBounds({ x: b.x, y: b.y + b.height / 2 > a.y + a.height / 2 ? b.y + b.height - height : b.y, width, height }); this.layout(); }
-  target() { return this.getYouTube() || this.getStage(); }
+  target() { return this.music ? this.getMusic() : this.getYouTube() || this.getStage(); }
+  tell(x) { this.emit(this.music ? 'music-mini' : 'mini', { ...x, youtube: this.isYouTube }); }
   run(code) { if (!this.target()) return Promise.resolve(null); return this.target().webContents.executeJavaScript(`(()=>{const v=${VIDEO};${code}})()`, true).catch(e => { this.log('run failed', e.message); return null; }); }
 
   place() {
@@ -43,26 +44,27 @@ class Mini {
     const a = screen.getDisplayMatching(this.win.getNormalBounds()).workArea; this.box.setBounds({ x: a.x + a.width - width - 24, y: a.y + a.height - height - 24, width, height });
   }
   // stay: the person is browsing Couchside, so it keeps floating until they ask for it back
-  async open(byHand, stay = false) {
+  async open(byHand, stay = false, music = false) {
+    if (this.music && !music) this.close(); // a show or a video takes its place
     if (this.view && stay) { this.stay = true; return true; }
     if (this.view || this.opening) return false;
-    this.opening = true;
+    this.opening = true; this.music = music;
     try {
       const state = await this.run('return v?{ready:v.readyState,paused:v.paused,w:v.videoWidth,h:v.videoHeight}:null');
       this.log('open', stay ? 'browse' : byHand ? 'button' : 'auto', JSON.stringify(state));
-      if (!state || state.ready < 1 || (state.paused && (!byHand || stay)) || this.view) return false;
+      if (!state || state.ready < 1 || (state.paused && (!byHand || stay) && !music) || this.view || this.music !== music || !this.target()) return false;
       if (!byHand && this.win.isFocused() && !this.win.isMinimized()) return false; // came straight back
       this.stay = stay;
-      const view = this.view = this.target(); this.isYouTube = view === this.getYouTube();
+      const view = this.view = this.target(); this.isYouTube = !music && view === this.getYouTube(); if (music) this.onMusic(view);
       if (state.w > 0 && state.h > 0) this.shape(state.w / state.h); this.box.contentView.addChildView(view, 0); this.place(); this.layout();
       if (this.isYouTube) this.css = await view.webContents.insertCSS(FILL).catch(() => null);
-      this.emit('mini', { on: true, youtube: this.isYouTube, stay }); this.onMove();
+      this.tell({ on: true, stay }); this.onMove();
       this.box.showInactive(); this.box.setAlwaysOnTop(true, 'screen-saver');
       this.timer = setInterval(() => this.tick(), 400); this.tick();
       this.controls.webContents.send('state', { fresh: true });
       this.log('shown', JSON.stringify(this.box.getBounds()), 'visible', this.box.isVisible());
       return true;
-    } catch (e) { this.log('open failed', e.stack); return false; } finally { this.opening = false; }
+    } catch (e) { this.log('open failed', e.stack); return false; } finally { this.opening = false; if (!this.view) this.music = false; }
   }
   async tick() { const s = await this.run('return v?{w:v.videoWidth,h:v.videoHeight,paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0}:{gone:true}'); if (!this.view || !s) return; if (s.gone) return; if (this.tiny) { if (this.dot && !this.dot.isDestroyed()) this.dot.webContents.send('state', s); return; } this.reshape(s); this.controls.webContents.send('state', s); }
   // Only the sound: the video goes away and a small round button stays on top, which brings it back
@@ -95,19 +97,19 @@ class Mini {
     this.store.data.mini = { x: b.x, y: b.y, ...this.size }; this.store.soon();
     if (!v.webContents.isDestroyed()) {
       this.win.contentView.addChildView(v); if (this.css) { v.webContents.removeInsertedCSS(this.css).catch(() => { }); }
-      this.onReturn(v);
+      if (this.music) this.onMusic(null); else this.onReturn(v);
     }
-    this.css = null; this.hideDot(); this.box.hide(); this.emit('mini', { on: false, youtube: this.isYouTube }); this.onMove(); this.log('closed');
+    this.css = null; this.hideDot(); this.box.hide(); this.tell({ on: false }); this.music = false; this.onMove(); this.log('closed');
   }
   // The view is about to be destroyed
-  forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.hideDot(); this.box.hide(); this.emit('mini', { on: false, youtube: this.isYouTube, ended: true }); this.onMove(); return true; } return false; }
+  forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.hideDot(); this.box.hide(); this.tell({ on: false, ended: true }); this.music = false; this.onMove(); return true; } return false; }
   stopDrag() { clearInterval(this.dragging); this.dragging = null; }
   command(cmd, arg) {
     if (cmd === 'toggle') this.run('if(v)v.paused?v.play():v.pause()').then(() => this.tick());
     else if (cmd === 'skip' && Number.isFinite(arg)) this.run(`if(v)v.currentTime=Math.max(0,Math.min((v.duration||1e9)-1,v.currentTime+(${arg})))`).then(() => this.tick());
     else if (cmd === 'seek' && Number.isFinite(arg)) this.run(`if(v&&v.duration)v.currentTime=v.duration*${Math.min(0.999, Math.max(0, arg))}`).then(() => this.tick());
     else if (cmd === 'expand') { if (this.win.isMinimized()) this.win.restore(); this.win.show(); this.win.focus(); this.close(); }
-    else if (cmd === 'close') { if (this.stay) this.onEnd(this.isYouTube); else this.run('if(v)v.pause()').then(() => this.close()); }
+    else if (cmd === 'close') { if (this.music) this.close(); else if (this.stay) this.onEnd(this.isYouTube); else this.run('if(v)v.pause()').then(() => this.close()); }
     else if (cmd === 'small') this.shrink();
     else if (cmd === 'drag') { const c = screen.getCursorScreenPoint(), b = this.box.getBounds(); this.stopDrag(); this.dragging = setInterval(() => { const n = screen.getCursorScreenPoint(); this.box.setBounds({ x: b.x + n.x - c.x, y: b.y + n.y - c.y, ...this.size }); }, 12); }
     else if (cmd === 'drop') this.stopDrag();

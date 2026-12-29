@@ -1,13 +1,20 @@
 {
   "name": "couchside",
-  "version": "1.49.0",
+  "version": "1.50.0",
   "updates": "qmfosejs/couchside",
+  "entry": {
+    "keys": [],
+    "lists": [
+      "https://raw.githubusercontent.com/qmfosejs/couchside/main/docs/invites.json",
+      "https://cdn.jsdelivr.net/gh/qmfosejs/couchside@main/docs/invites.json"
+    ]
+  },
   "description": "Stremio add-ons and YouTube in one place, with profiles",
   "twitch": "wtgf61m6jq99zcz7c5o9bhzh73bp7v",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js"
+    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js"
   },
   "author": "Brandon",
   "license": "UNLICENSED",

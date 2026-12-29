@@ -602,6 +602,8 @@ const api = {
   musicStart(seed) { seed = song(seed); const m = tunes(), was = m.stations.find(s => s.id === seed.id); m.stations = [{ ...was, ...seed, at: Date.now() }, ...m.stations.filter(s => s.id !== seed.id)].slice(0, 24); store.save(); return m.stations; },
   musicForget(id) { const m = tunes(); m.stations = m.stations.filter(s => s.id !== id); store.save(); return m.stations; },
   musicPlayed(id) { const m = tunes(); if (/^[\w-]{11}$/.test(id)) { m.recent = [...m.recent.filter(x => x !== id), id].slice(-120); store.soon(); } },
+  // The last 30 songs somebody really listened to, newest first, each of them once
+  musicHeard(s) { s = song(s); const m = tunes(); m.heard = [{ ...s, at: Date.now() }, ...(m.heard || []).filter(x => x.id !== s.id)].slice(0, 30); store.soon(); }, musicPast: () => tunes().heard || [], musicPastClear() { tunes().heard = []; store.save(); return []; },
   musicRate(s, value, station) { s = song(s); const m = tunes(), was = m.taste[s.id]; if (!value || was?.value === value && value > 0) delete m.taste[s.id]; else m.taste[s.id] = { ...s, value: value > 0 ? 1 : -1, station: /^[\w-]{11}$/.test(station || '') ? station : null, at: Date.now() }; const l = Object.values(m.taste); if (l.length > 1500) delete m.taste[l.sort((a, b) => a.at - b.at)[0].id]; mineOf.delete(profile().id); store.save(); return m.taste[s.id]?.value || 0; },
   musicTaste: id => tunes().taste[id]?.value || 0,
   async musicCover(s) { s = song(s); const c = await music.cover(s, d.country || 'US').catch(() => null), m = tunes(), st = m.stations.find(x => x.id === s.id); if (c && st && st.art !== c.art) { st.art = c.art; store.soon(); } return c; },

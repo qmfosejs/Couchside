@@ -1,0 +1,23 @@
+// The Rooftop Dusk theme's take on couch time: four painted brick houses, from a small one for today to a tall one for the year.
+// Every bit of watching puts the light on behind a window: amber for shows, cyan for movies, magenta for YouTube.
+const AT = 'assets/themes/rooftop/house', TINT = { movie: ['#b9fbff', '#35cfe0'], show: ['#ffe9ad', '#ffab26'], tube: ['#ffc4da', '#f5568f'] };
+// Width, height and windows on each picture, from the ground up
+const HOUSES = [
+  [445, 446, [[202,272,40,82],[330,272,40,82],[74,118,40,78],[202,118,40,77],[330,118,40,78]]],
+  [482, 568, [[171,397,38,76],[280,397,36,76],[384,397,37,76],[65,250,37,74],[172,250,37,75],[279,250,38,74],[384,250,36,74],[65,111,37,71],[171,111,38,71],[279,111,37,71],[384,111,37,71]]],
+  [479, 800, [[169,655,30,66],[277,657,34,64],[379,655,35,67],[65,512,36,68],[167,512,36,68],[276,512,36,70],[378,512,36,69],[65,382,36,68],[167,382,36,67],[275,382,37,69],[378,383,36,67],[64,254,37,67],[167,254,36,66],[275,254,37,68],[378,254,36,68],[64,122,37,67],[167,122,37,66],[275,122,37,67],[378,122,36,67]]],
+  [527, 1141, [[162,1002,32,60],[244,997,36,65],[331,1000,36,62],[418,1000,36,62],[74,881,31,58],[162,881,32,58],[247,881,32,58],[333,881,32,58],[420,881,33,58],[74,765,31,58],[162,766,32,57],[247,766,32,57],[333,765,32,58],[422,766,31,57],[74,649,31,59],[162,650,32,58],[248,650,31,58],[334,650,31,58],[422,650,31,58],[74,534,31,59],[162,534,32,59],[247,534,32,59],[334,535,31,58],[422,535,32,57],[74,420,31,57],[247,420,32,58],[422,420,31,57],[162,419,32,58],[333,419,32,59],[74,301,31,60],[162,302,32,59],[247,302,32,59],[334,302,31,59],[422,302,31,59]]]
+];
+const SCALE = 186 / HOUSES[3][1], glass = (x, y, w, h, kind, i) => `<g class="lit" style="--d:${i * 45}ms;--glow:${TINT[kind][1]}"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#pane-${kind})"/><rect x="${x}" y="${y + h * .47}" width="${w}" height="${Math.max(1, h * .055)}" fill="#1c1a2c"/></g>`;
+// The kinds of light, for the houses, the legend and the list of what was watched
+export const LIGHTS = `<defs>${Object.entries(TINT).map(([k, [a, b]]) => `<radialGradient id="pane-${k}" cx=".5" cy=".62" r=".75"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`).join('')}</defs>` + [['kernel', 'movie'], ['choc', 'show'], ['mallow', 'tube']].map(([id, k]) => `<symbol id="${id}" viewBox="-12 -12 24 24" overflow="visible" width="24" height="24" x="-12" y="-12"><rect x="-7" y="-10" width="14" height="20" rx="1.500" fill="#1c1a2c"/><rect x="-5" y="-8" width="10" height="16" fill="url(#pane-${k})"/><rect x="-5" y="-.7" width="10" height="1.400" fill="#1c1a2c"/></symbol>`).join('');
+export function house(n, { all, full, movies, shows, tube }) {
+  const [w, h, windows] = HOUSES[n], many = all < 60 ? 0 : Math.min(windows.length, Math.max(1, Math.round(all / full * windows.length))), t = Math.round(many * tube / (all || 1)), s = Math.min(many - t, Math.round(many * shows / (all || 1))), left = { tube: t, show: s, movie: many - t - s };
+  // People are home here and there, not floor by floor. Always the same windows, so a light that is on stays on
+  let seed = 11 + n * 17; const order = windows.map((x, i) => [(seed = seed * 16807 % 2147483647) / 2147483647 + i / windows.length * .9, x]).sort((a, b) => a[0] - b[0]).map(x => x[1]), total = { ...left };
+  const lit = order.slice(0, many).map(([x, y, ww, hh], i) => { let best = null, most = -1; for (const k in left) if (left[k] > 0 && left[k] / total[k] > most) { most = left[k] / total[k]; best = k; } left[best]--; return glass(x + 1, y + 1, ww - 2, hh - 2, best, i); }).join('');
+  return `<svg viewBox="0 0 160 190"><g transform="translate(${(80 - w * SCALE / 2).toFixed(2)} ${(188 - h * SCALE).toFixed(2)}) scale(${SCALE.toFixed(5)})"><image href="${AT}${n + 1}.webp" width="${w}" height="${h}"/>${lit}</g></svg>`;
+}
+export const houseWords = y => y < .02 ? 'Nobody is home yet. Watch something and a light goes on.' : y < 2 ? `${Math.round(y * 60)} minutes so far. The first lights are on.` : y < 24 ? `Enough for ${Math.floor(y / 2)} two-hour ${Math.floor(y / 2) === 1 ? 'movie' : 'movies'} this year.` : `Lights on for ${(y / 24).toFixed(1)} full days this year.`;
+// In the list of what was watched: the title's picture in a lit window
+export const frame = (kind, r) => { const k = kind === 'youtube' ? 'tube' : kind, w = r * 1.32, h = r * 1.72; return { w, h, body: `<rect x="${-w / 2 - 5}" y="${-h / 2 - 5}" width="${w + 10}" height="${h + 10}" rx="4" fill="${TINT[k][1]}"/><rect x="${-w / 2 - 2.500}" y="${-h / 2 - 2.500}" width="${w + 5}" height="${h + 5}" rx="2" fill="#15162e"/>` }; };

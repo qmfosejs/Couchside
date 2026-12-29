@@ -3,11 +3,13 @@ import { h, art, call, covers } from './lib.js';
 import { printed, marked } from './print.js';
 import { startLive, stopLive, parkName, relight } from './live.js';
 import { setTone, tone, onTone, deepen } from './tone.js';
+import { startRoof, stopRoof, roof } from './rooftop.js';
 import { startShop, stopShop, shop } from './shop-sky.js';
 export const THEMES = [
   { id: 'classic', name: 'Classic', about: 'Your own little cinema, with your profile color', bar: '#0f0b16', bg: '#15101d', text: '#b5a9c2' },
   { id: 'live', name: 'National park', about: 'The park nearest you, painted, with your real sun, season and weather', accent: '#f2a93b', bar: '#0f1830', bg: '#131b36', text: '#b9c2d6' },
   { id: 'bookshop', name: 'Cozy bookshop', about: 'A painted shopfront and a sleepy cat, from sunrise to night', accent: '#f2b544', bar: '#0b3138', bg: '#123f48', text: '#d9e6dc', posters: 'travel' },
+  { id: 'rooftop', name: 'Rooftop Dusk', about: 'A painted city at your own time of day and weather, with music videos on a billboard', accent: '#ffb02e', bar: '#101125', bg: '#15162e', text: '#b7badb' },
   { id: 'clean', name: 'Clean', about: 'Only the essentials: plain, quiet and quick, light or dark', bar: '#111314', bg: '#111314', text: '#a0a7ab' },
 ];
 // Only for kid profiles
@@ -35,7 +37,7 @@ export function applyTheme(me) {
   d.dataset.hero = me?.hero || ({ classic: 'large', clean: 'small' }[now.id] || 'medium');
   if (now.id === 'classic') delete d.dataset.theme; else d.dataset.theme = now.id; const paper = now.id === 'classic' && !!me && tone() === 'day'; d.classList.toggle('paper', paper); const plain = now.id === 'clean' && cleanLight(); d.classList.toggle('plain', plain);
   if (me) d.style.setProperty('--accent', paper || plain ? deepen(me.color) : now.accent || me.color); else d.style.removeProperty('--accent');
-  if (now.id === 'bookshop') startShop(me); else stopShop();
+  if (now.id === 'bookshop') startShop(me); else stopShop(); if (now.id === 'rooftop') startRoof(); else stopRoof();
   if (now.id === 'live') { startLive(); relight(); } else stopLive(); if (!['live', 'bookshop'].includes(now.id)) { call('look', paper ? PAPER : plain ? WHITE : { bar: now.bar, bg: now.bg, text: now.text }).catch(() => { }); }
 }
 export const posterStyle = () => style.id;
@@ -45,4 +47,4 @@ export const themed = () => now.id;
 export const posterArt = i => marked(style.draw && !i.live ? style.draw(i) : art(covers(i), i.name), i);
 
 // ---------- what stands behind the top of Home, whichever rows are shown ----------
-export const homeFront = me => now.id === 'bookshop' ? shop() : now.id === 'live' ? parkName(me.name) : now.id === 'classic' ? h('div', { class: 'cine', 'aria-hidden': 'true' }, h('i', { class: 'cine-night' }), h('i', { class: 'cine-day' }), h('i', { class: 'cine-glow' })) : null;
+export const homeFront = me => now.id === 'bookshop' ? shop() : now.id === 'rooftop' ? roof() : now.id === 'live' ? parkName(me.name) : now.id === 'classic' ? h('div', { class: 'cine', 'aria-hidden': 'true' }, h('i', { class: 'cine-night' }), h('i', { class: 'cine-day' }), h('i', { class: 'cine-glow' })) : null;

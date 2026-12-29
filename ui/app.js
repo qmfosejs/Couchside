@@ -1,5 +1,6 @@
 import { calendarPage, remindButton, loadReminders, isListed, whenLine } from './calendar.js';
 import * as gem from './ask.js';
+import { entrySections } from './entry.js';
 import { kidPages, kidShell, kidSection, timeUp, withParent, askCode, hideFromKids, KID_TABS } from './kids.js';
 import * as notes from './notes.js';
 import * as party from './party.js';
@@ -167,7 +168,7 @@ async function loadYouTube() { const who = me?.id; try { const r = await call('y
 
 // ---------- frame ----------
 const streams = phone ? null : createTwitch({ listeners, onAction, modal: (...a) => modal(...a), suspendPad, clear: () => closeSheets() });
-const tunes = phone ? null : createMusic({ listeners, onAction, openChannel: c => openChannel(c), subButton: () => subButtons(), clear: () => closeSheets() });
+const tunes = phone ? null : createMusic({ listeners, onAction, openChannel: c => openChannel(c), subButton: () => subButtons(), clear: () => closeSheets(), watch: (v, at) => watchYouTube(v, at) });
 const TABS = [['home', 'Home'], ['series', 'Shows'], ['movie', 'Movies'], ['live', 'Live'], ['sports', 'Sports'], ['youtube', 'YouTube'], ...phone ? [] : [['twitch', 'Twitch'], ['music', 'Music']], ['list', 'My list']];
 const tabs = () => TABS.filter(([id]) => !me?.hidden?.includes(id)); // Home always stays
 const drawTabs = () => document.querySelector('.top nav')?.replaceChildren(...tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label)));
@@ -767,9 +768,9 @@ async function watchYouTube(v, start) {
   const subs = subButtons(), title = h('b', {}), byline = h('button', { class: 'btn quiet by', onclick: async () => { const c = { id: current.channelId, name: current.channel }; await goBack(); openChannel(c); } }), fold = (i, name, cls, fn) => h('button', { class: `btn wordy ${cls}`, 'aria-label': name, title: name, onclick: fn }, icon(i), h('span', {}, name)), sideBtn = fold('chat', 'Comments and more', 'grown last', () => setSide(!open));
   const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onChannel: async c => { await goBack(); openChannel(c); }, onSeek: t => call('youtubeSeek', t), onSettings: async () => { await close(); toSetting('#yt-settings'); } });
   const barEl = h('div', { class: 'ytbar' }, h('div', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', 'data-first': '', onclick: () => goBack() }, icon('back')), h('span', { class: 'what' }, title, byline, subs.els),
-    h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('span', { class: 'saves' }),
+    h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('span', { class: 'saves' }), tunes && !me.kid && !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Listen in Music', title: 'Listen in Music: goes on from here', onclick: () => toMusic() }, icon('tune')),
     fold('page', 'Open the full YouTube page', 'quiet grown', () => call('youtubeFullPage')), h('button', { class: 'icon', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')), !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), sideBtn, fold('full', 'Full screen', '', () => { call('youtubeImmersive', true); call('fullscreen', true); }), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: () => close() }, icon('x'))), h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'note away-note' }, 'Playing in the small window')), side.el);
-  barEl.append(sideEdge(barEl, me)); let current = v; const saves = saveButtons(() => current, 'icon');
+  barEl.append(sideEdge(barEl, me)); let current = v, reached = start || 0; const toMusic = async () => { const x = current, t = reached; await close(); listeners.goto('music'); tunes.take(x, t); }; const saves = saveButtons(() => current, 'icon');
   // When the row gets too full, words turn into pictures, one group after the other, so nothing ever lies on top of something else
   const row = barEl.firstChild, what = row.querySelector('.what'); function snug() { row.classList.remove('tight', 'tighter', 'tightest'); for (const c of ['tight', 'tighter', 'tightest']) { if (what.scrollWidth <= what.clientWidth + 1 && row.scrollWidth <= row.clientWidth + 1) return; row.classList.add(c); } }
   new ResizeObserver(snug).observe(row); new MutationObserver(snug).observe(what, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] }); document.fonts.ready.then(snug);
@@ -799,15 +800,15 @@ async function watchYouTube(v, start) {
   const goBack = async where => { if (!v.trailer && await call('browseWhilePlaying', where || null).catch(() => false)) return; await close(); if (where) listeners.goto(where); };
   const who = () => { byline.textContent = current.channel || ''; byline.style.display = current.channel && current.channelId && !v.trailer ? '' : 'none'; subs.set(v.trailer ? null : { id: current.channelId, name: current.channel }); };
   async function load(x, at) {
-    current = x; saves.draw(); title.textContent = x.title; who(); inSide = false; suspendPad(true); if (open) side.load(x);
+    current = x; reached = at || 0; saves.draw(); title.textContent = x.title; who(); inSide = false; suspendPad(true); if (open) side.load(x);
     try { const r = await call('openYouTube', { id: x.id, title: x.title, channel: x.channel, channelId: x.channelId, thumb: x.thumb, length: x.length, duration: x.duration }, at || 0); if (!r.guarded) toast('Ad blocking did not start. Restart Couchside to turn it back on.'); }
     catch (e) { close(); toast(e.message); }
   }
   listeners['yt-back'] = () => goBack(); listeners['yt-error'] = () => { close(); toast('That video could not load. Check your internet connection and try again.'); };
   listeners['yt-channel'] = async c => { if (nowYouTube !== self || v.trailer) return; await goBack(); openChannel(c); };
   listeners['yt-panel'] = toSide; listeners['yt-focus'] = () => { inSide = false; suspendPad(true); };
-  listeners['yt-video'] = x => { if (nowYouTube !== self) return; current = x; saves.draw(); if (x.title) title.textContent = x.title; who(); if (open) side.load(x); };
-  listeners['yt-chapters'] = r => { if (nowYouTube === self && r.id === current.id) side.chapters(r.id, r.list); }; listeners['yt-progress'] = p => { if (nowYouTube === self && p.video?.id === current.id) side.at(p.time); };
+  listeners['yt-video'] = x => { if (nowYouTube !== self) return; if (x.id !== current.id) reached = 0; current = x; saves.draw(); if (x.title) title.textContent = x.title; who(); if (open) side.load(x); };
+  listeners['yt-chapters'] = r => { if (nowYouTube === self && r.id === current.id) side.chapters(r.id, r.list); }; listeners['yt-progress'] = p => { if (nowYouTube === self && p.video?.id === current.id) { reached = p.time; side.at(p.time); } };
   nowYouTube = self; document.body.append(barEl); off = onAction(actions); call('keepAwake', true);
   setSide(me.sidebar !== false && !v.trailer, !v.trailer); if (v.trailer) call('youtubeSideOnce', false);
   load(v, start);
@@ -910,6 +911,14 @@ async function showVersions(now) {
   const l = await fetch('versions.json').then(r => r.json()).catch(() => []), short = String(now).replace(/^(\d+\.\d+)\.0$/, '$1'); const item = (x, i) => { const inside = h('ul', {}, x.notes.map(n => h('li', {}, n))), b = h('button', { class: 'fold-head', 'aria-expanded': String(i === 0), ...(i === 0 && { 'data-first': '' }), onclick: () => { inside.hidden = !inside.hidden; b.setAttribute('aria-expanded', String(!inside.hidden)); } }, h('span', {}, h('b', {}, `Version ${x.v}`), h('small', {}, `${x.on ? new Date(x.on).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Just out'}${x.v === short ? ', the one you have' : ''}`)), icon('down2')); inside.hidden = i !== 0; return h('div', { class: 'fold version' }, b, inside); };
   const close = modal(h('h2', {}, 'What changed in every version'), h('div', { class: 'versions' }, l.map(item)));
 }
+// Back to the version before this one, when something in the new one is wrong
+async function goBackForm() {
+  const u = await call('versionBefore'); if (!u) return toast('There is no earlier version to go back to'); if (u.empty) return toast('This computer started with this version, so there is nothing to go back to');
+  const err = h('p', { class: 'err' }), note = h('p', { class: 'note' }, `Couchside closes, puts version ${u.version} back and opens again in about a minute.`), meter = h('div', { class: 'meter' }, h('i')), now = h('button', { class: 'btn main', onclick: async () => {
+    now.disabled = true; err.textContent = ''; meter.classList.add('on'); listeners['update-progress'] = p => { meter.firstChild.style.width = p + '%'; note.textContent = p < 100 ? `Downloading, ${p}% done. You can leave this open.` : 'Installing. Couchside will close and open again.'; };
+    try { await call('versionBack'); } catch (e) { err.textContent = e.message; now.disabled = false; meter.classList.remove('on'); note.textContent = 'Nothing was changed.'; }
+  } }, `Go back to ${u.version}`), close = modal(h('h2', {}, `Go back to version ${u.version}?`), h('p', {}, u.old ? 'Your profiles, add-ons and sign-ins will be as they were on the day you updated. What you add or watch after that comes back when you update again.' : 'Your profiles, add-ons and sign-ins stay as they are.'), note, meter, err, h('div', { class: 'actions' }, now, h('button', { class: 'btn', 'data-first': '', onclick: () => close() }, 'Stay on this version')));
+}
 async function settingsPage() {
   const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap));
   let state = await call('addons'), ai = await call('reviewState', ''), aiOn = ai.ready, version = await call('version'); const discordOn = !phone && await call('discordReady').catch(() => false);
@@ -970,7 +979,8 @@ async function settingsPage() {
       })(),
       phone ? h('section', {}, h('h2', {}, 'Your PC'), h('p', { class: 'note' }, pcLinked ? 'This phone is connected to your PC. Everything stays the same on both while they are on the same Wi-Fi.' : 'Connect to Couchside on your PC to use this phone as its remote and keep everything the same on both.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => openRemote(listeners) }, pcLinked ? 'Open the remote' : 'Connect to my PC'), pcLinked && h('button', { class: 'btn', onclick: guard(async () => { await call('pcSync'); toast('Everything is up to date'); }) }, 'Sync now'))) : PHONES ? phoneSection({ modal, confirmBox, listeners }) : '', phone ? '' : browserSection({ modal, confirmBox, listeners, guide: openFirefoxGuide, start: startFirefox }),
       !phone && h('section', { 'data-g': 'pad' }, h('h2', {}, 'Xbox controller'), padPicture()),
-      h('section', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => whoPage(true) }, 'Edit profiles'), h('button', { class: 'btn quiet', onclick: () => call('quit') }, 'Quit Couchside')), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', id: 'version', title: 'See what changed in every version', onclick: () => showVersions(version) }, `Couchside version ${version}`), h('button', { class: 'btn quiet', onclick: guard(async () => { await lookForUpdate() ? updateForm() : toast('You have the newest version'); }) }, 'Check for updates')), h('p', { class: 'note' }, phone ? 'Couchside for Android' : 'Ads are blocked by uBlock Origin 1.78.2 by Raymond Hill and contributors, used under the GPLv3 license. Skip times come from SkipDB (skipdb.tv), IntroDB (introdb.app) and SponsorBlock (sponsor.ajay.app), made by their contributors. YouTube like ratings come from Return YouTube Dislike (returnyoutubedislike.com). Show premieres in the calendar come from TVmaze (tvmaze.com, CC BY-SA 4.0). Filler episodes come from MyAnimeList viewers, through Tenrai (tenrai.org). Movie dates, sequels and where stories take place are looked up in Wikidata by IMDb title number. Poster lettering uses fonts under the SIL Open Font License.')));
+      ...phone || me.kid ? [] : entrySections(modal, confirmBox),
+      h('section', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => whoPage(true) }, 'Edit profiles'), h('button', { class: 'btn quiet', onclick: () => call('quit') }, 'Quit Couchside')), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', id: 'version', title: 'See what changed in every version', onclick: () => showVersions(version) }, `Couchside version ${version}`), h('button', { class: 'btn quiet', onclick: guard(async () => { await lookForUpdate() ? updateForm() : toast('You have the newest version'); }) }, 'Check for updates'), !phone && !me.kid && h('button', { class: 'btn quiet', id: 'version-back', onclick: guard(goBackForm) }, 'Go back a version')), h('p', { class: 'note' }, phone ? 'Couchside for Android' : 'Ads are blocked by uBlock Origin 1.78.2 by Raymond Hill and contributors, used under the GPLv3 license. Skip times come from SkipDB (skipdb.tv), IntroDB (introdb.app) and SponsorBlock (sponsor.ajay.app), made by their contributors. YouTube like ratings come from Return YouTube Dislike (returnyoutubedislike.com). Show premieres in the calendar come from TVmaze (tvmaze.com, CC BY-SA 4.0). Filler episodes come from MyAnimeList viewers, through Tenrai (tenrai.org). Movie dates, sequels and where stories take place are looked up in Wikidata by IMDb title number. Poster lettering uses fonts under the SIL Open Font License.')));
     fold(wrap); main.scrollTop = at;
   };
   draw();
