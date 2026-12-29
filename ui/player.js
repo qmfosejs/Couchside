@@ -126,6 +126,9 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (closed) return call('castStop'); remote = { id: d.id, name: d.name, playing: false, time: resumeAt, at: Date.now(), duration: 0 }; castAttempt(Math.max(0, from));
   }
   function playHere() { root.querySelector('.subs')?.remove(); resumeAt = playing ? pos() : resumeAt; save(); remote = null; tvSounds = []; show(); call('castStop'); recheck(); attempt(Math.max(0, at)); }
+  // The row of buttons always fits: first closer together, then without the volume slider. After that the words get shorter, never cut off at the edge
+  { const bar = root.querySelector('.controls'); let last = ''; const fit = () => { if (!bar.isConnected || !bar.clientWidth) return; const now = `${bar.clientWidth} ${[...bar.children].map(x => x.hidden ? 0 : x.textContent.length).join()}`; if (now === last) return; last = now; bar.classList.remove('close', 'closer'); bar.classList.add('measure'); for (const c of ['close', 'closer']) if (bar.scrollWidth > bar.clientWidth) bar.classList.add(c); bar.classList.remove('measure'); };
+    const soon = () => requestAnimationFrame(fit), size = new ResizeObserver(soon), text = new MutationObserver(soon); size.observe(bar); text.observe(bar, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] }); }
   // What is most likely in the way, instead of everything that could be
   function noTv(r) {
     if (!r.me) return ['This PC is not connected to your home network. Connect it to the same Wi-Fi as the TV.'];

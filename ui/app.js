@@ -154,8 +154,7 @@ async function unlock(p) {
   }
 }
 async function enter(p) {
-  setTimeout(gem.refresh);
-  const opened = await unlock(p).catch(e => { toast(e.message); return null; }); if (!opened) return; me = opened; document.body.classList.toggle('kid-on', !!me.kid); document.body.classList.toggle('novotes', !me.votes);
+  const opened = await unlock(p).catch(e => { toast(e.message); return null; }); if (!opened) return; me = opened; gem.refresh(); document.body.classList.toggle('kid-on', !!me.kid); document.body.classList.toggle('novotes', !me.votes);
   applyTheme(me); ownPosters(); // each profile has its own look, color and posters
   if (phone || me.kid) noGreeting(); else hello(me);
   yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));

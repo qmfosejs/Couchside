@@ -1,7 +1,16 @@
 [
  {
+  "v": "1.48.1",
+  "on": "2026-12-29T01:03:35Z",
+  "notes": [
+   "Fixed",
+   "The small G for searching in your own words did not show on many PCs. It is now beside the search fields every time",
+   "In a smaller window, the last buttons of the player, such as full screen, were cut off on the right. They now always fit"
+  ]
+ },
+ {
   "v": "1.48",
-  "on": "2026-12-28T23:59:38Z",
+  "on": "2026-12-29T00:32:16Z",
   "notes": [
    "Search in your own words",
    "Search fields have a small G. Type \"a cozy mystery in a small town\" or describe a movie whose name you forgot, press G, and Gemini finds it",
