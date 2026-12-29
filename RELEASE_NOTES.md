@@ -1,6 +1,10 @@
-Couchside 1.55.4
+Couchside 1.55.5
+
+New
+- Updates
+  - Right before every update, Couchside makes a copy of everyone's data and compares it afterwards
+  - If anything is missing, it is put back by itself. Settings, You, Backup shows how it went
 
 Improved
-- Campsite
-  - Butterflies in the morning and fireflies on dark nights, all year round
-  - They still stay away in rain, snow and strong wind
+- Settings, Versions
+  - What changed is sorted by kind, and by where it is in the app

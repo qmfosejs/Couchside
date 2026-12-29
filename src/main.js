@@ -36,7 +36,7 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 // ---- local page server: gives the interface a real web address, which YouTube's player needs ----
 const UI = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm' };
-const { Ears } = require('./core/ears'), { Downloader } = require('./downloader'), saving = require('./core/downloads'), { Backups } = require('./backup'); let downloads = null, backups = null;
+const { Ears } = require('./core/ears'), { Downloader } = require('./downloader'), saving = require('./core/downloads'), { Backups } = require('./backup'), keep = require('./keep'); const keepCopy = () => { try { store.flush(); keep.take(app.getPath('userData'), store.data, app.getVersion()); } catch (e) { console.error('copy before the update', e.message); } }; let downloads = null, backups = null;
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
@@ -271,8 +271,9 @@ const buildApi = () => ({
   updateCheck: async () => { const u = await updates.check(); return u && { version: u.version, notes: u.notes, size: u.size }; },
   // Going back one version. 1.49 and older read the file of saved data from before 1.50, so without that file they would start empty
   async versionBefore() { const u = await updates.older(); if (!u) return null; const f = path.join(app.getPath('userData'), 'couchside.json'), { parse, readText } = require('./core/migrations'); if (updates.newer('1.50', u.version) && !parse(readText(f) || '')?.profiles.length) return { version: u.version, empty: true }; return { version: u.version, size: u.size, old: updates.newer('1.50', u.version) }; },
-  async versionBack() { const u = await api.versionBefore(); if (!u || u.empty) throw new Error('There is no earlier version to go back to on this computer.'); store.save(); await updates.install(p => emit('update-progress', p), true); setTimeout(() => app.quit(), 400); },
-  async updateInstall() { await updates.install(p => emit('update-progress', p)); setTimeout(() => app.quit(), 400); },
+  // A copy of everything first. If the disk has no room for it, the update still goes on: the data itself is not touched
+  async versionBack() { const u = await api.versionBefore(); if (!u || u.empty) throw new Error('There is no earlier version to go back to on this computer.'); store.save(); await updates.install(p => emit('update-progress', p), true); keepCopy(); setTimeout(() => app.quit(), 400); },
+  async updateInstall() { await updates.install(p => emit('update-progress', p)); keepCopy(); setTimeout(() => app.quit(), 400); },
   async youtubeClientFile() {
     const p = profile(), text = await pickFile('Choose the file you downloaded from Google', 'Google client file', 'json'); if (!text) return false;
     const saved = seal({ client: google.readClient(text) }); if (!saved) throw new Error('Windows could not protect this file, so it was not saved. Restart your PC and try again.');
@@ -416,6 +417,7 @@ const seals = { encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + saf
 app.whenReady().then(async () => {
   // Data that cannot be opened is never taken for empty data
   for (;;) try { store = new Store(path.join(app.getPath('userData'), 'couchside.json'), { numbered: true }); break; } catch (e) { if (e.code !== 'LOCKED') throw e; if (dialog.showMessageBoxSync({ type: 'info', title: 'Couchside', message: 'Couchside cannot open its saved data right now', detail: 'Another program is using it, such as a virus scanner or a backup. Nothing is lost. Wait a moment, then try again.', buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return app.exit(0); }
+  let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
   const kept = n => path.join(app.getPath('userData'), n);
   shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
@@ -438,6 +440,7 @@ app.whenReady().then(async () => {
   startEntry(app.getPath('userData')); api = buildApi(); origin = await serve();
   const fake = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_FAKE_NET ? require(process.env.COUCHSIDE_FAKE_NET) : {}; // tests only: a made-up internet
   try { downloads = new Downloader({ dir: path.join(app.getPath('userData'), 'downloads'), find: (who, item, video) => shared.copies(who, item, video), subs: (item, video, about) => shared.englishFor(item, video, about), test: (u, b) => b.help ? tryHelped(origin + u) : tryFile(origin + u), help: () => player.installed(), caps: () => canPlay, emit: () => emit('downloads'), awake: holdSleep, ...fake }); setTimeout(() => downloads.next(), 8000); app.on('will-quit', () => downloads.close()); } catch { downloads = null; }
+  if (putBack) setTimeout(() => emit('app-note', 'Something was missing after the update. Couchside put it back.'), 9000);
   backups = new Backups({ store, dir: app.getPath('userData'), entry: path.join(app.getPath('userData'), 'entry.json'), saved: () => downloads?.list || null, encrypt: seals.encrypt, decrypt: seals.decrypt, app: app.getVersion(), tell: what => emit('backup', what),
     // Everything starts again with the new data. Nothing of the old may be written on the way out
     restart() { store.flush(); store.save = store.soon = store.flush = () => { }; if (downloads) downloads.list.save = () => { }; setTimeout(() => { if (!process.env.COUCHSIDE_DATA) app.relaunch(); app.exit(0); }, 900); } }); backups.start();

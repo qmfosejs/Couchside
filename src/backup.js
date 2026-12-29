@@ -8,7 +8,7 @@ const why = e => ({ ENOSPC: 'The disk is full.', ENOENT: 'The folder is not ther
 class Backups {
   constructor(d) { this.d = { now: Date.now, tell: () => { }, ...d }; this.held = null; this.back = path.join(d.dir, 'before-backup.json'); this.tidy(); }
   get mine() { return this.d.store.data.backup || null; }
-  state() { const m = this.mine, u = this.undoable(); return { weekly: !!m?.lock, dir: m?.dir ? path.basename(m.dir) || m.dir : null, last: m?.last || null, problem: m?.lock && m.problem || null, undo: u ? { at: u.at, until: u.at + UNDO } : null }; }
+  state() { const m = this.mine, u = this.undoable(); return { weekly: !!m?.lock, dir: m?.dir ? path.basename(m.dir) || m.dir : null, last: m?.last || null, problem: m?.lock && m.problem || null, undo: u ? { at: u.at, until: u.at + UNDO } : null, kept: this.d.store.data.kept || null }; }
   open(v) { try { return this.d.decrypt(v); } catch { return null; } }
   entryFile() { try { const s = JSON.parse(fs.readFileSync(this.d.entry, 'utf8')); return s && typeof s === 'object' && !Array.isArray(s) ? s : null; } catch { return null; } }
   inside() { return B.pack({ data: this.d.store.data, saved: this.d.saved()?.data, entry: this.entryFile()?.code, app: this.d.app, now: this.d.now() }, v => this.open(v)); }

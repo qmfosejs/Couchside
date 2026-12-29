@@ -1,12 +1,25 @@
 [
  {
-  "v": "1.55.4",
-  "on": "2026-12-29T19:12:47Z",
+  "v": "1.55.5",
+  "on": "2026-12-29T19:18:22Z",
   "notes": [
-   "Improved",
-   "Campsite",
-   "Butterflies in the morning and fireflies on dark nights, all year round",
-   "They still stay away in rain, snow and strong wind"
+   "# New",
+   "- Updates",
+   "-- Right before every update, Couchside makes a copy of everyone's data and compares it afterwards",
+   "-- If anything is missing, it is put back by itself. Settings, You, Backup shows how it went",
+   "# Improved",
+   "- Settings, Versions",
+   "-- What changed is sorted by kind, and by where it is in the app"
+  ]
+ },
+ {
+  "v": "1.55.4",
+  "on": "2026-12-29T19:18:06Z",
+  "notes": [
+   "# Improved",
+   "- Campsite",
+   "-- Butterflies in the morning and fireflies on dark nights, all year round",
+   "-- They still stay away in rain, snow and strong wind"
   ]
  },
  {
