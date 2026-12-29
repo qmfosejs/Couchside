@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -64,7 +64,15 @@ const needAccount = () => { const a = account(profile()); if (!a) throw new Erro
 function resetTitles() { index = new TitleIndex(); kids?.resetPools(); }
 function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessionKey = key; email = null; }
 let sessionKey = null;
-let wares = null; const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
+let wares = null; const asked = new Map(); let askRest = 0; // answers of the last hour, and until when Gemini is left alone
+// Titles that Gemini named, found for real. One that no add-on knows is left out, so nothing made up is ever shown
+async function titlesNamed(list) {
+  const main = store.data.addons.filter(a => a.enabled !== false && /(^|\.)cinemeta\.strem\.io$|^v\d-cinemeta\./.test((() => { try { return new URL(a.url).hostname; } catch { return ''; } })())), out = new Array(list.length); let spare = 4;
+  const fit = (l, t) => l.filter(e => !addons.isLive(e.type) && (e.type === 'movie') === (t.type === 'movie') && normTitle(e.name) === normTitle(t.name)).map(e => ({ e, off: t.year && parseInt(e.year) ? Math.abs(parseInt(e.year) - t.year) : 1 })).filter(x => x.off <= 2).sort((a, b) => a.off - b.off)[0]?.e;
+  const jobs = list.map((t, i) => [t, i]); await Promise.all(Array.from({ length: 5 }, async () => { for (let j; (j = jobs.shift());) { const [t, i] = j; let e = main.length ? fit(await addons.searchTitles(main, t.name, index).catch(() => []), t) : null; if (!e && (!main.length || spare-- > 0)) e = fit(await addons.searchTitles(store.data.addons, t.name, index).catch(() => []), t); out[i] = e; } }));
+  const had = new Set(); return out.filter(e => e && !had.has(refOf(e)) && had.add(refOf(e)));
+}
+const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
 function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
 // Is it this PC, rather than the video? Two unrelated places are asked
 const online = () => Promise.any(['https://speed.cloudflare.com/__down?bytes=0', 'https://www.gstatic.com/generate_204'].map(u => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw new Error(); return true; }))).catch(() => false);
@@ -611,6 +619,21 @@ const api = {
   setYouTubeLater: (id, on) => needAccount().setLater(id, !!on),
   async youtubeLibrary() { const a = account(profile()); return a ? a.library() : []; },
   follow: ch => store.toggleFollow(profile().id, ch),
+  // Search in your own words. Asked only when someone presses G or Enter, never while typing
+  async ask(words, kind = 'all') {
+    words = String(words || '').replace(/\s+/g, ' ').trim().slice(0, 300); if (!words) throw new Error('Type what you feel like first.'); if (!['all', 'youtube', 'music', 'twitch'].includes(kind)) kind = 'all';
+    const ai = unseal(store.data.ai); if (ai?.kind !== 'gemini') throw new Error('Add a free Gemini key in Settings first.');
+    const id = `${kind} ${words.toLowerCase()}`, old = asked.get(id); let got = old && Date.now() - old.at < 36e5 ? old.got : null;
+    if (!got) {
+      const left = askRest - Date.now(); if (left > 0) throw new Error(`The free Gemini limit is used up for now. Try again in ${left < 90e3 ? 'a minute' : left < 55 * 60e3 ? `${Math.ceil(left / 60e3)} minutes` : left < 90 * 60e3 ? 'an hour' : `${Math.round(left / 36e5)} hours`}.`);
+      try { got = await gemini.find(ai, words, kind); } catch (e) { if (e.rest) askRest = Date.now() + e.rest; throw e; } asked.set(id, { at: Date.now(), got }); if (asked.size > 40) asked.delete(asked.keys().next().value);
+    }
+    const none = () => [], mixed = (ls, key) => { const out = [], had = new Set(); for (let i = 0; ls.some(l => i < l.length); i++) for (const l of ls) { const x = l[i]; if (x && !had.has(key(x))) { had.add(key(x)); out.push(x); } } return out; };
+    if (kind === 'music') return { say: got.say, songs: mixed(await Promise.all(got.searches.map(q => api.musicSearch(q).then(l => l.filter(x => !x.own).slice(0, 10), none))), x => x.id).slice(0, 40) };
+    if (kind === 'twitch') { const errs = [], ls = await Promise.all(got.searches.map(q => api.twitchSearch(q).catch(e => { errs.push(e); return []; }))); if (errs.length && errs.length === ls.length) throw errs[0]; return { say: got.say, channels: mixed(ls.map(l => l.slice(0, 8)), x => x.login).slice(0, 24) }; }
+    const y = youtube(profile().id), [titles, videos] = await Promise.all([titlesNamed(got.titles), Promise.all(got.searches.map(q => y.search(q).catch(none))).then(ls => mixed(ls, v => v.id).slice(0, 24))]);
+    return { say: got.say, titles: titles.map(view), videos };
+  },
   // Review summaries, free with a Gemini key: made as a title opens or a little ahead of that, then kept for a month
   reviewState(ref) { const k = store.data.summaries?.[ref]; const ai = unseal(store.data.ai); return { ready: ai?.kind === 'gemini', free: gemini.allowed(d.country), saved: k && !k.none && Date.now() - k.at < 30 * 864e5 ? k : null, none: !!k?.none && k.v === 2 && Date.now() - k.at < 14 * 864e5 }; },
   reviewSummary(title, patient = true) { const on = writing.get(title.ref); if (on) return on; const p = api.writeReview(title, patient).finally(() => writing.delete(title.ref)); writing.set(title.ref, p); return p; },

@@ -1,14 +1,9 @@
-Couchside 1.47
+Couchside 1.48
 
-Friends' add-ons
-- Settings, Add-ons has a new button: See what your friends use. Add one with a single press
-- Don't want to share yours? Turn off "Let friends see my add-ons"
-- Links with private settings or account keys are never shared, only the add-on's name
+Search in your own words
+- Search fields have a small G. Type "a cozy mystery in a small town" or describe a movie whose name you forgot, press G, and Gemini finds it
+- Works for shows, movies, YouTube, music and Twitch, and only shows things that really exist
+- Like it better? Settings, Watching, Gemini lets Enter ask Gemini first, for each profile
+- Uses the same free key as the review summaries. When the free limit is used up, the normal search answers instead
 
-Watch parties
-- Can't play what your friend is watching? Couchside tells you which add-on they use and lets you add it without leaving the party
-
-Fixed
-- Play on a TV: the hint about your TV's address was too narrow on larger home networks
-
-Friends need 1.47 too before you can see each other's add-ons.
+Google gets the words you search for, and only when you press G or Enter. Your name, history and lists are never sent. Kid profiles do not have it.

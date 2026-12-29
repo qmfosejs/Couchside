@@ -1,4 +1,5 @@
 import { calendarPage, remindButton, loadReminders, isListed, whenLine } from './calendar.js';
+import * as gem from './ask.js';
 import { kidPages, kidShell, kidSection, timeUp, withParent, askCode, hideFromKids, KID_TABS } from './kids.js';
 import * as notes from './notes.js';
 import * as party from './party.js';
@@ -93,6 +94,7 @@ let firefoxIs = null; const startFirefox = { on: false, set: async v => { startF
 const openFirefoxGuide = at => firefoxGuide({ at, modal, listeners, name: me.name, start: startFirefox });
 async function lookAtFirefox() { if (phone) return; firefoxIs = await call('firefoxState').catch(() => null); startFirefox.on = !!firefoxIs?.start; notes.refresh(); }
 notes.setup({ watch: v => watchYouTube(v, 0), modal: (...a) => modal(...a), details: i => details(i), updateForm: () => updateForm(), update: () => update, guide: () => openFirefoxGuide().catch(e => toast(e.message)), offer: () => !phone && !!firefoxIs?.signed && !me?.hidden?.includes('youtube'), goCalendar: () => { closeSheets(); go('calendar'); }, more: () => phone ? [] : party.notices(() => { closeSheets(); go('friends'); }) });
+gem.setup({ me: () => me, phone, modal: (...a) => modal(...a), setting: s => toSetting(s) });
 if (!phone) party.setup({ me: () => me, modal: (...a) => modal(...a), confirmBox: (...a) => confirmBox(...a), listeners, notes: () => notes.refresh(), addonsChanged: () => { if (page === 'settings') go('settings'); }, goFriends: () => { closeSheets(); go('friends'); }, open: openTogether, look: c => c.kind === 'youtube' ? watchYouTube(c.video, 0) : details({ poster: null, ...c.item }) });
 // Opens what the party is watching, found with this person's own add-ons
 async function openTogether(c, at, next) {
@@ -152,6 +154,7 @@ async function unlock(p) {
   }
 }
 async function enter(p) {
+  setTimeout(gem.refresh);
   const opened = await unlock(p).catch(e => { toast(e.message); return null; }); if (!opened) return; me = opened; document.body.classList.toggle('kid-on', !!me.kid); document.body.classList.toggle('novotes', !me.votes);
   applyTheme(me); ownPosters(); // each profile has its own look, color and posters
   if (phone || me.kid) noGreeting(); else hello(me);
@@ -301,7 +304,7 @@ const between = l => l.filter(Boolean).flatMap((x, i) => i ? [', ', x] : [x]);
 function openChannel(c) {
   const before = document.activeElement, body = h('div', { class: 'page channel' }), sheet = h('div', { class: 'sheet channel-sheet', role: 'dialog', 'aria-label': c.name || 'Channel' }, h('button', { class: 'icon close', 'aria-label': 'Back', onclick: () => close() }, icon('back')), body);
   const close = () => { sheet.remove(); sheetStack = sheetStack.filter(x => x !== close); if (before?.isConnected) before.focus(); }; sheetStack.push(close); document.body.append(sheet);
-  const chanSub = subButtons(), top = h('header', { class: 'channel-top' }), out = h('div', { class: 'channel-out' }), tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Parts of this channel' }), look = searchBar(`Search ${c.name || 'this channel'}`, async (q, fresh) => { if (!q) return show(tab); mark(null); await fill(() => call('youtubeChannel', c.id, 'search', q), r => r.videos, `Nothing on ${c.name} matches “${q}”.`, fresh); }); let tab = 'videos', run = 0, drawn = false;
+  const chanSub = subButtons(), top = h('header', { class: 'channel-top' }), out = h('div', { class: 'channel-out' }), tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Parts of this channel' }), look = searchBar(`Search ${c.name || 'this channel'}`, async (q, fresh) => { if (!q) return show(tab); mark(null); await fill(() => call('youtubeChannel', c.id, 'search', q), r => r.videos, `Nothing on ${c.name} matches “${q}”.`, fresh); }, false, null, null, 'youtube'); let tab = 'videos', run = 0, drawn = false;
   const mark = id => { for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.t === id)); }, grid = vs => h('div', { class: 'grid wide' }, vs.map(v => videoCard(v)));
   const head = r => { if (drawn || !r.name) return; drawn = true; c.name = r.name; if (r.id) c.id = r.id; look.querySelector('input').placeholder = `Search ${r.name}`; const pic = h('span', { class: 'channel-pic' }, (r.name[0] || '?').toUpperCase(), r.avatar && h('img', { src: r.avatar, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() })), subbed = yt.subscribed?.includes(c.id);
     top.replaceChildren(...[r.banner && h('img', { class: 'channel-banner', src: r.banner, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() }), h('div', { class: 'channel-who' }, pic, h('div', {}, h('h1', {}, r.name), h('p', { class: 'note' }, [r.fans, subbed && 'You are subscribed on YouTube'].filter(Boolean).join('. '))), h('div', { class: 'channel-acts' }, chanSub.els))].filter(Boolean)); chanSub.set(c);
@@ -530,7 +533,11 @@ function youtubePage() {
     results.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8)));
     try { const v = await call('youtubeSearch', q); if (fresh()) results.replaceChildren(v.length ? h('div', { class: 'grid wide' }, v.map(x => videoCard(x))) : h('p', { class: 'note' }, `No YouTube videos match “${q}”.`)); }
     catch (e) { if (fresh()) results.replaceChildren(h('p', { class: 'note' }, e.message)); }
-  }, false, null, q => call('youtubeSuggest', q)), results, rest));
+  }, false, null, q => call('youtubeSuggest', q), 'youtube', async (q, fresh, plain) => {
+    rest.style.display = 'none'; results.replaceChildren(h('p', { class: 'note' }, 'Asking Gemini…'), h('div', { class: 'grid wide' }, ghosts(true, 8)));
+    try { const r = await call('ask', q, 'youtube'); if (fresh()) results.replaceChildren(gem.answerLine(r.say, plain), r.videos.length ? h('div', { class: 'grid wide' }, r.videos.map(x => videoCard(x))) : h('p', { class: 'note' }, 'YouTube had nothing for that.')); }
+    catch (e) { if (fresh()) { toast(e.message); plain(); } }
+  }), results, rest));
 }
 // Suggestions under a search field while typing. Arrows walk through them, Enter takes one, Escape puts them away
 function offers(box, input, fire, offer) {
@@ -542,12 +549,16 @@ function offers(box, input, fire, offer) {
   input.addEventListener('keydown', e => { const c = list.childElementCount; if (e.key === 'Enter') return hide(); if (!c) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); mark(e.key === 'ArrowDown' ? at + 1 >= c ? -1 : at + 1 : at < 0 ? c - 1 : at - 1); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(); } });
   input.addEventListener('done', hide); box.addEventListener('focusout', e => { if (!box.contains(e.relatedTarget)) hide(); });
 }
-function searchBar(label, run, autofocus, enter, offer) {
+// ask: what Gemini looks for from this field. onAsk: shows it right here; without it the search page does
+let toAsk = null; const askElsewhere = (q, kind) => { closeSheets(); toAsk = { q, kind }; go('search'); };
+function searchBar(label, run, autofocus, enter, offer, ask, onAsk) {
   let t, n = 0, last = '';
   const fire = () => { clearTimeout(t); const q = input.value.trim(); if (q === last) return; last = q; const mine = ++n; run(q, () => mine === n && input.isConnected); };
-  const input = h('input', { class: 'field', type: 'search', placeholder: label, 'aria-label': label, spellcheck: 'false', oninput: () => { clearTimeout(t); t = setTimeout(fire, 450); }, onkeydown: e => { if (e.key === 'Enter') { fire(); enter?.(input.value.trim()); } }, ondone: () => { fire(); enter?.(input.value.trim()); } });
+  const gemini = q => { clearTimeout(t); if (!onAsk) return askElsewhere(q, ask); last = q; const mine = ++n; onAsk(q, () => mine === n && input.isConnected, () => { last = ''; fire(); }); };
+  const sent = async () => { const q = input.value.trim(); if (!ask || !q || !gem.askFirst()) { fire(); return enter?.(q); } if (await enter?.(q)) return; gemini(q); }; // the exact name of a service still opens it
+  const input = h('input', { class: 'field', type: 'search', placeholder: label, 'aria-label': label, spellcheck: 'false', oninput: () => { clearTimeout(t); t = setTimeout(fire, 450); }, onkeydown: e => { if (e.key === 'Enter') sent(); }, ondone: sent });
   if (autofocus) queueMicrotask(() => input.focus());
-  const box = h('div', { class: 'searchbar' }, icon('search'), input); if (offer) offers(box, input, fire, offer); return box;
+  const box = h('div', { class: 'searchbar' }, icon('search'), input, ask && gem.askButton(input, gemini)); box.ask = q => { input.value = q; gemini(q); }; if (offer) offers(box, input, fire, offer); return box;
 }
 // ---------- streaming services ----------
 let serviceList = null, service = null;
@@ -585,7 +596,7 @@ function marvelCard(x, redraw) {
   return h('div', { class: `ordered${x.done ? ' done' : ''}${x.next ? ' next' : ''}`, 'data-n': x.n }, c, tick, x.next && h('span', { class: 'news' }, 'Watch next'));
 }
 async function servicePage(country = 'US') {
-  const s = { ...service, id: country === 'US' ? service.id : `${service.id}@${country}` }, token = ++browseToken, rows = h('div', {}, row('Loading', ghosts())), chips = h('div', { class: 'seasons groups', role: 'group', 'aria-label': 'Browse' }), bar = searchBar(`Search everything on ${s.name}`, (q, fresh) => show('', q, fresh)), about = h('p', { class: 'note fine' });
+  const s = { ...service, id: country === 'US' ? service.id : `${service.id}@${country}` }, token = ++browseToken, rows = h('div', {}, row('Loading', ghosts())), chips = h('div', { class: 'seasons groups', role: 'group', 'aria-label': 'Browse' }), bar = searchBar(`Search everything on ${s.name}`, (q, fresh) => show('', q, fresh), false, null, null, 'all'), about = h('p', { class: 'note fine' });
   main.append(h('div', { class: 'page service-page', style: { '--s': s.color } }, h('div', { class: 'line service-head' }, h('h1', {}, s.name), countryPick(() => country, c => { main.replaceChildren(); servicePage(c); }), h('button', { class: 'btn small', onclick: guard(async () => { await call('saveCustomRow', { kind: 'service', page: 'home', words: s.id, name: `${s.name}, ${landName(country)}` }); toast(`${s.name}, ${landName(country)} is now a row on Home`); }) }, icon('plus'), 'Add to Home')), bar, chips, rows, about));
   let r, run = 0; try { r = await call('serviceTitles', s.id); } catch (e) { r = { rows: [], error: e.message }; } if (token !== browseToken) return;
   about.textContent = r.whole ? `What is on ${s.name} in ${inLand(country)} comes from JustWatch.` : `The full list from JustWatch is not answering, so this is a shorter one from Streaming Catalogs, a free Stremio add-on.${s.from ? ` For ${s.name} it follows the ${s.from} lineup.` : ''}`;
@@ -638,7 +649,7 @@ async function livePage() {
     const hit = await call('search', q).then(l => l.filter(i => i.live), () => []), known = [...rows.querySelectorAll('.livecard')].filter(c => c.textContent.toLowerCase().includes(q.toLowerCase())), have = new Set(hit.map(i => i.ref)); if (!fresh()) return;
     const more = known.filter(c => !have.has(c.dataset.ref) && have.add(c.dataset.ref)).map(c => shown.get(c.dataset.ref));
     out.replaceChildren(hit.length + more.length ? h('div', { class: 'grid wide' }, [...hit, ...more].map(liveCard)) : h('p', { class: 'note' }, `No live channels match “${q}”.`));
-  }), chips, out, mine, rows));
+  }, false, null, null, 'all'), chips, out, mine, rows));
   const shown = new Map(), { groups, any } = await call('liveGroups'); if (token !== browseToken) return;
   if (!any) return rows.append(h('div', { class: 'empty' }, h('p', { class: 'note' }, 'None of your add-ons has live channels yet. Add one in Stremio, or browse the list in Settings, and its channels show up here.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => go('settings') }, 'Open Settings'))));
   if (!groups.includes(liveGroup)) liveGroup = null;
@@ -653,8 +664,7 @@ async function livePage() {
   load(liveGroup);
 }
 function searchPage() {
-  const out = h('div');
-  main.append(h('div', { class: 'page' }, searchBar(phone ? 'Title, idea or service' : 'Try a title, “funny 90s movies” or a service like Hulu', async (q, fresh) => {
+  const out = h('div'), bar = searchBar(phone ? 'Title, idea or service' : 'Try a title, “funny 90s movies” or a service like Hulu', async (q, fresh) => {
     if (!q) return out.replaceChildren();
     const a = h('div'), b = h('div'), found = findServices(await allServices(), q); if (!fresh()) return; out.replaceChildren(found.length ? row('Streaming services', found.map(serviceTile)) : '', a, b);
     a.replaceChildren(row('Shows and movies', ghosts())); b.replaceChildren(row('YouTube', ghosts(true, 5)));
@@ -670,7 +680,13 @@ function searchPage() {
     call('search', q).then(value => { t = { value }; show(); }, reason => { t = { reason }; show(); }); call('smartSearch', q).catch(() => null).then(v => { s = v; show(); });
     call('searchAll', q).then(value => { if (value.length > (t?.value?.length || 0)) { t = { value }; show(); } }, () => { }); // add-ons that took longer
     call('youtubeSearch', q).then(r => fresh() && b.replaceChildren(r.length ? row('YouTube', r.map(v => videoCard(v))) : none('YouTube', `No YouTube videos match “${q}”.`)), e => fresh() && b.replaceChildren(none('YouTube', e.message)));
-  }, true, async q => { const s = findServices(await allServices(), q).find(x => x.sure); if (s && page === 'search') openService(s); }), out));
+  }, true, async q => { const s = findServices(await allServices(), q).find(x => x.sure); if (s && page === 'search') { openService(s); return true; } }, null, 'all', async (q, fresh, plain) => {
+    const kind = from?.q === q ? from.kind : 'all'; out.replaceChildren(h('p', { class: 'note ask-wait' }, 'Asking Gemini…'), ...kind === 'youtube' ? [row('YouTube', ghosts(true, 5))] : [row('Shows and movies', ghosts())]);
+    try {
+      const r = await call('ask', q, kind); if (!fresh()) return; const parts = [gem.answerLine(r.say, plain)];
+      if (r.titles.length) parts.push(row('Shows and movies', r.titles.map(posterCard))); if (r.videos.length) parts.push(row('YouTube', r.videos.map(v => videoCard(v)))); if (parts.length === 1) parts.push(h('p', { class: 'note' }, 'None of your add-ons have what Gemini suggested. Try saying it another way.')); out.replaceChildren(...parts);
+    } catch (e) { if (!fresh()) return; toast(e.message); plain(); } // the normal search still answers
+  }); const from = toAsk; toAsk = null; main.append(h('div', { class: 'page' }, bar, out)); if (from) queueMicrotask(() => bar.ask(from.q));
 }
 async function listPage() {
   const list = await call('myList').catch(() => []);
@@ -947,11 +963,11 @@ async function settingsPage() {
       h('section', { 'data-g': 'yt' }, h('h2', {}, `YouTube like ratings for ${me.name}`), h('p', { class: 'note' }, 'Shows stars and the share of likes under YouTube videos. YouTube hides dislikes, so these are estimates from Return YouTube Dislike. Its website is sent the ID of each video you scroll past, but not your name or account.'), h('div', { class: 'choices', role: 'group' }, [[true, 'Show'], [false, 'Hide']].map(([v, l]) => h('button', { 'aria-pressed': String(me.votes === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { votes: v }); document.body.classList.toggle('novotes', !v); draw(); }) }, l))), h('div', { class: 'actions' }, h('button', { class: 'btn quiet', onclick: () => call('openExternal', 'https://returnyoutubedislike.com') }, 'About Return YouTube Dislike'))),
       (() => {
         const key = h('input', { class: 'field', type: 'password', placeholder: 'Paste your Gemini key', 'aria-label': 'Key for review summaries', autocomplete: 'off' }), aiErr = h('p', { class: 'err' }), open = (t, url, main) => h('button', { class: `btn${main ? ' main' : ''}`, type: 'button', onclick: () => call('openExternal', url) }, t);
-        if (!ai.free && !aiOn) return ''; return h('section', { id: 'ai-settings' }, h('h2', {}, 'AI review summaries'), aiOn
-          ? [h('p', { class: 'note' }, 'On for every profile, with your free Gemini key. Every movie and show page sums up its reviews by itself. The first time takes a few seconds, and each summary is kept for a month.'), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: guard(async () => { await call('removeAiKey'); ai = await call('reviewState', ''); aiOn = false; draw(); toast('Key removed'); }) }, 'Remove key'))]
-          : [h('p', { class: 'note' }, 'Sums up what critics and viewers say about a title, without spoilers. It needs a key of your own. The key is encrypted and stays on this PC.'),
+        if (!ai.free && !aiOn) return ''; return h('section', { id: 'ai-settings' }, h('h2', {}, 'Gemini'), aiOn
+          ? [h('p', { class: 'note' }, 'On for every profile, with your free Gemini key. Every movie and show page sums up its reviews by itself, and the small G beside a search field finds things in your own words.'), !me.kid && h('div', { class: 'switch-line' }, h('div', {}, h('b', {}, `Search with Gemini first for ${me.name}`), h('p', { class: 'note' }, 'Pressing Enter in a search field asks Gemini. While you type you still get the normal results.')), h('button', { class: 'toggle', role: 'switch', 'data-k': 'ask', 'aria-checked': String(!!me.ask), 'aria-label': 'Search with Gemini first', onclick: guard(async e => { const b = e.currentTarget; me = await call('updateProfile', me.id, { ask: !me.ask }); b.setAttribute('aria-checked', String(!!me.ask)); gem.refresh(); }) })), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: guard(async () => { await call('removeAiKey'); gem.refresh(); ai = await call('reviewState', ''); aiOn = false; draw(); toast('Key removed'); }) }, 'Remove key'))]
+          : [h('p', { class: 'note' }, 'Sums up what critics and viewers say about a title, without spoilers, and lets you search in your own words, such as “a cozy mystery in a small town”. It needs a key of your own. The key is encrypted and stays on this PC.'),
             h('div', { class: 'ai-way' }, h('h3', {}, 'Free, with Google Gemini'), h('ol', {}, h('li', {}, 'Press the button and sign in with your Google account. You have to be 18 or older.'), h('li', {}, 'Choose Create API key, then copy it.'), h('li', {}, 'Paste it below and press Save key.')), h('p', { class: 'note' }, 'It costs nothing and needs no card. It reads what Wikipedia says about the reviews, so small titles may have nothing yet. With a free key, Google may use what is sent to improve its products. Couchside sends only the title and those public texts, nothing about you.'), h('div', { class: 'actions' }, open('Get a free Gemini key', 'https://aistudio.google.com/apikey', true))),
-            h('form', { onsubmit: async e => { e.preventDefault(); const b = e.submitter; if (b) b.disabled = true; aiErr.textContent = ''; try { await call('saveAiKey', key.value); ai = await call('reviewState', ''); aiOn = true; toast('Review summaries are on'); draw(); } catch (x) { aiErr.textContent = x.message; } finally { if (b) b.disabled = false; } } }, key, aiErr, h('div', { class: 'actions' }, h('button', { class: 'btn' }, 'Save key')))]);
+            h('form', { onsubmit: async e => { e.preventDefault(); const b = e.submitter; if (b) b.disabled = true; aiErr.textContent = ''; try { await call('saveAiKey', key.value); ai = await call('reviewState', ''); aiOn = true; gem.refresh(); toast('Gemini is on'); draw(); } catch (x) { aiErr.textContent = x.message; } finally { if (b) b.disabled = false; } } }, key, aiErr, h('div', { class: 'actions' }, h('button', { class: 'btn' }, 'Save key')))]);
       })(),
       phone ? h('section', {}, h('h2', {}, 'Your PC'), h('p', { class: 'note' }, pcLinked ? 'This phone is connected to your PC. Everything stays the same on both while they are on the same Wi-Fi.' : 'Connect to Couchside on your PC to use this phone as its remote and keep everything the same on both.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => openRemote(listeners) }, pcLinked ? 'Open the remote' : 'Connect to my PC'), pcLinked && h('button', { class: 'btn', onclick: guard(async () => { await call('pcSync'); toast('Everything is up to date'); }) }, 'Sync now'))) : PHONES ? phoneSection({ modal, confirmBox, listeners }) : '', phone ? '' : browserSection({ modal, confirmBox, listeners, guide: openFirefoxGuide, start: startFirefox }),
       !phone && h('section', { 'data-g': 'pad' }, h('h2', {}, 'Xbox controller'), padPicture()),

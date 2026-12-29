@@ -32,7 +32,7 @@ export function calendarPage({ main, open, alive, changed, searchBar }) {
   const title = h('h2', { class: 'cal-month' }), grid = h('div', { class: 'cal-grid' }), side = h('section', { class: 'cal-day', 'aria-live': 'polite' }), note = h('p', { class: 'note' });
   const prev = h('button', { class: 'icon', 'aria-label': 'Month before', onclick: () => move(-1) }, icon('back')), next = h('button', { class: 'icon', 'aria-label': 'Next month', onclick: () => move(1) }, icon('right'));
   const picks = h('div', { class: 'choices', role: 'group', 'aria-label': 'Show' }, SHOW.map(([k, l]) => h('button', { 'data-k': k, onclick: () => { filter = k; draw(true); } }, l)));
-  main.append(h('div', { class: 'page', id: 'calendar-page' }, h('h1', {}, 'Coming up'), searchBar('Search upcoming shows and movies', find), found, all));
+  main.append(h('div', { class: 'page', id: 'calendar-page' }, h('h1', {}, 'Coming up'), searchBar('Search upcoming shows and movies', find, false, null, null, 'all'), found, all));
   all.append(picks, h('div', { class: 'cal' }, h('div', { class: 'cal-main' }, h('header', {}, title, prev, next), grid), side), later, note);
   let data = null, month = null, day = null;
   const wanted = () => data.events.filter(e => filter === 'mine' ? e.yours || on.has(e.item.ref) : filter === 'shows' ? e.item.type !== 'movie' : filter === 'movies' ? e.item.type === 'movie' : true);

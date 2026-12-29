@@ -448,3 +448,13 @@ t('friends’ add-ons: names for all, links only without anything private, no ad
   const many = await wares(Array.from({ length: 60 }, (_, i) => ({ url: `https://s${i}.example.com/manifest.json`, manifest: M('addon' + i) })), { load }); a.ok(Buffer.byteLength(JSON.stringify(many)) <= 2600 && many.length > 10);
   a.deepEqual(readWares([{ n: 'A', u: 'https://k.example.com/key=1/manifest.json?x=1' }, { n: '' }, null, { n: 'B\u0000', u: 'javascript:1', s: 1 }]), [{ n: 'A' }, { n: 'B' }]); a.deepEqual(readWares('x'), []);
 });
+
+t('Gemini search: only what was typed is sent, made-up answers are cleaned, and a used-up limit is not asked again', async () => {
+  const a = require('node:assert/strict'), G = require('../src/core/gemini'), sent = [], ok = (o, status = 200) => ({ ok: status < 300, status, json: async () => o }), say = o => ok({ candidates: [{ content: { parts: [{ text: typeof o === 'string' ? o : JSON.stringify(o) }] } }] }), ai = { key: 'k', models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'] };
+  let replies = [say({ say: 'Sea *stories*', titles: [{ name: 'Harbor Lights', year: 2021, type: 'series' }, { name: 'Harbor Lights', year: 2021, type: 'series' }, { name: '' }, { name: '<b>X</b>', year: 5 }], searches: ['a', 'a', '', 'b'] })]; const get = async (u, o) => { sent.push([u, JSON.parse(o.body)]); return replies.shift(); };
+  const r = await G.find(ai, 'quiet shows by the sea', 'all', get, new Date('2027-01-02')); a.equal(r.say, 'Sea stories'); a.deepEqual(r.titles, [{ name: 'Harbor Lights', year: 2021, type: 'series' }, { name: 'b X /b', year: null, type: 'movie' }]); a.deepEqual(r.searches, ['a', 'b']);
+  a.match(sent[0][0], /lite/); a.equal(sent[0][1].contents[0].parts[0].text, 'Today is 2027-01-02.\nRequest: quiet shows by the sea'); a.ok(!sent[0][0].includes('k='));
+  replies = [ok({}, 503), say({ say: '', titles: [], searches: ['x'] })]; a.deepEqual((await G.find(ai, 'q', 'music', get)).searches, ['x']); // busy: the other one, once
+  sent.length = 0; replies = [ok({ error: { message: 'q', details: [{ retryDelay: '30s' }] } }, 429)]; await a.rejects(G.find(ai, 'q', 'all', get), e => e.rest === 60e3 && /used up/.test(e.message)); a.equal(sent.length, 1);
+  a.equal(G.restFor({ error: { details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProject' }] }] } }), 3600e3); replies = [say('no json'), say('{"titles":[]}')]; await a.rejects(G.find(ai, 'q', 'all', get), /no idea/); a.equal(G.wanted('{"titles":"x","searches":{}}').titles.length, 0);
+});
