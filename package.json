@@ -1,9 +1,12 @@
 {
   "name": "couchside",
-  "version": "1.50.0",
+  "version": "1.51.0",
   "updates": "qmfosejs/couchside",
   "entry": {
-    "keys": [],
+    "keys": [
+      "MxSg0SF63zlhyWkh-JQXlH2QYvUrRdnXjguxSmTMY4U",
+      "L1daXuU7U6XV7urPb5tLOpKdad6ZJRDiKMSE3IoCc6c"
+    ],
     "lists": [
       "https://raw.githubusercontent.com/qmfosejs/couchside/main/docs/invites.json",
       "https://cdn.jsdelivr.net/gh/qmfosejs/couchside@main/docs/invites.json"
@@ -14,7 +17,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js"
+    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js test/downloads.test.js"
   },
   "author": "Brandon",
   "license": "UNLICENSED",

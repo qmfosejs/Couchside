@@ -32,12 +32,13 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 // ---- local page server: gives the interface a real web address, which YouTube's player needs ----
 const UI = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm' };
-const { Ears } = require('./core/ears');
+const { Ears } = require('./core/ears'), { Downloader } = require('./downloader'), saving = require('./core/downloads'); let downloads = null;
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
     // Only this app's own pages, by this exact name. Another website that points its name here gets nothing
     if (!['GET', 'HEAD'].includes(req.method) || req.headers.host !== `127.0.0.1:${server.address().port}`) { res.writeHead(403).end(); return; }
+    const at = req.url.split('?')[0]; if (at.startsWith('/saved/')) { if (downloads) downloads.serve(req, res, at); else res.writeHead(404).end(); return; }
     let file; try { file = path.join(UI, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/[\\/]$/, '') || 'index.html'); } catch { res.writeHead(400).end(); return; }
     if (file === UI || file === UI + path.sep) file = path.join(UI, 'index.html');
     if (!file.startsWith(UI + path.sep)) { res.writeHead(403).end(); return; }
@@ -182,6 +183,17 @@ function dropStage(v) {
 async function closeStage() { const v = stage; if (!v) return; await Promise.race([v.webContents.executeJavaScript('window.couchsideStop&&window.couchsideStop();0').catch(() => { }), new Promise(r => setTimeout(r, 800))]); if (stage === v) dropStage(v); }
 
 
+// What the downloads need from the rest: who may do it, what this PC can play, and a last try in the app's own page before a file counts as finished
+const needGrown = () => { if (!downloads) throw new Error('Downloads are not available on this PC.'); if (!shared.current || shared.kids.isKid(shared.current)) throw new Error('Ask a grown-up to do this from their own profile.'); }, own = id => { needGrown(); if (!downloads.list.of(shared.current).some(e => e.id === id)) throw new Error('That download is not on your list.'); return true; };
+let canPlay = { video: ['h264', 'vp8', 'vp9'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'] }; const testing = new Map(), takeCaps = c => { const l = x => (Array.isArray(x) ? x : []).filter(y => typeof y === 'string' && y.length < 12).slice(0, 20); if (c?.video && c.audio) canPlay = { video: l(c.video), audio: l(c.audio) }; };
+function tryFile(address) { const id = Math.random().toString(36).slice(2); return new Promise(ok => { const end = x => { clearTimeout(t); testing.delete(id); ok(x); }, t = setTimeout(() => end(false), 30000); testing.set(id, end); ui.webContents.send('event', 'download-test', { id, url: address }); }); }
+function savedCopy(ref, videoId) {
+  if (!downloads || !shared.current) return null; const kid = shared.kids.isKid(shared.current), e = kid ? downloads.list.all().map(x => x.e).find(e => e.item.ref === ref && (e.video?.id || null) === videoId && e.state === 'ready') : downloads.list.has(shared.current, ref, videoId), b = e && downloads.ready(e); if (!b) return null;
+  return { saved: true, kind: 'direct', addon: 'your downloads', url: origin + downloads.url(b), headers: null, trackers: [], subtitles: b.subs.map((s, n) => ({ lang: s.lang, url: origin + downloads.url(b, n + 1) })), file: null, hash: null, bytes: b.size, size: b.size, resolution: e.resolution || 0, hdr: null, atmos: false, speech: null, seeds: null, fit: 1, original: e.original || null, poor: false, waiting: false, ready: true };
+}
+let napping = null; const holdSleep = on => { if (on && napping === null) napping = powerSaveBlocker.start('prevent-app-suspension'); else if (!on && napping !== null) { powerSaveBlocker.stop(napping); napping = null; } };
+// Watched to the end: the copy goes, for people who chose that
+function tidySaved() { const who = shared.current; if (!who || !downloads?.list.prefs(who).tidy) return; const seen = store.profile(who)?.progress || {}; for (const e of [...downloads.list.of(who)]) { const p = e.state === 'ready' && seen[`mark:${e.item.ref}:${e.video?.id || 'movie'}`]; if (p?.duration && p.time / p.duration > .93 && p.at > e.at) downloads.remove(e.id); } }
 const buildApi = () => ({
   ...shared.api, ...reports.api,
   problem: x => { reports.add({ where: ['page', 'player'].includes(x?.where) ? x.where : 'page', name: x?.name, message: String(x?.message || ''), stack: String(x?.stack || '') }); },
@@ -280,7 +292,7 @@ const buildApi = () => ({
     await stage.webContents.loadURL(origin + '/play.html'); handover = false; if (stage && mini.view !== stage && win.isFocused()) stage.webContents.focus();
   },
   stageParams: () => stageParams,
-  stageClosed: () => dropStage(stage),
+  stageClosed: () => { dropStage(stage); setTimeout(tidySaved, 2500); },
   stageYouTube(v) { dropStage(stage); emit('play-youtube', v); },
   // Going back to the menus: whatever is playing keeps going in the small window. Returns false when nothing is playing, or the profile turned this off.
   // casting to a TV
@@ -331,6 +343,14 @@ const buildApi = () => ({
   musicPlace: r => { song.place(r); },
   musicStill(on) { song.still(!!on); const c = screen.getCursorScreenPoint(), b = win.getContentBounds(), a = frame.area(), x = c.x - b.x, y = c.y - b.y - a.y; if (on && win.isFocused() && x >= 0 && y >= 0 && x < a.width && y < a.height) ui.webContents.sendInputEvent({ type: 'mouseMove', x, y }); }, musicStop: () => { song.close(); },
   musicControl: (op, v) => { if (op === 'volume') { const m = profile().music; if (m) { m.volume = Math.min(1, Math.max(0, Number(v) || 0)); store.soon(); } } return song.control(String(op), v); },
+  // ---- saved episodes and movies ----
+  async deleteProfile(id) { const r = await shared.api.deleteProfile(id); if (downloads) for (const e of [...downloads.list.of(id)]) downloads.remove(e.id); return r; },
+  downloads: () => { const kid = shared.kids.isKid(shared.current), l = kid ? [...new Map(downloads.list.all().map(x => [`${x.e.item.ref}|${x.e.video?.id || ''}`, x.e])).values()] : downloads.list.of(shared.current); return { list: downloads.view(l), used: downloads.used(), prefs: downloads.list.prefs(shared.current) }; },
+  downloadAdd: (item, videos, caps) => { needGrown(); if (!item?.ref || !['movie', 'series', 'anime'].includes(item.type)) throw new Error('This one can’t be downloaded.'); takeCaps(caps); return downloads.add(shared.current, item, Array.isArray(videos) ? videos : null); },
+  // What one title would take, and whether it can be saved at all. For a season: the first episode, times the number of them
+  async downloadLook(item, video) { needGrown(); const { list } = await shared.copies(shared.current, item, video || null), most = downloads.list.prefs(shared.current).quality, l = saving.choose(list, most), s = l[0]; return { ok: !!s, why: s ? null : saving.NO, size: s?.bytes || s?.size || 0, resolution: s?.resolution || 0, free: await downloads.free().catch(() => 0) }; },
+  downloadPause: id => own(id) && downloads.pause(id), downloadResume: (id, caps) => { if (own(id)) { takeCaps(caps); downloads.resume(id); } }, downloadDelete: id => own(id) && downloads.remove(id),
+  downloadPrefs: p => { needGrown(); return downloads.list.setPrefs(shared.current, p); }, downloadTested: (id, ok) => { testing.get(id)?.(!!ok); },
   // A song's plain video in the small window, or back in its place
   musicPop: () => { if (mini.music && mini.view) { mini.close(); return false; } return song.view ? mini.open(true, true, true) : false; },
   closeYouTube: () => { yt.close(); ui.webContents.focus(); },
@@ -379,7 +399,8 @@ app.whenReady().then(async () => {
       const ses = partition(id); await protect(ses); const r = await ses.fetch(url, { credentials: 'include', signal: AbortSignal.timeout(20000), headers: { 'accept-language': 'en-US,en;q=0.9' } });
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
     },
-    async prepare(s, o) { streamHeaders = null; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
+    saved: (ref, videoId) => savedCopy(ref, videoId),
+    async prepare(s, o) { streamHeaders = null; if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
     onProfile(id) { song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
@@ -390,6 +411,8 @@ app.whenReady().then(async () => {
   reports = createReports({ store, emit, about: { app: app.getVersion(), system: process.platform === 'win32' ? `Windows ${Number(require('os').release().split('.')[2]) >= 22000 ? 11 : 10} (${require('os').release()})` : process.platform }, seal: k => shared.seal(k), unseal: k => shared.unseal(k), to: process.env.COUCHSIDE_REPORTS || require('../package.json').reports || null, relay: process.env.COUCHSIDE_RELAY, ...(process.env.COUCHSIDE_DATA && { wait: 200 }), folder: () => process.env.COUCHSIDE_DATA || path.join(app.getPath('downloads'), 'Claude Progress') });
   for (const x of early.splice(0)) reports.add(x); if (!process.env.COUCHSIDE_DATA || process.env.COUCHSIDE_RELAY) reports.start(); app.on('child-process-gone', (_e, d) => { if (!['clean-exit', 'killed'].includes(d.reason)) problem({ where: 'process', name: 'Stopped', message: `${d.type} ${d.name || ''} ${d.reason} ${d.exitCode}`, stack: '' }); });
   startEntry(app.getPath('userData')); api = buildApi(); origin = await serve();
+  const fake = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_FAKE_NET ? require(process.env.COUCHSIDE_FAKE_NET) : {}; // tests only: a made-up internet
+  try { downloads = new Downloader({ dir: path.join(app.getPath('userData'), 'downloads'), find: (who, item, video) => shared.copies(who, item, video), subs: (item, video, about) => shared.englishFor(item, video, about), test: u => tryFile(origin + u), caps: () => canPlay, emit: () => emit('downloads'), awake: holdSleep, ...fake }); setTimeout(() => downloads.next(), 8000); app.on('will-quit', () => downloads.close()); } catch { downloads = null; }
   const own = session.defaultSession;
     // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
   const plain = (d, h) => { if (d.resourceType === 'media') for (const k of Object.keys(h)) if (/^origin$/i.test(k)) delete h[k]; return h; };

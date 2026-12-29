@@ -76,7 +76,7 @@ const tries = []; let tryNo = 0; // the last versions played, kept only in memor
 function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
 // Is it this PC, rather than the video? Two unrelated places are asked
 const online = () => Promise.any(['https://speed.cloudflare.com/__down?bytes=0', 'https://www.gstatic.com/generate_204'].map(u => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw new Error(); return true; }))).catch(() => false);
-async function findPlay(item, video) {
+async function findPlay(item, video, who = null) {
   const e = entry(item), targets = [];
   const add = (type, id) => { if (id && !targets.some(t => t.type === type && t.id === id)) targets.push({ type, id }); };
   if (video) {
@@ -86,10 +86,13 @@ async function findPlay(item, video) {
     if (e.imdb) add(e.type, e.imdb);
     e.ids.forEach(i => add(i.type, i.id)); add(e.type, item.defaultVideoId);
   }
+  const me = who ? store.profile(who) : profile(); if (!me) throw new Error('This profile is gone.');
+  // A copy saved on this PC plays without asking anyone
+  const saved = !who && d.saved?.(refOf(e), video?.id || null); if (saved) return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked: 1, said: [], live: false, streams: [saved], original: saved.original || null, mode: profile().langs?.[refOf(e)] || profile().lang || 'english', list: [saved], target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
   const [{ asked, streams, said }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
   if (!addons.isLive(e.type)) marks.learn(markKey(e), streams);
-  const mode = profile().langs?.[refOf(e)] || profile().lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
-  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), streams, original, mode, list: rank(streams, profile().maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
+  const mode = me.langs?.[refOf(e)] || me.lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
+  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), streams, original, mode, list: rank(streams, me.maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
 }
 const reason = async p => checkup.why({ online: p.streams.some(s => s.kind === 'elsewhere' || s.kind === 'notice') || p.said?.some(x => x.state === 'answered' || x.state > 0) || await online(), connected: !!readKey(), asked: p.asked, said: p.said, live: p.live, notices: p.streams.filter(s => s.kind === 'notice'), elsewhere: [...new Set(p.streams.filter(s => s.kind === 'elsewhere').map(s => s.addon))].filter(Boolean) });
 const markKey = e => e.imdb || refOf(e);
@@ -717,5 +720,11 @@ function applySnap(s) {
 }
 const rev = async s => link.b64(await link.hash(JSON.stringify(s || snap())));
 Object.assign(api, kids.api, { ratingsKeySet: () => !!(d.ratingsKey?.() || store.data.tmdb), ratingsKeySave(k) { k = String(k || '').trim(); if (kids.isKid(current)) return; if (!k) { delete store.data.tmdb; } else { if (!/^[\w.-]{20,400}$/.test(k)) throw new Error('That does not look like a key from The Movie Database.'); store.data.tmdb = seal(k); } store.save(); return !!store.data.tmdb; } });
-return { kids, preloadStop: () => ahead.stop(), takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, publicProfile, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
+// For saving: the copies of one title as this profile would get them, and the texts of its English subtitles
+const copies = async (who, item, video) => { const p = await findPlay(item, video, who); return { list: p.list, original: p.original, offline: !p.list.length && !p.said.some(x => x.state === 'answered' || x.state > 0) }; };
+async function englishFor(item, video, about) {
+  const e = entry(item), target = video ? e.imdb && video.season ? { type: 'series', id: `${e.imdb}:${video.season}:${video.episode}` } : { type: item.metaType || e.type, id: video.id } : { type: e.type, id: e.imdb || e.ids[0]?.id }, extra = { ...(about.hash && { videoHash: about.hash, videoSize: about.size }), ...(about.file && { filename: about.file }) }, l = (await addons.fetchSubtitles(store.data.addons, target, Object.keys(extra).length ? extra : null)).filter(s => /^en/i.test(s.lang || '') && /^https:/.test(s.url || '')).slice(0, 5), out = [];
+  for (const s of l) { if (out.length === 3) break; const t = await fetch(s.url, { signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.text() : null, () => null); if (t && t.length < 5e6 && /-->|^Dialogue:/m.test(t)) out.push(t); } return out;
+}
+return { copies, englishFor, kids, preloadStop: () => ahead.stop(), takeHistory(id, list) { if (kids.isKid(id)) throw new Error('Kid profiles do not take in YouTube history.'); const n = history.fromAccount(store.profile(id), list); store.save(); return n; }, api, plays, snap, applySnap, rev, publicAddons, publicProfile, seal, unseal, accounts, profile, syncAccount, autoSync, countWatching, addDefault, resetTitles, get current() { return current; }, set current(v) { current = v; } };
 };

@@ -123,6 +123,7 @@ module.exports = function createKidApi(s) {
     if (method === 'openYouTube') { await allowVideo(args[0], k); return run(); }
     if (method === 'toggleList') { const i = args[0]; if (i?.kind === 'youtube') await allowVideo(i.video, k); else await allow(i, k); return run(); }
     if (method === 'continueWatching') { const l = await run(), own = kids.approved(k); return l.filter(r => r.kind === 'youtube' ? k.yt.on && (own.has(r.video.channelId) || data.kidSafe[r.video.id]?.[0]) && kids.looksFine(r.video, k) : allowed(s.entry(r.item), k)); }
+    if (method === 'downloads') { const x = await run(); return { ...x, list: x.list.filter(e => e.state === 'ready' && allowed(s.entry(e.item), k)), kid: true }; } // to watch, never to add or delete
     if (method === 'myList') return (await run()).filter(x => x.kind === 'youtube' ? k.yt.on && kids.looksFine(x.video, k) : allowed(s.entry(x), k));
     if (FREE.has(method)) return run(); throw new Error(ASK);
   }

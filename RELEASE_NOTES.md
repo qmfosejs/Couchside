@@ -1,16 +1,12 @@
-Couchside 1.50
+Couchside 1.51
 
-New theme: Rooftop Dusk
-- A painted city with your real time of day and weather
-- Couch time is four houses whose windows light up as you watch
-- In Music, videos play on a billboard
+Downloads
+- New Download button next to Play: save a movie, an episode, the next 3 or a whole season, and watch without internet
+- See the size first. 10 GB always stays free on your PC
+- The Downloads page shows progress and lets you pause, go on and delete. English subtitles are saved too
+- Only private (https) copies are used, never torrents. If there is none, Couchside says so and you can still stream it
+- Up to 1080p. Want 4K? Settings, Watching, Downloads. You can also delete episodes after watching
+- Kid profiles see only what fits their ratings, and cannot add or delete
 
-Music
-- Recently played: the clock button shows your last 30 songs
-- Move a video from YouTube to Music and back. It goes on from the same spot
-- Picture in picture for the plain video
-- The paper on the desk has a new kind line every hour
-
-Safer updates
-- Your profiles, add-ons and sign-ins are copied before an update changes how they are saved. The copy is kept for 30 days
-- Something wrong with a new version? Settings, More: Go back a version
+Invites
+- Settings, More has a place for an invite from the person who shared Couchside with you. Nothing changes without one

@@ -5,7 +5,7 @@ import { episodePanel } from './episodes.js';
 import { styled, atSpeed } from './styled.js'; import { voices, listenVoices } from './voices.js';
 import { listen, listener, inSong, pack, unpack, RATE } from './ear.js';
 
-function capabilities() {
+export function capabilities() {
   const v = document.createElement('video'), can = t => v.canPlayType(t) !== '';
   const video = ['h264', 'vp8', 'vp9'], audio = ['aac', 'mp3', 'opus', 'vorbis', 'flac'];
   if (can('video/mp4; codecs="hvc1.1.6.L150.B0"')) video.push('h265', 'hevc');
