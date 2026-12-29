@@ -64,12 +64,12 @@ const needAccount = () => { const a = account(profile()); if (!a) throw new Erro
 function resetTitles() { index = new TitleIndex(); kids?.resetPools(); }
 function saveKey(key) { store.data.authKey = key ? d.encrypt(key) : null; sessionKey = key; email = null; }
 let sessionKey = null;
-let wares = null; const asked = new Map(); let askRest = 0; // answers of the last hour, and until when Gemini is left alone
+let wares = null; const asked = new Map(), askModels = new Map(); let askRest = 0; // answers of the last hour, and until when Gemini is left alone
 // Titles that Gemini named, found for real. One that no add-on knows is left out, so nothing made up is ever shown
 async function titlesNamed(list) {
-  const main = store.data.addons.filter(a => a.enabled !== false && /(^|\.)cinemeta\.strem\.io$|^v\d-cinemeta\./.test((() => { try { return new URL(a.url).hostname; } catch { return ''; } })())), out = new Array(list.length); let spare = 4;
+  const main = store.data.addons.filter(a => a.enabled !== false && /(^|\.)cinemeta\.strem\.io$|^v\d-cinemeta\./.test((() => { try { return new URL(a.url).hostname; } catch { return ''; } })())), out = new Array(list.length); let spare = 6;
   const fit = (l, t) => l.filter(e => !addons.isLive(e.type) && (e.type === 'movie') === (t.type === 'movie') && normTitle(e.name) === normTitle(t.name)).map(e => ({ e, off: t.year && parseInt(e.year) ? Math.abs(parseInt(e.year) - t.year) : 1 })).filter(x => x.off <= 2).sort((a, b) => a.off - b.off)[0]?.e;
-  const jobs = list.map((t, i) => [t, i]); await Promise.all(Array.from({ length: 5 }, async () => { for (let j; (j = jobs.shift());) { const [t, i] = j; let e = main.length ? fit(await addons.searchTitles(main, t.name, index).catch(() => []), t) : null; if (!e && (!main.length || spare-- > 0)) e = fit(await addons.searchTitles(store.data.addons, t.name, index).catch(() => []), t); out[i] = e; } }));
+  const jobs = list.map((t, i) => [t, i]); await Promise.all(Array.from({ length: 8 }, async () => { for (let j; (j = jobs.shift());) { const [t, i] = j; let e = main.length ? fit(await addons.searchTitles(main, t.name, index).catch(() => []), t) : null; if (!e && (!main.length || spare-- > 0)) e = fit(await addons.searchTitles(store.data.addons, t.name, index).catch(() => []), t); out[i] = e; } }));
   const had = new Set(); return out.filter(e => e && !had.has(refOf(e)) && had.add(refOf(e)));
 }
 const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
@@ -591,6 +591,12 @@ const api = {
       const [a, b] = await Promise.all([how === 'scene' ? [] : theirs(), how === 'artist' ? [] : others()]), out = how === 'artist' ? a : how === 'scene' ? b : b.length ? M.weave(b, a.slice(0, Math.ceil(b.length / 2))) : []; if (out.length) { if (st) st.at = Date.now(); return out.slice(0, 25); } } // nobody known like them: YouTube's own mix, as below
     const own = await api.musicYours().catch(() => ({ artists: [], all: [] })), lists = (await Promise.all(from.map(id => y.mix(id).then(l => M.familiar(M.songs(l), own.artists), () => [])))).filter(l => l.length); let out = M.arrange(lists, m.taste, recent);
     if (out.length < 5) { const more = await Promise.all([y.related(seed.id).then(l => M.songs(l.filter(v => v.duration)), () => []), y.search(`${seed.artist} songs`).then(l => M.songs(l), () => [])]); out = M.arrange([out, ...more.map(l => M.familiar(l, own.artists))], m.taste, recent); } // no mix for this one
+    // YouTube's mix of a known artist is often nothing but that artist. Then others come from what people play beside it, two for each of theirs
+    if (how !== 'artist') {
+      const none = () => [], mine = l => M.only(l, seed.artist), rest = l => { const own = new Set(mine(l).map(s => s.id)); return l.filter(s => !own.has(s.id)); }; let b = rest(out);
+      if (b.length < 6) b = M.arrange([b, ...(await Promise.all([y.related(seed.id), y.search(`songs like ${seed.title} ${seed.artist}`), y.search(`artists similar to ${seed.artist} songs`)].map(p => p.then(l => rest(M.songs(l.filter(v => v.duration))), none))))], m.taste, recent);
+      if (b.length) out = how === 'scene' ? b : M.weave(b, mine(out).slice(0, Math.ceil(b.length / 2)));
+    }
     if (!out.length) out = M.arrange(lists, m.taste, [seed.id, ...(had || []).slice(-8)]); if (st) st.at = Date.now(); return out.slice(0, 25);
   },
   musicStart(seed) { seed = song(seed); const m = tunes(), was = m.stations.find(s => s.id === seed.id); m.stations = [{ ...was, ...seed, at: Date.now() }, ...m.stations.filter(s => s.id !== seed.id)].slice(0, 24); store.save(); return m.stations; },
@@ -626,13 +632,15 @@ const api = {
     const id = `${kind} ${words.toLowerCase()}`, old = asked.get(id); let got = old && Date.now() - old.at < 36e5 ? old.got : null;
     if (!got) {
       const left = askRest - Date.now(); if (left > 0) throw new Error(`The free Gemini limit is used up for now. Try again in ${left < 90e3 ? 'a minute' : left < 55 * 60e3 ? `${Math.ceil(left / 60e3)} minutes` : left < 90 * 60e3 ? 'an hour' : `${Math.round(left / 36e5)} hours`}.`);
-      try { got = await gemini.find(ai, words, kind); } catch (e) { if (e.rest) askRest = Date.now() + e.rest; throw e; } asked.set(id, { at: Date.now(), got }); if (asked.size > 40) asked.delete(asked.keys().next().value);
+      try { got = await gemini.find(ai, words, kind, undefined, new Date(), askModels); } catch (e) { if (e.rest) askRest = Date.now() + e.rest; throw e; } asked.set(id, { at: Date.now(), got }); if (asked.size > 40) asked.delete(asked.keys().next().value);
     }
     const none = () => [], mixed = (ls, key) => { const out = [], had = new Set(); for (let i = 0; ls.some(l => i < l.length); i++) for (const l of ls) { const x = l[i]; if (x && !had.has(key(x))) { had.add(key(x)); out.push(x); } } return out; };
     if (kind === 'music') return { say: got.say, songs: mixed(await Promise.all(got.searches.map(q => api.musicSearch(q).then(l => l.filter(x => !x.own).slice(0, 10), none))), x => x.id).slice(0, 40) };
     if (kind === 'twitch') { const errs = [], ls = await Promise.all(got.searches.map(q => api.twitchSearch(q).catch(e => { errs.push(e); return []; }))); if (errs.length && errs.length === ls.length) throw errs[0]; return { say: got.say, channels: mixed(ls.map(l => l.slice(0, 8)), x => x.login).slice(0, 24) }; }
-    const y = youtube(profile().id), [titles, videos] = await Promise.all([titlesNamed(got.titles), Promise.all(got.searches.map(q => y.search(q).catch(none))).then(ls => mixed(ls, v => v.id).slice(0, 24))]);
-    return { say: got.say, titles: titles.map(view), videos };
+    const y = youtube(profile().id), [titles, videos, more] = await Promise.all([titlesNamed(got.titles), Promise.all(got.searches.map(q => y.search(q).catch(none))).then(ls => mixed(ls, v => v.id).slice(0, 24)), kind === 'all' ? api.smartSearch(got.plain || words).then(r => r?.items || [], none) : []]);
+    // What came out at another time than asked for goes, by its real year and not by the one Gemini gave
+    const inTime = i => !got.from && !got.to || !parseInt(i.year) || parseInt(i.year) >= (got.from || 0) && parseInt(i.year) <= (got.to || 9999), shown = titles.map(view).filter(inTime), had = new Set(shown.map(i => i.ref));
+    return { say: got.say, titles: shown, more: more.filter(i => !i.live && !had.has(i.ref) && inTime(i)).slice(0, 30), videos };
   },
   // Review summaries, free with a Gemini key: made as a title opens or a little ahead of that, then kept for a month
   reviewState(ref) { const k = store.data.summaries?.[ref]; const ai = unseal(store.data.ai); return { ready: ai?.kind === 'gemini', free: gemini.allowed(d.country), saved: k && !k.none && Date.now() - k.at < 30 * 864e5 ? k : null, none: !!k?.none && k.v === 2 && Date.now() - k.at < 14 * 864e5 }; },

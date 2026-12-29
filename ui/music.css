@@ -50,7 +50,7 @@ body:has(.ytbar) .deck,body:not(.docked):has(.player) .deck{visibility:hidden}
 .room.full.worded .desk{right:34vw}.room.full.worded .words{position:absolute;inset:0 3vw 0 auto;width:28vw;z-index:1}.room.full.worded .desk::after{content:'';position:absolute;inset:0 0 0 auto;width:16%;background:linear-gradient(90deg,#0000,#140d0b)}
 .room:not(.worded):not(.full) .words{display:none}
 .deck.full{background:linear-gradient(#0000,#0b0605e6 55%);border-top:0;box-shadow:none;transition:opacity .4s,transform .4s}
-.desk-still .deck.full{opacity:0;transform:translateY(24px);pointer-events:none}.desk-still .room.full .told,.desk-still .room.full::after{opacity:0}.desk-still,.desk-still *{cursor:none}
+.desk-still .deck.full{opacity:0;transform:translateY(24px);pointer-events:none}.desk-still .room.full .told,.desk-still .room.full::after{opacity:0}.desk-still,.desk-still *{cursor:none!important}
 .desk-full #toasts{bottom:136px}
 @media(prefers-reduced-motion:reduce){.deck.full,.room.full .told,.room.full::after{transition:none;transform:none}}
 .sleeve .label b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.listing .find p{display:none}
@@ -62,3 +62,8 @@ body:has(.ytbar) .deck,body:not(.docked):has(.player) .deck{visibility:hidden}
 /* subscribing sits quietly beside the artist */
 .deck-by{display:flex;align-items:baseline;gap:12px}.deck-by .deck-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.deck-by .btn.sub{flex:none;padding:0;border:0;background:none;box-shadow:none;border-radius:0;min-height:0;font-size:13px;font-weight:600;color:var(--dim);opacity:.8}.deck-by .btn.sub:is(:hover,:focus-visible){color:var(--text);opacity:1;filter:none}.deck-by .btn.sub.on{color:var(--accent)}
 .sleeve .label .long{color:#f3d9a4}
+
+.menu.how.line{width:min(360px,calc(100vw - 24px));max-width:none;padding:12px 8px 10px;display:block;max-height:min(520px,calc(100vh - 180px));overflow:auto}.line h3{font-size:18px;margin:2px 10px 6px}.line h4{font-size:13px;font-weight:600;color:#d9c3a3;margin:10px 10px 2px}.line p{color:#d9c3a3;font-size:14px;margin:6px 10px}.line ol{list-style:none;margin:0;padding:0}.line li{display:flex;align-items:center;border-radius:8px}.line li:hover{background:#ffffff12}
+.menu.how.line .line-song{flex:1;min-width:0;display:flex;align-items:center;gap:11px;padding:6px 8px 6px 10px}.line-song img{width:40px;height:40px;object-fit:cover;border-radius:4px;flex:none;filter:saturate(.8)}.line-song span{display:grid;min-width:0}.line-song :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.line-song b{font-size:15px}.menu.how.line .icon{width:34px;height:34px;padding:0;display:grid;place-items:center;flex:none;color:#d9c3a3;opacity:.55}.menu.how.line .icon:is(:hover,:focus-visible){opacity:1;color:#fff}.line .icon svg{width:17px;height:17px}
+.sleeve:hover .corner.plus,.corner.plus:focus-visible{opacity:1}.sleeve .corner.plus{background:#1d110bcc;color:#f6ead2}.pad .sleeve:focus-within .corner.plus{opacity:1}.found-line{display:flex;align-items:center}.found-line>button:first-child{flex:1;min-width:0}.found button.found-add{width:44px;height:44px;flex:none;padding:0;justify-content:center;opacity:.65}.found button.found-add:is(:hover,:focus-visible){opacity:1}.found-add svg{width:18px;height:18px}
+@media(max-width:1500px){.deck-keys{gap:3px}.deck{gap:16px}.deck-line{min-width:170px}}@media(max-width:1300px){.deck-vol{display:none}}

@@ -683,7 +683,7 @@ function searchPage() {
     const kind = from?.q === q ? from.kind : 'all'; out.replaceChildren(h('p', { class: 'note ask-wait' }, 'Asking Gemini…'), ...kind === 'youtube' ? [row('YouTube', ghosts(true, 5))] : [row('Shows and movies', ghosts())]);
     try {
       const r = await call('ask', q, kind); if (!fresh()) return; const parts = [gem.answerLine(r.say, plain)];
-      if (r.titles.length) parts.push(row('Shows and movies', r.titles.map(posterCard))); if (r.videos.length) parts.push(row('YouTube', r.videos.map(v => videoCard(v)))); if (parts.length === 1) parts.push(h('p', { class: 'note' }, 'None of your add-ons have what Gemini suggested. Try saying it another way.')); out.replaceChildren(...parts);
+      if (r.titles.length) parts.push(row('Shows and movies', r.titles.map(posterCard))); if (r.more?.length) parts.push(row(r.titles.length ? 'More that may fit' : 'Shows and movies', r.more.map(posterCard))); if (r.videos.length) parts.push(row('YouTube', r.videos.map(v => videoCard(v)))); if (parts.length === 1) parts.push(h('p', { class: 'note' }, 'None of your add-ons have what Gemini suggested. Try saying it another way.')); out.replaceChildren(...parts);
     } catch (e) { if (!fresh()) return; toast(e.message); plain(); } // the normal search still answers
   }); const from = toAsk; toAsk = null; main.append(h('div', { class: 'page' }, bar, out)); if (from) queueMicrotask(() => bar.ask(from.q));
 }

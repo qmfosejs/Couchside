@@ -1,6 +1,7 @@
 // The desk on the Music page: a painted scene (ui/assets/themes/lofi-desk, in evening light and in daylight), with a window that follows your weather, a record that really turns, the sleeve, the mug and an old TV.
 const W = 1600, H = 900, SKY = 410, STILL = matchMedia('(prefers-reduced-motion:reduce)');
 // Corners on the picture, from top left around
+import { press, labelInk } from './sleeve.js';
 export const PLACES = { sleeve: [[56, 706], [380, 629], [577, 769], [208, 881]], disc: [[634.5, 546], [981.5, 546], [1009.6, 692], [606.4, 692]], tv: [[1128, 278], [1393, 301], [1391, 505], [1127, 479]], note: [[1163, 628], [1335, 610], [1487, 722], [1293, 760]], mug: [487, 528] };
 // The tonearm: its own picture in three parts that turn around one point. The angles are degrees on the turntable, seen from above
 const ARM = { size: .14, from: [1890, 450], at: [958, 527], needle: [595, 1370], flat: .39, rest: -5, first: 6, last: 26, parts: { weight: [1870, 170, 330, 290], block: [1710, 295, 314, 302], tube: [540, 420, 1340, 970] } };
@@ -84,7 +85,7 @@ export function createDesk({ src = n => `assets/themes/lofi-desk/${n}.webp`, pic
     play(p) { on = !!p; root.classList.toggle('playing', on); wake(); }, progress(f) { at = Number(f) || 0; },
     song(s) { label.children[0].textContent = s?.title || ''; label.children[1].textContent = s?.artist || ''; const [a, b, c] = note.children; a.textContent = ''; b.textContent = s?.title || 'Pick a record'; c.textContent = s?.artist || ''; note.classList.toggle('long', (s?.title || '').length > 22); },
     // The sleeve slides over the one before it. Pictures: addresses, best first
-    cover(...urls) { const l = urls.filter(Boolean), mine = cover.want = Symbol(), old = [...cover.children]; if (!l.length) return old.forEach(e => e.remove()); const i = new Image(); i.alt = ''; let n = 0; i.onerror = () => { if (++n < l.length) i.src = l[n]; }; i.onload = () => { if (cover.want !== mine) return; i.className = 'in'; cover.append(i); i.offsetWidth; i.classList.remove('in'); for (const e of old) { e.classList.add('out'); setTimeout(() => e.remove(), 1000); } }; i.src = l[0]; },
+    cover(...urls) { const l = urls.filter(Boolean), mine = cover.want = Symbol(), old = [...cover.children]; if (!l.length) return old.forEach(e => e.remove()); const i = new Image(); i.alt = ''; let n = 0; i.onerror = () => { if (++n < l.length) i.src = l[n]; }; i.onload = () => { if (cover.want !== mine) return; const p = press(i); p.className = 'in'; cover.append(p); p.offsetWidth; p.classList.remove('in'); labelInk(i.src).then(x => { if (cover.want !== mine) return; label.style.setProperty('--card', x.paper); label.style.setProperty('--ink-on', x.ink); label.classList.add('tinted'); }, () => label.classList.remove('tinted')); for (const e of old) { e.classList.add('out'); setTimeout(() => e.remove(), 1000); } }; i.src = l[0]; },
     // 'off', 'static', 'picture', or 'video' when the app lays a video over it
     screen(s) { screen = s; root.classList.toggle('tv-on', s !== 'off'); wake(); },
     // Where the glass of the TV is on the page: a box around it, and its four corners inside that box

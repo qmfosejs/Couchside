@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu, clipboard, Tray } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialog, safeStorage, powerSaveBlocker, Menu, clipboard, Tray, screen } = require('electron');
 const http = require('http'), fs = require('fs'), path = require('path');
 globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts });
 // Where a link leads, without opening what is there. Links from Torrentio and Comet ask TorBox for the file every time they are used
@@ -298,7 +298,8 @@ const buildApi = () => ({
   openTwitch: async (what, side) => { const p = profile(); if (p.kid) throw new Error('Twitch is not on for this profile.'); await closeStage(); yt.close(); emit('yt-gone'); tw.wide = p.twitchWide || 360; tw.bubbles = p.twitchBubbles !== false; return tw.open(p.id, what || {}, side); },
   closeTwitch: () => { tw.close(); ui.webContents.focus(); }, twitchSide: on => { tw.setSide(on); api.twitchPrefs({ side: on }); }, twitchWidth: px => { tw.setWidth(px); api.twitchPrefs({ wide: tw.wide }); }, twitchFull: on => tw.setFull(on), twitchBubbles: on => { tw.bubbles = !!on; api.twitchPrefs({ bubbles: on }); },
   musicPlay: async (id, at) => { if (profile().kid) throw new Error('Music is not on for this profile.'); return song.open(profile().id, String(id), origin + '/', Number(at) || 0); },
-  musicPlace: r => { song.place(r); }, musicStop: () => { song.close(); },
+  musicPlace: r => { song.place(r); },
+  musicStill(on) { song.still(!!on); const c = screen.getCursorScreenPoint(), b = win.getContentBounds(), a = frame.area(), x = c.x - b.x, y = c.y - b.y - a.y; if (on && win.isFocused() && x >= 0 && y >= 0 && x < a.width && y < a.height) ui.webContents.sendInputEvent({ type: 'mouseMove', x, y }); }, musicStop: () => { song.close(); },
   musicControl: (op, v) => { if (op === 'volume') { const m = profile().music; if (m) { m.volume = Math.min(1, Math.max(0, Number(v) || 0)); store.soon(); } } return song.control(String(op), v); },
   closeYouTube: () => { yt.close(); ui.webContents.focus(); },
   youtubeFullPage: () => yt.fullPage(true),
