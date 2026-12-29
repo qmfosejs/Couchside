@@ -74,9 +74,11 @@ class TitleIndex {
     return entry;
   }
 
+  // Every add-on's picture is kept, a few at most: the first one shows, the others step in when it does not load
+  _pics(e, l) { for (const p of l) if (typeof p === 'string' && /^(https?:|data:image)/.test(p) && p.length < 2000 && p !== e.poster && !(e.posters ||= []).includes(p) && e.posters.length < 4) e.posters.push(p); }
   _fill(e, meta, addon, imdb, year) {
     e.imdb ||= imdb; e.year ||= year;
-    for (const f of ['poster', 'background', 'logo', 'description']) e[f] ||= meta[f] || null;
+    for (const f of ['poster', 'background', 'logo', 'description']) e[f] ||= meta[f] || null; this._pics(e, [meta.poster]);
     if (!e.genres.length) e.genres = [].concat(meta.genres || meta.genre || []).slice(0, 4);
     if (!e.cast.length) e.cast = [].concat(meta.cast || []).slice(0, 6);
     if (!e.director.length) e.director = [].concat(meta.director || []).slice(0, 3);
@@ -87,7 +89,7 @@ class TitleIndex {
   }
 
   _absorb(into, other) {
-    for (const f of ['imdb', 'year', 'poster', 'background', 'logo', 'description', 'rating']) into[f] ||= other[f];
+    for (const f of ['imdb', 'year', 'poster', 'background', 'logo', 'description', 'rating']) into[f] ||= other[f]; this._pics(into, [other.poster, ...other.posters || []]);
     for (const i of other.ids) if (!into.ids.some(x => x.id === i.id && x.type === i.type)) into.ids.push(i);
     for (const s of other.sources) if (!into.sources.includes(s)) into.sources.push(s);
     for (const [k, v] of this.byAlias) if (v === other) this.byAlias.set(k, into);

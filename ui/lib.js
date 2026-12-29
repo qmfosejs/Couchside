@@ -26,8 +26,20 @@ const S = { play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<path d="M6 5h4v14H6z
 export function icon(name) { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"${S[name] ? ' class="solid"' : ''}>${S[name] || P[name]}</svg>`; return t.content.firstChild; }
 export function toast(msg, undo) { const d = h('div', {}, msg, undo && h('button', { class: 'undo', onclick: () => { d.remove(); undo(); } }, 'Undo')); document.querySelector('#toasts').append(d); setTimeout(() => d.remove(), 5000); }
 export const clock = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60) % 60, x = Math.floor(s / 3600); return (x ? x + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+// Where else a title's picture may be found when the first one does not load
+const imdbOf = i => /^tt\d+$/.test(i?.imdb || '') ? i.imdb : i?.ids?.map(x => /^tt\d+/.exec(x.id || '')?.[0]).find(Boolean) || /\btt\d{5,}/.exec(i?.ref || '')?.[0] || null;
+export const covers = i => { const id = imdbOf(i); return [i.poster, ...i.posters || [], id && `https://images.metahub.space/poster/small/${id}/img`]; };
+export const stills = (i, thumb) => { const id = imdbOf(i); return [thumb, i.background, id && `https://images.metahub.space/background/medium/${id}/img`, ...covers(i)]; };
+// Shows the first picture that loads. When none does it looks once more a little later, since most of these are short stumbles
+const good = new Map(); // which one worked, so the next page starts with it
+export function tryPictures(img, list) {
+  const l = [...new Set(list.filter(Boolean))], key = l[0]; let n = 0, again = false; const start = good.get(key); if (start && l.includes(start)) { l.splice(l.indexOf(start), 1); l.unshift(start); }
+  const next = () => { if (++n < l.length) { img.src = l[n]; return; } if (again || !l.length) return img.remove(); again = true; n = 0; img.style.visibility = 'hidden'; setTimeout(() => { if (img.isConnected) { img.removeAttribute('src'); img.src = l[0]; } }, tryPictures.pause); };
+  img.addEventListener('error', next); img.addEventListener('load', () => { if (img.naturalWidth < 20) return next(); img.style.visibility = ''; if (good.size > 2000) good.clear(); good.set(key, l[n]); }); if (l.length) img.src = l[0]; return img;
+}
+tryPictures.pause = 6000;
 export function art(src, alt) {
-  const box = h('div', { class: 'art' }, h('span', { class: 'noart' }, alt));
-  if (src) box.append(h('img', { src, alt: '', loading: 'lazy', onerror: e => e.target.remove() }));
+  const l = [].concat(src || []).filter(Boolean), box = h('div', { class: 'art' }, h('span', { class: 'noart' }, alt));
+  if (l.length) box.append(tryPictures(h('img', { alt: '', loading: 'lazy' }), l));
   return box;
 }

@@ -20,7 +20,7 @@ import { walkthrough, addKitsu } from './welcome.js';
 import { couchTime } from './couch.js';
 import * as stopTimer from './timer.js';
 import { titleStars, videoStars } from './stars.js';
-import { h, icon, call, toast, art, clock } from './lib.js';
+import { h, icon, call, toast, art, clock, stills } from './lib.js';
 import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
@@ -329,7 +329,7 @@ function continueCard(r, refresh) {
   const remove = guard(async () => { await call('forgetProgress', r.key); refresh(); });
   const pct = r.duration ? r.time / r.duration * 100 : 0;
   if (r.kind === 'youtube') return videoCard({ ...r.video, resume: r.time, watched: 0 }, { progress: pct, onRemove: remove });
-  const pic = art(r.video?.thumb || r.item.background || r.item.poster, r.item.name); // always the real picture, whatever the poster style
+  const pic = art(stills(r.item, r.video?.thumb), r.item.name); // always the real picture, whatever the poster style
   if (pct) pic.append(bar(pct));
   const line = r.video ? `Season ${r.video.season}, episode ${r.video.episode}` : r.duration ? `${clock(r.duration - r.time)} left` : '';
   return h('div', { class: 'clipcard' }, h('button', { onclick: guard(async () => { const full = r.video ? await call('details', r.item) : r.item; play(full, r.video, full.videos || [], r.time); }) }, pic,

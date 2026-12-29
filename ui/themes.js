@@ -1,5 +1,5 @@
 // Looks a profile can choose. A theme is a stylesheet scoped to html[data-theme], a few window colors, and optionally its own posters.
-import { h, art, call } from './lib.js';
+import { h, art, call, covers } from './lib.js';
 import { printed, marked } from './print.js';
 import { startLive, stopLive, parkName, relight } from './live.js';
 import { setTone, tone, onTone, deepen } from './tone.js';
@@ -42,7 +42,7 @@ export const posterStyle = () => style.id;
 export const themed = () => now.id;
 
 // The cover of a title, in the style this profile chose, with its small print
-export const posterArt = i => marked(style.draw && !i.live ? style.draw(i) : art(i.poster, i.name), i);
+export const posterArt = i => marked(style.draw && !i.live ? style.draw(i) : art(covers(i), i.name), i);
 
 // ---------- what stands behind the top of Home, whichever rows are shown ----------
 export const homeFront = me => now.id === 'bookshop' ? shop() : now.id === 'live' ? parkName(me.name) : now.id === 'classic' ? h('div', { class: 'cine', 'aria-hidden': 'true' }, h('i', { class: 'cine-night' }), h('i', { class: 'cine-day' }), h('i', { class: 'cine-glow' })) : null;

@@ -458,3 +458,9 @@ t('Gemini search: only what was typed is sent, made-up answers are cleaned, and 
   sent.length = 0; replies = [ok({ error: { message: 'q', details: [{ retryDelay: '30s' }] } }, 429)]; await a.rejects(G.find(ai, 'q', 'all', get), e => e.rest === 60e3 && /used up/.test(e.message)); a.equal(sent.length, 1);
   a.equal(G.restFor({ error: { details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProject' }] }] } }), 3600e3); replies = [say('no json'), say('{"titles":[]}')]; await a.rejects(G.find(ai, 'q', 'all', get), /no idea/); a.equal(G.wanted('{"titles":"x","searches":{}}').titles.length, 0);
 });
+
+t('covers: every add-on\'s picture is remembered, also when two entries turn out to be one', () => {
+  const a = require('node:assert/strict'), { TitleIndex } = require('../src/core/merge'), x = new TitleIndex(), m = (id, poster, o = {}) => ({ id, type: 'series', name: 'Home Repair', releaseInfo: '2013-', poster, ...o }), pics = e => [e.poster, ...e.posters || []];
+  let e = x.add(m('tt1827882', 'https://a.test/1.jpg'), { name: 'A' }); e = x.add(m('tt1827882', 'https://b.test/1.jpg'), { name: 'B' }); e = x.add(m('tt1827882', 'https://a.test/1.jpg'), { name: 'C' }); e = x.add(m('tt1827882', 'javascript:1'), { name: 'D' }); a.deepEqual(pics(e), ['https://a.test/1.jpg', 'https://b.test/1.jpg']);
+  for (let i = 2; i < 12; i++) e = x.add(m('tt1827882', `https://c.test/${i}.jpg`), { name: 'E' }); a.ok(pics(e).length <= 5);
+});

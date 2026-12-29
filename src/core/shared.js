@@ -10,7 +10,7 @@ module.exports = function createShared(d) {
 const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false, reading = false, aheadDay = { day: '', n: 0 }; const plays = new Map(), writing = new Map();
 // ---- shaping data for the interface ----
 const refOf = e => `${group(e.type)}|${e.imdb || e.ids[0].id}`;
-const view = e => ({ ref: refOf(e), type: e.type, name: e.name, live: addons.isLive(e.type), year: e.year, imdb: e.imdb, ids: e.ids, sources: e.sources, poster: e.poster, background: e.background, logo: e.logo, description: e.description, genres: e.genres, rating: e.rating });
+const view = e => ({ ref: refOf(e), type: e.type, name: e.name, live: addons.isLive(e.type), year: e.year, imdb: e.imdb, ids: e.ids, sources: e.sources, poster: e.poster, ...(e.posters?.length && { posters: e.posters }), background: e.background, logo: e.logo, description: e.description, genres: e.genres, rating: e.rating });
 function entry(item) { // an item from the interface, or saved earlier, back to its merged entry
   const found = index.get(item.ref); if (found) return found;
   let e; for (const i of item.ids) e = index.add({ ...item, id: i.id, type: i.type, imdb_id: item.imdb }, null);

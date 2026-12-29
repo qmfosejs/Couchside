@@ -1,6 +1,6 @@
 // The posters of the Travel and Vintage styles: each title's own artwork, pressed as a print, with its name lettered on top.
 // The press itself is in press.js and runs in a worker. A title with no artwork gets a drawn scene of its real place, pressed the same way.
-import { h, call } from './lib.js';
+import { h, call, covers as pictures, tryPictures } from './lib.js';
 import { B, C, E, G, P, L, many, mix, dim, dice, hash, THINGS } from './ink.js';
 import { SKIES, LANDS } from './places.js';
 import { spec } from './facts.js';
@@ -65,7 +65,7 @@ async function owned(i, look, seed) {
   const r = await work({ bytes, look: press, seed }); if (r.error) return null; call('printSave', key, r.inks, new Uint8Array(r.file)).catch(() => { }); return out(r.file, r.inks);
 }
 async function make(i, look, facts) {
-  const seed = hash(i.ref || i.name) % 9973 + 1, urls = i.sample ? [] : look === 'travel' ? [i.background, metahub(i, 'background'), i.poster] : [i.poster, metahub(i, 'poster'), i.background];
+  const seed = hash(i.ref || i.name) % 9973 + 1, urls = i.sample ? [] : look === 'travel' ? [i.background, metahub(i, 'background'), i.poster, ...i.posters || []] : [i.poster, metahub(i, 'poster'), ...i.posters || [], i.background];
   if (look !== 'travel' && !i.sample) { const p = await owned(i, look, seed); if (p) return p; }
   if (look === 'manga') { const url = (await cover(i))?.url, p = url && await one(url, 'cover', seed); if (p) return { ...p, real: true }; }
   for (const url of [...new Set(urls.filter(u => /^https:/.test(u || '')))]) { const p = await one(url, look, seed); if (p) return p; }
@@ -88,7 +88,7 @@ const covers = new Map(), cover = i => { const k = i.ref || i.name; if (!covers.
 function facts(i) { const id = imdbOf(i); if (!id || i.sample) return Promise.resolve(null); if (known.has(id)) return Promise.resolve(known.get(id)); return new Promise(ok => { (waitingFor.get(id) || waitingFor.set(id, []).get(id)).push(ok); if (asked.has(id)) return; asked.add(id); queue ||= setTimeout(async () => { queue = null; const ids = [...waitingFor.keys()].slice(0, 200), got = await call('posterFacts', ids).catch(() => null); for (const x of ids) { const l = waitingFor.get(x) || []; waitingFor.delete(x); if (got) known.set(x, got[x] || null); else asked.delete(x); l.forEach(f => f(got?.[x] || null)); } }, 250); }); }
 const lookOf = (i, kind) => kind === 'travel' ? 'travel' : i.look || ageOf(i.year, i.genres || []);
 export function printed(i, kind) {
-  let look = lookOf(i, kind); const el = h('div', { class: `art printed ${kind} ${look}`, role: 'img', 'aria-label': i.name }, i.poster && h('img', { class: 'before', src: i.poster, alt: '', loading: 'lazy', onerror: e => e.target.remove() }) || h('span', { class: 'noart' }, i.name)), key = `${kind}|${i.look || ''}|${i.ref || i.name}`;
+  let look = lookOf(i, kind); const el = h('div', { class: `art printed ${kind} ${look}`, role: 'img', 'aria-label': i.name }, h('span', { class: 'noart' }, i.name), pictures(i).some(Boolean) && tryPictures(h('img', { class: 'before', alt: '', loading: 'lazy' }), pictures(i))), key = `${kind}|${i.look || ''}|${i.ref || i.name}`;
   const show = async p => { look = p.look; el.classList.toggle('manga', look === 'manga'); el.replaceChildren(h('img', { src: p.src, alt: '' }), ...el.querySelectorAll('.marks')); el.classList.add('pressed'); el.classList.toggle('real', !!p.real); if (p.real) return; await fonts(); const over = h('span', { class: 'print-text' }), put = f => { over.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" aria-hidden="true">${LETTERS[look](spec({ ...i, anime: isAnime(i) }, f), p.inks).replaceAll('"g"', `"g${key.length}${look}"`).replaceAll('url(#g)', `url(#g${key.length}${look})`)}</svg>`; }; put(known.get(imdbOf(i)) || null); el.querySelector('img').after(over); el.classList.add('pressed'); const f = await facts(i); if (f) put(f); };
   if (done.has(key)) { show(done.get(key)); return el; }
   el.__press = async () => { try { if (kind === 'vintage' && !i.sample && !done.has(key) && (isAnime(i) || (i.genres || []).some(g => /animation/i.test(g)))) { const c = await cover(i); if (c?.anime || isAnime(i)) { look = 'manga'; el.classList.remove('pulp', 'litho', 'paperback'); } } const p = done.get(key) || await make(i, look, known.get(imdbOf(i)) || await Promise.race([facts(i), new Promise(r => setTimeout(r, 2500))]) || null); if (done.size > 400) { const [k, v] = done.entries().next().value; done.delete(k); URL.revokeObjectURL(v.src); } p.look = look; done.set(key, p); await show(p); } catch { /* the ordinary poster stays */ } }; eye.observe(el); return el;
