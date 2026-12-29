@@ -1,12 +1,9 @@
-Couchside 1.53
+Couchside 1.54
 
-National park: movie night
-- Music now plays at a campsite. The video runs on a bedsheet between two pines, thrown there by an old projector, and looks like old film
-- The song name is written on the tape of the film reel
-- Sunset, night, morning and day follow your real sun, with rain, snow and fog. The fire burns in the evening and is ash in the morning
-- The moon has its real shape. The fuller it is, the fewer stars you see
-
-Cozy bookshop
-- A new cat, painted in ink and watercolor. It breathes, yawns and flicks its tail
-- Four new flower pots, new flowers and new bees
-- New lettering and warmer text colors that are easier to read
+Backup
+- Settings, You, Backup: everyone’s profiles, lists, ratings, history, music, add-ons, friends and sign-ins in one file, locked with a password you choose
+- On a new PC, press “I have a backup” on the first page and everything is back
+- Bringing one back on a PC you already use? Keep both or use only the backup. You can undo it for 30 days
+- If you like, a fresh one every week in the same place. This is off until you turn it on
+- Nobody can open a backup without its password, not even us. Write it down somewhere safe
+- Downloaded videos are not in it, but their titles are, ready to be downloaded again

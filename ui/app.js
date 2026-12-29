@@ -20,6 +20,8 @@ import { gotMarks, ownPosters } from './print.js'; import { addonPosters, poster
 import { applyTheme, posterStyle, THEMES, posterChoices, posterArt, homeFront } from './themes.js';
 import { pictureField, face as faceOf } from './picture.js';
 import { walkthrough, addKitsu } from './welcome.js';
+import { backupSection, bringBack } from './backup.js';
+const forBackup = () => ({ modal, withParent, confirmBox, faceOf });
 import { couchTime } from './couch.js';
 import * as stopTimer from './timer.js';
 import { titleStars, videoStars } from './stars.js';
@@ -81,7 +83,7 @@ async function welcome(from, canLeave) {
   await lookAtFirefox();
   const w = walkthrough({ root: app, canLeave, guide: () => openFirefoxGuide(), offer: () => !phone && !!firefoxIs?.signed && !firefoxIs.history, phone: phone && { connect: done => connectPanel(listeners, done), after: async () => { const r = await call('profiles'); if (r.profiles.length) { whoPage(); return true; } return false; } }, onBack: fn => onAction(a => a === 'back' ? fn() : !['up', 'down', 'left', 'right', 'accept'].includes(a)),
     create: async name => { const p = await call('createProfile', { name, fresh: true }); me = await call('selectProfile', p.id); applyTheme(me); yt = {}; follows = []; },
-    profile: () => me, done: () => enter(me), bySelf: () => { bySelf = true; whoPage(); }, stremio: async () => (await call('addons')).connected,
+    restore: !phone && (() => bringBack(forBackup())), profile: () => me, done: () => enter(me), bySelf: () => { bySelf = true; whoPage(); }, stremio: async () => (await call('addons')).connected,
     youtube: { load: loadYouTube, state: () => yt, follows: () => follows } });
   w.start(from || (await call('addons')).connected && me ? from || 'youtube' : me ? 'stremio' : 'hello');
 }
@@ -896,7 +898,7 @@ function youtubeSection() {
   draw(); again(); return sec;
 }
 // Settings are folded into groups. Each remembers whether it was open, and a link to one of its parts opens it
-const GROUPS = [['You', 'Profile, password and kids', '#my-settings,#kid-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#poster-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controller and phone', 'What each button does', '[data-g=pad],#phone-settings'], ['Help', 'Setup guide, connection test and problem reports', '#guide,#connection-settings,#report-settings']];
+const GROUPS = [['You', 'Profile, password, kids and backup', '#my-settings,#kid-settings,#backup-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#poster-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controller and phone', 'What each button does', '[data-g=pad],#phone-settings'], ['Help', 'Setup guide, connection test and problem reports', '#guide,#connection-settings,#report-settings']];
 let openGroups = new Set();
 function fold(wrap) {
   try { const t = JSON.parse(localStorage.getItem('test-settings')); if (t) openGroups = new Set(t); } catch { /* as they are */ }
@@ -942,6 +944,7 @@ async function settingsPage() {
     const q = [[0, 'Best available'], [2160, 'Up to 4K'], [1080, 'Up to 1080p'], [720, 'Up to 720p']];
     wrap.replaceChildren(
       h('section', { id: 'my-settings' }, h('h2', {}, 'Your profile'), h('div', { class: 'my-face', style: { '--c': me.color } }, h('span', { class: 'disc' }, faceOf(me)), h('div', {}, h('b', {}, me.name), h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: () => profileForm(me, async () => { me = (await call('profiles')).profiles.find(p => p.id === me.id) || me; applyTheme(me); shell(); go('settings'); }) }, 'Change picture, name or color'))))),
+      !phone && !me.kid && backupSection(forBackup()),
       setupGuide(state),
       h('section', { id: 'stremio-settings' }, h('h2', {}, 'Stremio'), state.connected
         ? [h('p', { class: 'note' }, state.syncProblem || `Your Stremio account is connected. Add-ons you add or remove in Stremio show up here by themselves when you come back to Couchside.${state.syncedAt ? ` Last checked ${new Date(state.syncedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : ''}`), h('p', { class: 'note' }, 'Missing one? Check that the Stremio app is signed in to ', whose(), '. Add-ons installed while Stremio is signed out, or signed in to a different account, stay there and cannot reach Couchside.'), state.skipped?.length ? h('p', { class: 'note' }, `Not usable here, made for older versions of Stremio: ${state.skipped.join(', ')}.`) : '', err, h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: run(async () => { const was = new Set(state.addons.map(x => x.url)), r = await call('stremioSync'), fresh = r.filter(x => !was.has(x.url)).map(x => x.name), who = await call('stremioEmail'); found = fresh.length ? `Added ${fresh.join(', ')}` : `Nothing new in ${who || 'this Stremio account'}`; return r; }, err, () => found) }, 'Refresh add-ons'), h('button', { class: 'btn', onclick: run(() => call('stremioLogout'), err, 'Stremio disconnected') }, 'Disconnect'))]

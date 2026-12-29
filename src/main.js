@@ -32,7 +32,7 @@ const profile = () => shared.profile(), seal = v => shared.seal(v), unseal = v =
 // ---- local page server: gives the interface a real web address, which YouTube's player needs ----
 const UI = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm' };
-const { Ears } = require('./core/ears'), { Downloader } = require('./downloader'), saving = require('./core/downloads'); let downloads = null;
+const { Ears } = require('./core/ears'), { Downloader } = require('./downloader'), saving = require('./core/downloads'), { Backups } = require('./backup'); let downloads = null, backups = null;
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' https: http: data: blob:; media-src * blob:; connect-src *; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve() {
   const server = http.createServer((req, res) => {
@@ -145,10 +145,10 @@ async function saveFile(title, file, text) {
   choosing = true; const r = await dialog.showSaveDialog(win, { title, defaultPath: path.join(app.getPath('downloads'), file) }).finally(() => { choosing = false; });
   if (r.canceled || !r.filePath) return false; fs.writeFileSync(r.filePath, text); return true;
 }
-async function pickFile(title, name, ext) {
+async function pickFile(title, name, ext, most = 5e6) {
   choosing = true; const r = await dialog.showOpenDialog(win, { title, defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name, extensions: [].concat(ext) }] }).finally(() => { choosing = false; });
   if (r.canceled) return null;
-  if (fs.statSync(r.filePaths[0]).size > 5e6) throw new Error('That file is too big to be the right one.');
+  if (fs.statSync(r.filePaths[0]).size > most) throw new Error('That file is too big to be the right one.');
   return fs.readFileSync(r.filePaths[0], 'utf8');
 }
 
@@ -184,6 +184,7 @@ async function closeStage() { const v = stage; if (!v) return; await Promise.rac
 
 
 // What the downloads need from the rest: who may do it, what this PC can play, and a last try in the app's own page before a file counts as finished
+const mayBackup = () => { if (shared.kids.isKid(shared.current) || !shared.current && store.data.profiles.length) throw new Error('Ask a grown-up to do this from their own profile.'); if (store.data.profiles.some(p => p.kid)) shared.kids.mayChange(null, { kid: true }); };
 const needGrown = () => { if (!downloads) throw new Error('Downloads are not available on this PC.'); if (!shared.current || shared.kids.isKid(shared.current)) throw new Error('Ask a grown-up to do this from their own profile.'); }, own = id => { needGrown(); if (!downloads.list.of(shared.current).some(e => e.id === id)) throw new Error('That download is not on your list.'); return true; };
 let canPlay = { video: ['h264', 'vp8', 'vp9'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'] }; const testing = new Map(), takeCaps = c => { const l = x => (Array.isArray(x) ? x : []).filter(y => typeof y === 'string' && y.length < 12).slice(0, 20); if (c?.video && c.audio) canPlay = { video: l(c.video), audio: l(c.audio) }; };
 function tryFile(address) { const id = Math.random().toString(36).slice(2); return new Promise(ok => { const end = x => { clearTimeout(t); testing.delete(id); ok(x); }, t = setTimeout(() => end(false), 30000); testing.set(id, end); ui.webContents.send('event', 'download-test', { id, url: address }); }); }
@@ -252,6 +253,13 @@ const buildApi = () => ({
   ownerCopy(id) { clipboard.writeText(owner.message(id)); },
   ownerCopyKeys() { const s = owner.state(); clipboard.writeText([s.pub, s.spare].filter(Boolean).join('\n')); },
   ownerTurn: (id, off) => owner.turn(id, off),
+  // Backups. For grown-ups: from their own page, or on a PC where nobody has a profile yet
+  backupState: () => { if (shared.kids.isKid(shared.current)) return null; return backups.state(); },
+  backupMake(pw, weekly) { mayBackup(); return backups.make(pw, !!weekly, async name => { choosing = true; const r = await dialog.showSaveDialog(win, { title: 'Save your Couchside backup', defaultPath: path.join(process.env.OneDrive && fs.existsSync(process.env.OneDrive) ? process.env.OneDrive : app.getPath('documents'), name), filters: [{ name: 'Couchside backup', extensions: ['couchside'] }] }).finally(() => { choosing = false; }); return r.canceled || !r.filePath ? null : r.filePath; }); },
+  backupStop() { mayBackup(); return backups.stopWeekly(); },
+  async backupLook(pw) { mayBackup(); const text = await pickFile('Choose your Couchside backup', 'Couchside backup', 'couchside', 100e6); return text === null ? null : backups.look(text, pw); },
+  backupBring(o) { mayBackup(); return backups.bring(o); },
+  backupUndo() { mayBackup(); return backups.undo(); },
   ownerBackup: pw => owner.backup(pw, t => saveFile('Save the backup of your signing key', 'Couchside invite backup.json', t)),
   async ownerRestore(pw, spare) { const t = await pickFile('Choose your invite backup', 'Couchside invite backup', 'json'); return t ? owner.restore(t, pw, spare === true) : owner.state(); },
   ownerList: sure => owner.list(t => saveFile('Save the list for GitHub', 'invites.json', t), sure === true),
@@ -391,13 +399,14 @@ app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.
 app.on('window-all-closed', () => app.quit());
 let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } post?.stop(); reports?.stop(); discord?.stop(); store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
 
+const seals = { encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null };
 app.whenReady().then(async () => {
   // Data that cannot be opened is never taken for empty data
   for (;;) try { store = new Store(path.join(app.getPath('userData'), 'couchside.json'), { numbered: true }); break; } catch (e) { if (e.code !== 'LOCKED') throw e; if (dialog.showMessageBoxSync({ type: 'info', title: 'Couchside', message: 'Couchside cannot open its saved data right now', detail: 'Another program is using it, such as a virus scanner or a backup. Nothing is lost. Wait a moment, then try again.', buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return app.exit(0); }
   const kept = n => path.join(app.getPath('userData'), n);
   shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
-    encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null,
+    ...seals,
     async youtubePage(id, url) {
       const ses = partition(id); await protect(ses); const r = await ses.fetch(url, { credentials: 'include', signal: AbortSignal.timeout(20000), headers: { 'accept-language': 'en-US,en;q=0.9' } });
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
@@ -416,6 +425,9 @@ app.whenReady().then(async () => {
   startEntry(app.getPath('userData')); api = buildApi(); origin = await serve();
   const fake = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_FAKE_NET ? require(process.env.COUCHSIDE_FAKE_NET) : {}; // tests only: a made-up internet
   try { downloads = new Downloader({ dir: path.join(app.getPath('userData'), 'downloads'), find: (who, item, video) => shared.copies(who, item, video), subs: (item, video, about) => shared.englishFor(item, video, about), test: (u, b) => b.help ? tryHelped(origin + u) : tryFile(origin + u), help: () => player.installed(), caps: () => canPlay, emit: () => emit('downloads'), awake: holdSleep, ...fake }); setTimeout(() => downloads.next(), 8000); app.on('will-quit', () => downloads.close()); } catch { downloads = null; }
+  backups = new Backups({ store, dir: app.getPath('userData'), entry: path.join(app.getPath('userData'), 'entry.json'), saved: () => downloads?.list || null, encrypt: seals.encrypt, decrypt: seals.decrypt, app: app.getVersion(), tell: what => emit('backup', what),
+    // Everything starts again with the new data. Nothing of the old may be written on the way out
+    restart() { store.flush(); store.save = store.soon = store.flush = () => { }; if (downloads) downloads.list.save = () => { }; setTimeout(() => { if (!process.env.COUCHSIDE_DATA) app.relaunch(); app.exit(0); }, 900); } }); backups.start();
   const own = session.defaultSession;
     // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
   const plain = (d, h) => { if (d.resourceType === 'media') for (const k of Object.keys(h)) if (/^origin$/i.test(k)) delete h[k]; return h; };

@@ -64,4 +64,4 @@ function expire(first, data, { now = Date.now(), steps = STEPS } = {}) {
   for (let n = steps.at(-1).to - 1; n >= 1; n--) { const f = fileOf(first, n), dir = path.dirname(f), name = path.basename(f); for (const x of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (x === name || x === name + '.bak' || x === name + '.tmp' || x === name + '.damaged' || x.startsWith(name + '.damaged-')) fs.rmSync(path.join(dir, x), { force: true }); }
   data.upgrade = { at: u.at, over: true }; return true;
 }
-module.exports = { open, expire, climb, tidyRows, writeWhole, fileOf, parse, readText, STEPS, LATEST, KEEP };
+module.exports = { open, expire, climb, join, tidyRows, writeWhole, fileOf, parse, readText, STEPS, LATEST, KEEP };

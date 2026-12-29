@@ -7,7 +7,7 @@ export async function addKitsu() {
   await call('addAddon', a.url); return true;
 }
 
-export function walkthrough({ root, onBack, create, profile, done, bySelf, stremio, youtube, canLeave, phone, guide, offer }) {
+export function walkthrough({ root, onBack, create, profile, done, bySelf, restore, stremio, youtube, canLeave, phone, guide, offer }) {
   let trail = [], timer = null, alive = true, chosen = null; // channels followed so far
   // Problem reports are a question for each PC, asked here once. Whoever skips setup finds it in Settings
   let ask = false; if (!phone) call('reportsState').then(r => { ask = r.on === null && !r.own; }, () => { });
@@ -41,7 +41,7 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, strem
 
   const screens = {
     hello: () => ({ part: -1, title: 'Welcome to Couchside', text: phone ? 'Your shows, movies and YouTube, all in one place. If Couchside is on your PC, the phone can copy everything from it, accounts included.' : 'Your shows, movies and YouTube, all in one place. Let’s set it up together, one small step at a time. It takes about 10 minutes, and nothing you press here can break your computer.',
-      buttons: [phone && { label: 'I use Couchside on a PC', act: () => show('pc') }, { label: phone ? 'Start fresh on this phone' : 'Let’s start', act: () => show('name') }, !phone && { label: 'I’ll set it up myself', quiet: true, act: () => { stop(); bySelf(); } }] }),
+      buttons: [phone && { label: 'I use Couchside on a PC', act: () => show('pc') }, { label: phone ? 'Start fresh on this phone' : 'Let’s start', act: () => show('name') }, restore && { label: 'I have a backup', act: async () => restore() }, !phone && { label: 'I’ll set it up myself', quiet: true, act: () => { stop(); bySelf(); } }] }),
     pc: () => ({ part: -1, title: 'Bring it over from your PC', text: 'Everything you set up there comes across: people, lists, accounts and what you were watching. This phone becomes its remote too.', body: phone.connect(async () => { stop(); if (!await phone.after()) { alive = true; show('name'); } }) }),
     name: () => { const f = field('Your first name', { maxlength: '24' }), i = f.querySelector('input'); return { part: 0, title: 'What’s your name?', text: 'Everyone in your home can have their own page. This one is yours.', fields: [f], submit: 'Next', onSubmit: async () => { if (!i.value.trim()) throw new Error('Type your first name in the box, then press Next.'); await create(i.value); trail = []; show(await stremio() ? 'youtube' : 'stremio'); } }; },
 
