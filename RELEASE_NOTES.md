@@ -1,12 +1,11 @@
-Couchside 1.51
+Couchside 1.52
 
-Downloads
-- New Download button next to Play: save a movie, an episode, the next 3 or a whole season, and watch without internet
-- See the size first. 10 GB always stays free on your PC
-- The Downloads page shows progress and lets you pause, go on and delete. English subtitles are saved too
-- Only private (https) copies are used, never torrents. If there is none, Couchside says so and you can still stream it
-- Up to 1080p. Want 4K? Settings, Watching, Downloads. You can also delete episodes after watching
-- Kid profiles see only what fits their ratings, and cannot add or delete
+Watch history
+- New History button on Home, Shows and Movies: everything you watched, by month, with one line per show, like 12 of 60 episodes
+- Filter it with words: anime, comedy movies, liked, completed, or a name
+- What you watched before is filled in as far as Couchside still knows it
 
-Invites
-- Settings, More has a place for an invite from the person who shared Couchside with you. Nothing changes without one
+At a glance
+- Small icons on covers: a half circle is in progress, a check is completed. Green means you liked it, red that you did not
+- A show's page tells how many episodes you watched. Press the check beside an episode, or mark all of them at once
+- When a movie or the last episode of a show ends, Couchside asks if you liked it. Your answer improves your recommendations

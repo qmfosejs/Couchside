@@ -1,6 +1,6 @@
 {
   "name": "couchside",
-  "version": "1.51.0",
+  "version": "1.52.0",
   "updates": "qmfosejs/couchside",
   "entry": {
     "keys": [
@@ -17,7 +17,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js test/downloads.test.js"
+    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js test/downloads.test.js test/watched.test.js"
   },
   "author": "Brandon",
   "license": "UNLICENSED",

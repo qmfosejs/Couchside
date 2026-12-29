@@ -2,6 +2,7 @@ import { calendarPage, remindButton, loadReminders, isListed, whenLine } from '.
 import * as gem from './ask.js';
 import { entrySections } from './entry.js';
 import * as dls from './downloads.js';
+import * as seen from './watched.js';
 import { kidPages, kidShell, kidSection, timeUp, withParent, askCode, hideFromKids, KID_TABS } from './kids.js';
 import * as notes from './notes.js';
 import * as party from './party.js';
@@ -43,7 +44,7 @@ listeners.mini = m => {
 let nowYouTube = null; // the open video's bar and sidebar, kept while it floats
 listeners.marks = gotMarks; listeners['addon-posters'] = posterNews;
 listeners['yt-gone'] = () => nowYouTube?.dispose();
-listeners['stage-closed'] = () => { tvBtn.style.display = 'none'; if (playedFrom?.isConnected) playedFrom.focus(); refreshAfterWatching(); };
+listeners['stage-closed'] = () => { tvBtn.style.display = 'none'; if (playedFrom?.isConnected) playedFrom.focus(); refreshAfterWatching(); if (me && !me.kid && !phone) seen.refresh(); };
 listeners['play-youtube'] = v => watchYouTube(v, 0);
 listeners['addons-changed'] = ({ added = [], removed = [], problem }) => {
   if (!me) return; const some = l => l.length > 2 ? `${l.length} add-ons` : l.join(' and ');
@@ -97,6 +98,7 @@ const openFirefoxGuide = at => firefoxGuide({ at, modal, listeners, name: me.nam
 async function lookAtFirefox() { if (phone) return; firefoxIs = await call('firefoxState').catch(() => null); startFirefox.on = !!firefoxIs?.start; notes.refresh(); }
 notes.setup({ watch: v => watchYouTube(v, 0), modal: (...a) => modal(...a), details: i => details(i), updateForm: () => updateForm(), update: () => update, guide: () => openFirefoxGuide().catch(e => toast(e.message)), offer: () => !phone && !!firefoxIs?.signed && !me?.hidden?.includes('youtube'), goCalendar: () => { closeSheets(); go('calendar'); }, more: () => phone ? [] : party.notices(() => { closeSheets(); go('friends'); }) });
 if (!phone) dls.setup({ listeners, modal: (...a) => modal(...a), go: (id, over) => { if (over) closeSheets(); go(id); }, play: (item, video, more) => play(item, video, more, 0) });
+seen.setup({ go: id => go(id), open: i => details(i), rateButtons: (...a) => rateButtons(...a), rate: async (w, v) => { const n = await call('rate', w, v); if (n) ratings[w.key] = n; else delete ratings[w.key]; } }); listeners['ask-liked'] = i => { if (me && !me.kid) setTimeout(async () => { await seen.refresh(); seen.askLiked(i); }, 900); };
 gem.setup({ me: () => me, phone, modal: (...a) => modal(...a), setting: s => toSetting(s) });
 if (!phone) party.setup({ me: () => me, modal: (...a) => modal(...a), confirmBox: (...a) => confirmBox(...a), listeners, notes: () => notes.refresh(), addonsChanged: () => { if (page === 'settings') go('settings'); }, goFriends: () => { closeSheets(); go('friends'); }, open: openTogether, look: c => c.kind === 'youtube' ? watchYouTube(c.video, 0) : details({ poster: null, ...c.item }) });
 // Opens what the party is watching, found with this person's own add-ons
@@ -160,7 +162,7 @@ async function enter(p) {
   const opened = await unlock(p).catch(e => { toast(e.message); return null; }); if (!opened) return; me = opened; gem.refresh(); document.body.classList.toggle('kid-on', !!me.kid); document.body.classList.toggle('novotes', !me.votes);
   applyTheme(me); ownPosters(); // each profile has its own look, color and posters
   if (phone || me.kid) noGreeting(); else hello(me);
-  yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));
+  yt = {}; ytSigned = false; follows = []; loadYouTube(); ratings = await call('ratings').catch(() => ({})); if (!me.kid) await seen.refresh(); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref));
   if (me.kid) { await kidStart(); go('home'); if (me.up) kidUp(); return; }
   call('kidList').then(l => { anyKids = l.length > 0; }, () => { }); await loadReminders(); shell(); go('home'); if (!phone) party.start().then(notes.refresh); notes.refresh(); loadBells(); setTimeout(ringBells, 25e3); lookAtFirefox(); const who = me.id; setTimeout(() => { if (me?.id === who) call('calendar', true).then(notes.refresh, () => { }); }, 8000);
   if (me.fresh && !me.kid) { const close = modal(h('h2', {}, `Hi ${me.name}`), h('p', { class: 'note' }, 'Want some help setting up your page? It goes one small step at a time.'), h('div', { class: 'actions' }, h('button', { class: 'btn main', 'data-first': '', onclick: () => { close(); welcome(null, true); } }, 'Yes, show me how'), h('button', { class: 'btn', onclick: () => { close(); call('setupDone'); } }, 'No thanks'))); }
@@ -210,7 +212,7 @@ function go(id) {
   page = id; browseToken++; main.scrollTop = 0; main.classList.remove('named');
   for (const b of document.querySelectorAll('[data-tab]')) b.dataset.tab === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   main.replaceChildren(); if (kid) { (kid[id] || kid.home)(); if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true }); return; }
-  ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, music: () => tunes.page(main), twitch: () => streams.page(main), list: listPage, downloads: () => dls.page(main), friends: () => party.friendsPage(main), calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
+  ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, music: () => tunes.page(main), twitch: () => streams.page(main), list: listPage, downloads: () => dls.page(main), watched: () => seen.page(main), friends: () => party.friendsPage(main), calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
   if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true });
 }
 onAction((a, again) => {
@@ -225,7 +227,7 @@ onAction((a, again) => {
 
 // ---------- cards ----------
 const where = i => i.sources?.length > 2 ? `${i.sources[0]} and ${i.sources.length - 1} more` : (i.sources || []).join(', ');
-const posterCard = i => h('button', { class: 'poster', 'data-ref': i.ref, title: i.sources?.length ? `From ${i.sources.join(', ')}` : null, onclick: () => details(i) }, posterArt(i), h('div', { class: 'under' }, h('b', {}, i.name), h('span', {}, [i.year, i.type === 'movie' ? 'Movie' : i.type === 'series' ? 'Show' : null].filter(Boolean).join(', ')), titleStars(i)));
+const posterCard = i => { const c = h('button', { class: 'poster', 'data-ref': i.ref, title: i.sources?.length ? `From ${i.sources.join(', ')}` : null, onclick: () => details(i) }, posterArt(i), h('div', { class: 'under' }, h('b', {}, i.name), h('span', {}, [i.year, i.type === 'movie' ? 'Movie' : i.type === 'series' ? 'Show' : null].filter(Boolean).join(', ')), titleStars(i))); seen.dress(c); return c; };
 const bar = p => p > 0 && h('div', { class: 'bar' }, h('i', { style: { width: Math.min(100, p) + '%' } }));
 
 // ---------- saving YouTube videos ----------
@@ -475,7 +477,7 @@ function helloChip() {
 async function browsePage(type) {
   const id = type || 'home', token = ++browseToken, b = board(id, me), slots = [], live = () => token === browseToken, home = !type;
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
-  const front = home && homeFront(me); if (front) main.append(front); main.append(editRows(b, id), home ? '' : serviceLine(), b.el); if (home) main.append(helloChip()); main.cont = slots;
+  const front = home && homeFront(me); if (front) main.append(front); main.append(editRows(b, id), me.kid ? '' : seen.button(type || null), home ? '' : serviceLine(), b.el); if (home) main.append(helloChip()); main.cont = slots;
   // Every title has one place on the page: the row that comes first keeps it, whichever loads first
   const owner = new Map(), claim = (rank, refs) => { for (const r of refs) { const was = owner.get(r); if (was !== undefined && was < rank) continue; if (was !== undefined && was > rank) for (const c of b.el.querySelectorAll(`[data-claim="${was}"] [data-ref="${CSS.escape(r)}"]`)) { const row = c.closest('.row'); (c.closest('.rated') || c).remove(); if (!row.querySelector('.poster,.clipcard')) row.remove(); } owner.set(r, rank); } }, free = (rank, ref) => !owner.has(ref) || owner.get(ref) === rank;
   let shown = 0; const jobs = [];
@@ -711,14 +713,14 @@ async function details(item) {
     const label = on => listBtn.replaceChildren(icon(on ? 'check' : 'plus'), on ? 'On my list' : 'Add to my list'); label(d.inList);
     const seasons = [...new Set(d.videos.map(v => v.season))].sort((a, b) => (a || 999) - (b || 999)), eps = h('div', { class: 'eps' });
     let cur = d.last?.video?.season ?? seasons[0];
-    const showSeason = s => { cur = s; for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.s === String(s))); eps.replaceChildren(...d.videos.filter(v => v.season === s).map(v => { const p = d.progress[v.id], pic = art(v.thumb, String(v.episode)); if (p?.duration) pic.append(bar(p.time / p.duration * 100)); if (v.filler) pic.append(fillMark()); return h('button', { class: 'ep', onclick: () => play(d, v, d.videos, p && p.time / p.duration < 0.93 ? p.time : 0) }, pic, h('div', {}, h('b', {}, `${v.episode}. ${v.name || 'Episode ' + v.episode}`), v.overview && h('p', { class: 'clip' }, v.overview))); })); };
+    const showSeason = s => { cur = s; for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.s === String(s))); eps.replaceChildren(...d.videos.filter(v => v.season === s).map(v => { const p = d.progress[v.id], pic = art(v.thumb, String(v.episode)); if (p?.duration) pic.append(bar(p.time / p.duration * 100)); if (v.filler) pic.append(fillMark()); const one = h('button', { class: 'ep', onclick: () => play(d, v, d.videos, p && p.time / p.duration < 0.93 ? p.time : 0) }, pic, h('div', {}, h('b', {}, `${v.episode}. ${v.name || 'Episode ' + v.episode}`), v.overview && h('p', { class: 'clip' }, v.overview))); return phone || me.kid ? one : seen.tick(d, v, one); })); };
     const tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Seasons' }, seasons.map(s => h('button', { 'data-s': String(s), onclick: () => showSeason(s) }, s ? `Season ${s}` : 'Specials')));
     // Anime: episodes that are not part of the original story can be left out, here and in “Next episode”
     const fill = h('div', { class: 'filler' }), fillBtn = f => { const b = h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(f.hide), 'aria-label': 'Hide filler episodes', onclick: guard(async () => { await call('fillerHide', d.ref, !f.hide); await sheet.refresh(); sheet.querySelector('.filler .toggle')?.focus(); }) }); fill.replaceChildren(b, h('span', {}, h('b', {}, 'Hide filler episodes'), h('small', {}, `${f.count} ${f.count === 1 ? 'episode is' : 'episodes are'} not part of the original story${f.hide ? ', and left out' : ', marked with '}`, f.hide ? '' : fillMark()))); };
     if (d.filler) fillBtn(d.filler); else if (d.anime && !phone && d.videos.length > 1) call('filler', { type: d.type, name: d.name, year: parseInt(d.year) || null, imdb: d.imdb, ids: d.ids, ref: d.ref }).then(n => { if (!n || !fill.isConnected) return; sheet.refresh(); }).catch(() => { });
     body.replaceChildren(heroBlock(d, h('div', { class: 'facts' }, [String(d.year || '').replace(/[-–]$/, ''), d.runtime, d.rating && `IMDb ${d.rating}`, d.genres?.join(', ')].filter(Boolean).map(x => h('span', {}, String(x)))), h('p', { class: 'clip', style: { '-webkit-line-clamp': '5' } }, d.description || ''),
-      h('div', { class: 'actions' }, playButton(d), !phone && !me.kid && dls.button(d, () => resumePoint(d).video), phone && pcLinked && pcButton(() => ({ item: { ...d, videos: undefined }, video: d.type === 'movie' ? null : d.last?.video || d.videos.find(v => v.season > 0) || null, at: d.last?.time || 0 })), listBtn, !phone && !d.live && ['movie', 'series', 'anime'].includes(d.type) && party.shareButton(() => { const v = resumePoint(d); return { kind: 'title', item: { type: d.type, name: d.name, year: parseInt(d.year) || null, imdb: d.imdb, ids: d.ids, ref: d.ref }, video: v.video || null, art: d.background || d.poster || null }; }, () => { const v = resumePoint(d); play(d, v.video, d.videos || [], v.time); }), rateButtons(() => { const { videos, progress, last, ...keep } = d; return { key: d.ref, kind: 'title', item: { ...keep, year: parseInt(d.year) || null } }; }, 'btn thumb').els, anyKids && h('button', { class: 'btn', onclick: guard(() => hideFromKids({ modal, d })) }, 'Kids'), (isListed(d.ref) || coming(d)) && remindButton(d, null, notes.refresh), d.trailer && h('button', { class: 'btn', onclick: () => watchYouTube({ id: d.trailer, title: `${d.name} trailer`, channel: '', thumb: d.background, trailer: true }, 0) }, 'Trailer')),
-      soonLine(d), d.sources?.length ? h('p', { class: 'note' }, `Found in ${where(d)}`) : null), ...aboutTitle(d), reviewSummary(d), ...seasons.length ? [fill, tabs, eps] : [], reviewsRow(d));
+      h('div', { class: 'actions' }, playButton(d), !phone && !me.kid && dls.button(d, () => resumePoint(d).video), phone && pcLinked && pcButton(() => ({ item: { ...d, videos: undefined }, video: d.type === 'movie' ? null : d.last?.video || d.videos.find(v => v.season > 0) || null, at: d.last?.time || 0 })), listBtn, !phone && !d.live && ['movie', 'series', 'anime'].includes(d.type) && party.shareButton(() => { const v = resumePoint(d); return { kind: 'title', item: { type: d.type, name: d.name, year: parseInt(d.year) || null, imdb: d.imdb, ids: d.ids, ref: d.ref }, video: v.video || null, art: d.background || d.poster || null }; }, () => { const v = resumePoint(d); play(d, v.video, d.videos || [], v.time); }), rateButtons(() => { const { videos, progress, last, ...keep } = d; return { key: d.ref, kind: 'title', item: { ...keep, year: parseInt(d.year) || null } }; }, 'btn thumb').els, anyKids && h('button', { class: 'btn', onclick: guard(() => hideFromKids({ modal, d })) }, 'Kids'), !phone && !me.kid && !d.live && seen.summary(d, sheet.refresh), (isListed(d.ref) || coming(d)) && remindButton(d, null, notes.refresh), d.trailer && h('button', { class: 'btn', onclick: () => watchYouTube({ id: d.trailer, title: `${d.name} trailer`, channel: '', thumb: d.background, trailer: true }, 0) }, 'Trailer')),
+      !phone && !me.kid ? seen.progress(d) : null, soonLine(d), d.sources?.length ? h('p', { class: 'note' }, `Found in ${where(d)}`) : null), ...aboutTitle(d), reviewSummary(d), ...seasons.length ? [fill, tabs, eps] : [], reviewsRow(d));
     if (seasons.length) showSeason(cur);
     if (sheet.contains(document.activeElement) || document.activeElement === document.body) sheet.querySelector('[data-first]')?.focus({ preventScroll: true });
   };

@@ -23,7 +23,7 @@
 @media (prefers-reduced-motion:reduce){.live-clouds{animation:none}.live canvas{transition:none}}
 /* words over the scene always sit on paper */
 [data-theme=live] .board .row:not(.couch)>header{width:fit-content;margin-left:calc(var(--edge) - 14px);padding:6px 14px;border-radius:7px;background:color-mix(in srgb,var(--bg) 88%,#0000)}[data-theme=live] .board .row:not(.couch)>.note{width:fit-content;margin-left:calc(var(--edge) - 14px);padding:6px 14px;border-radius:7px;background:color-mix(in srgb,var(--bg) 88%,#0000);color:var(--text)}
-[data-theme=live] .page .board .row:not(.couch)>:is(header,.note){margin-left:-14px}[data-theme=live] .follow{color:color-mix(in srgb,var(--accent) 45%,var(--text))}[data-theme=live] .edit-rows{background:color-mix(in srgb,var(--bg) 90%,#0000);color:var(--text)}[data-theme=live] .btn.quiet{color:var(--text)}[data-theme=live] .len{color:#fff}[data-theme=live] .cal-cell.past{opacity:1}[data-theme=live] .cal-cell.past .num{color:var(--dim)}[data-theme=live] .cal-cell.past .minis{opacity:.45}
+[data-theme=live] .page .board .row:not(.couch)>:is(header,.note){margin-left:-14px}[data-theme=live] .follow{color:color-mix(in srgb,var(--accent) 45%,var(--text))}[data-theme=live] :is(.edit-rows,.history-btn){background:color-mix(in srgb,var(--bg) 90%,#0000);color:var(--text)}[data-theme=live] .btn.quiet{color:var(--text)}[data-theme=live] .len{color:#fff}[data-theme=live] .cal-cell.past{opacity:1}[data-theme=live] .cal-cell.past .num{color:var(--dim)}[data-theme=live] .cal-cell.past .minis{opacity:.45}
 [data-theme=live] :is(.sheet,.page,.modal) .clip,[data-theme=live] .facts{color:var(--text)}[data-theme=live] .sheet .hero .bg:after{background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 95%,#0000) 5%,color-mix(in srgb,var(--bg) 86%,#0000) 45%,#0000 78%)}
 
 /* the park's name, lettered straight on the sky */
@@ -31,7 +31,7 @@
 .park-name b{font-weight:800;font-size:clamp(20px,min(3vw,calc((100vw - 620px)/var(--n)/.92)),44px);line-height:1.05;letter-spacing:.03em}.park-name span{position:absolute;left:0;right:0;bottom:calc(100% + 1px);white-space:nowrap;font-weight:700;font-size:clamp(12px,.900vw,14px);letter-spacing:.08em}
 [data-theme=live] main.named .couch{padding-top:calc(134px + clamp(36px,6.200vw,96px))}[data-theme=live] main.named .board:not(:has(>.couch:first-child)){padding-top:min(46vh,430px)}[data-theme=live] main.named .board>[data-row=hero]:first-child{padding-top:0}[data-theme=live] main.named .board>.couch:not(:first-child){padding-top:26px}
 /* the weather, the name and Edit rows share one middle line */
-[data-theme=live] :is(.live-chip,.edit-rows){top:134px;transform:translateY(-50%)}
+[data-theme=live] :is(.live-chip,:is(.edit-rows,.history-btn)){top:134px;transform:translateY(-50%)}
 @media (max-width:1000px){.park-name{top:212px}[data-theme=live] main.named .couch{padding-top:250px}.park-name b{font-size:clamp(20px,calc(86vw/var(--n)/.92),44px)}}
 /* what grows there */
 .plants .tub svg{filter:drop-shadow(0 4px 4px #0003)}.plants .grown{transform-box:fill-box;transform-origin:50% 30%}.plants .pour .grown{opacity:0;transform:scale(.2)}.plants .pour.go .grown{opacity:1;transform:none;transition:transform .6s cubic-bezier(.3,1.500,.5,1) var(--d),opacity .3s var(--d)}

@@ -292,6 +292,7 @@ const buildApi = () => ({
     await stage.webContents.loadURL(origin + '/play.html'); handover = false; if (stage && mini.view !== stage && win.isFocused()) stage.webContents.focus();
   },
   stageParams: () => stageParams,
+  askLiked: item => { if (item?.ref && item.name) ui.webContents.send('event', 'ask-liked', item); }, // the page of the menus asks, when the player is gone
   stageClosed: () => { dropStage(stage); setTimeout(tidySaved, 2500); },
   stageYouTube(v) { dropStage(stage); emit('play-youtube', v); },
   // Going back to the menus: whatever is playing keeps going in the small window. Returns false when nothing is playing, or the profile turned this off.

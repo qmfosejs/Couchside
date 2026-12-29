@@ -1,7 +1,7 @@
 'use strict';
 // Everything Couchside does that is the same on a PC and on a phone. Each app passes in its own way of
 // saving secrets, reaching YouTube and playing video.
-const addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
+const watched = require('./watched'), addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
@@ -282,6 +282,7 @@ const api = {
     if (m) for (const f of ['background', 'logo', 'description', 'poster']) e[f] ||= m[f] || null;
     const vids = episodesOf(m);
     const f = fillerOf(e), hidden = f.hide ? vids.filter(v => f.ids.has(v.id)) : [];
+    if (watched.count(p, refOf(e), vids, { genres: m?.genres, anime: m ? filler.isAnime(m) || !!e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)) : undefined })) store.soon();
     const trailer = m?.trailerStreams?.[0]?.ytId || m?.trailers?.[0]?.source || null;
     return {
       ...view(e), metaType: m?.type || e.type, videos: m?.type === 'movie' ? [] : hidden.length ? vids.filter(v => !f.ids.has(v.id)) : f.ids.size ? vids.map(v => f.ids.has(v.id) ? { ...v, filler: true } : v) : vids, trailer, anime: filler.isAnime(m) || !!m && e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)), filler: f.ids.size ? { hide: f.hide, count: f.ids.size } : null,
@@ -289,7 +290,7 @@ const api = {
       about: { directors: [].concat(m?.director || []).slice(0, 3), writers: [].concat(m?.writer || []).slice(0, 4), awards: m?.awards || null, country: m?.country || null, released: m?.released || null, status: m?.status || null }, year: m?.releaseInfo || e.year,
       rating: m?.imdbRating || e.rating, genres: (m?.genres || m?.genre || e.genres || []).slice(0, 4), defaultVideoId: m?.behaviorHints?.defaultVideoId || null,
       inList: p.list.some(x => x.ref === refOf(e)), progress: Object.fromEntries(Object.values(p.progress).filter(r => r.kind === 'mark' && r.ref === refOf(e)).map(r => [r.videoId || 'movie', { time: r.time, duration: r.duration, at: r.at }])),
-      last: p.progress[`title:${refOf(e)}`] || null,
+      last: p.progress[`title:${refOf(e)}`] || null, watched: api.watchedOne(refOf(e)),
     };
   },
 
@@ -409,7 +410,12 @@ const api = {
   async subtitleStyled(token, n) { const p = plays.get(token); if (!p?.subs?.[n]) return null; const t = await subText(p, n); return /^\[V4\+? Styles\]/im.test(t) && /^Dialogue:/m.test(t) && t.length < 12e6 ? t : null; },
 
   // progress and lists
-  saveProgress: rec => { watching = Date.now(); if (rec?.kind === 'mark') countWatching('t', rec.key, rec.time, rec.ref || null); else if (rec?.item) store.remember(profile().id, rec.item); store.setProgress(profile().id, rec); },
+  saveProgress: rec => { watching = Date.now(); if (rec?.kind === 'mark') countWatching('t', rec.key, rec.time, rec.ref || null); else if (rec?.item) store.remember(profile().id, rec.item); store.setProgress(profile().id, rec); watched.note(profile(), rec); },
+  // ---- everything watched, title by title ----
+  watched: o => watched.view(profile(), o || {}), watchedOne: ref => { const p = profile(), t = watched.book(p)[ref]; return t ? { ...watched.line(p, ref, t), eps: t.eps } : null; },
+  watchedMark(item, ids, on) { if (!item?.ref) return null; const p = profile(); watched.mark(p, item, Array.isArray(ids) ? ids.map(String) : null, !!on); store.save(); return api.watchedOne(item.ref); }, watchedForget(ref) { watched.forget(profile(), String(ref)); store.save(); },
+  // How many episodes a few of them have. Asked once in a while, and only for titles that are on the screen
+  async watchedCount(refs) { const p = profile(), all = watched.book(p), old = Date.now() - 3 * 864e5, l = (Array.isArray(refs) ? refs : []).slice(0, 12).filter(r => all[r]?.i && !((all[r].asked || 0) > old)); await Promise.all(l.map(async ref => { try { const e = entry(all[ref].i), m = await addons.fetchMeta(store.data.addons, e); if (m) watched.count(p, ref, episodesOf(m), { genres: m.genres || (m.genre ? [].concat(m.genre) : null), anime: filler.isAnime(m) || !!e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)) }); else all[ref].asked = Date.now(); } catch { /* the next time */ } })); if (l.length) store.soon(); return Object.fromEntries(refs.filter(r => all[r]).map(r => [r, watched.line(p, r, all[r])])); },
   forgetProgress: key => store.forgetProgress(profile().id, key),
   // A show is done only after its last released episode. This also brings a show back when a new one comes out.
   async continueCheck() {
