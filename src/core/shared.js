@@ -340,6 +340,7 @@ const api = {
   parkList: () => [...parks.PARKS, ...parks.WORLD].map(p => ({ id: p.id, name: p.name, country: p.country || 'US' })).sort((a, b) => a.name.localeCompare(b.name)),
   placeSet(p) { if (!p) { delete store.data.place; } else { const lat = Number(p.lat), lon = Number(p.lon); if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('That place could not be used. Pick another one.'); const t = (x, n) => String(x || '').slice(0, n); store.data.place = { name: t(p.name, 60), region: t(p.region, 60), land: t(p.land, 60), country: t(p.country, 2), lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, scene: store.data.place?.scene || null }; } store.save(); emit('place'); return api.placeGet(); },
   placeScene(id) { if (!store.data.place) store.data.place = { name: '', region: '', land: '', country: '', lat: null, lon: null }; store.data.place.scene = ['pnw', 'hills', 'desert', 'rockies', 'plains', 'woods', 'coast', 'tropics'].includes(id) || /^park:/.test(id || '') && parks.parkById(id.slice(5)) ? id : null; store.save(); emit('place'); return api.placeGet(); },
+  weatherAhead: () => store.data.place?.lat != null ? weather.ahead(store.data.place) : null,
   weatherNow: () => store.data.place?.lat != null ? weather.now(store.data.place) : null,
   // ---- finding out what is slow ----
   // While a video loads or stalls: what is going on, and how long this copy still gets

@@ -2,7 +2,7 @@
 import { h, call } from './lib.js';
 import { lit } from './tone.js';
 import { moment, weatherNow, placeNow, trialNow, watchOutside, weatherFx, tell } from './outside.js';
-export { liveNow, onLive, placeChanged, tryLive, words } from './outside.js';
+export { liveNow, onLive, placeChanged, tryLive, words, degrees } from './outside.js';
 let box = null, worker = null, stop = null, n = 0, last = '', fx = null, day = true;
 const VARS = ['--bg', '--raise', '--line', '--text', '--dim', '--tint', '--sky-ink', '--sky-halo'], root = document.documentElement;
 const sceneOf = () => trialNow()?.scene || placeNow()?.park?.art || placeNow()?.scene || placeNow()?.auto || 'woods';

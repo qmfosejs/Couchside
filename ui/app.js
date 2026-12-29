@@ -10,10 +10,10 @@ import { firefoxGuide } from './firefox-guide.js';
 import { board, arrange } from './rows.js';
 import { spill } from './spill.js';
 import { order, plain } from './search-order.js';
-import { watchOutside } from './outside.js';
+import { weatherBox } from './weather-box.js'; import { tvList } from './tvs.js';
 import { hello, noGreeting } from './hello.js';
 import { padPicture, cardAction } from './pad.js';
-import { away as liveAway, words as liveWords, onLive, tryLive, placeChanged } from './live.js';
+import { away as liveAway, tryLive, placeChanged } from './live.js';
 import { liveSettings, shopSettings, townSettings } from './live-settings.js';
 import { TONES } from './tone.js';
 import { gotMarks, ownPosters } from './print.js'; import { addonPosters, posterNews } from './addon-posters.js';
@@ -45,7 +45,7 @@ listeners.mini = m => {
 };
 let nowYouTube = null; // the open video's bar and sidebar, kept while it floats
 listeners.marks = gotMarks; listeners['addon-posters'] = posterNews;
-listeners['yt-gone'] = () => nowYouTube?.dispose();
+listeners['yt-gone'] = () => nowYouTube?.dispose(); listeners['yt-tv-show'] = () => nowYouTube?.unstash();
 listeners['stage-closed'] = () => { tvBtn.style.display = 'none'; if (playedFrom?.isConnected) playedFrom.focus(); refreshAfterWatching(); if (me && !me.kid && !phone) seen.refresh(); };
 listeners['play-youtube'] = v => watchYouTube(v, 0);
 listeners['addons-changed'] = ({ added = [], removed = [], problem }) => {
@@ -56,7 +56,8 @@ listeners['addons-changed'] = ({ added = [], removed = [], problem }) => {
   if (!sheetStack.length && !document.querySelector('.modal') && !document.activeElement?.matches('input,textarea') && (page === 'settings' || ['home', 'series', 'movie'].includes(page) && main.scrollTop < 200)) { const at = main.scrollTop; go(page); if (page === 'settings') setTimeout(() => { main.scrollTop = at; }, 400); }
 };
 const tvBtn = h('button', { class: 'btn small tv-chip', style: { display: 'none' }, onclick: () => call('castShow') });
-listeners['cast-status'] = s => { const on = !s.gone && (s.state !== 'IDLE' || !s.why); tvBtn.style.display = on ? '' : 'none'; if (on) tvBtn.replaceChildren(icon('cast'), `${s.state === 'PAUSED' ? 'Paused' : 'Playing'} on ${s.device}`); };
+let ytTv = null, onTvStatus = null; // the TV that plays the YouTube video, while one does
+listeners['cast-status'] = s => { onTvStatus?.(s); const on = !s.gone && (s.state !== 'IDLE' || !s.why); tvBtn.style.display = on ? '' : 'none'; if (on) tvBtn.replaceChildren(icon('cast'), `${s.state === 'PAUSED' ? 'Paused' : 'Playing'} on ${s.device}`); };
 listeners.timer = stopTimer.setUntil; call('stopTimer').then(stopTimer.setUntil);
 listeners['time-up'] = () => { closeSheets(); stopTimer.touchGrass(modal); };
 stopTimer.button.onclick = () => stopTimer.openTimer(modal);
@@ -471,11 +472,7 @@ function rowControls(b, id) {
 const onMark = o => o && SITES[o.id] ? h('span', { class: 'on-mark', title: `On ${o.name}` }, h('img', { src: `https://www.google.com/s2/favicons?sz=64&domain=${SITES[o.id]}`, alt: `On ${o.name}`, loading: 'lazy', referrerpolicy: 'no-referrer', onerror: e => e.target.parentElement.remove(), onload: e => e.target.naturalWidth < 32 && e.target.parentElement.classList.add('small') })) : null;
 const topCard = i => { const c = pickCard(i), m = onMark(i.on); if (m) c.querySelector('.art').append(m); if (i.by) c.querySelector('.under b').after(h('span', { class: 'from-friend' }, icon('friends'), `From ${i.by}`)); return c; };
 // The time, and what it is like outside, at the top of Home
-function helloChip() {
-  const chip = h('button', { class: 'live-chip', title: 'Town and weather settings', onclick: () => toSetting('#live-settings,#shop-settings,#town-settings') }); let stop = null, gone = false;
-  const draw = () => { if (!chip.isConnected && chip.dataset.on) { if (!gone) { gone = true; off(); clearInterval(timer); stop?.(); } return; } chip.dataset.on = '1'; const w = liveWords(); chip.replaceChildren(h('b', { class: 'hour' }, new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })), h('span', { class: 'sky-line' }, ...w ? [h('b', {}, w.temp), h('span', {}, w.text), h('small', {}, w.town)] : [h('span', {}, 'Set your town')])); };
-  const off = onLive(draw), timer = setInterval(draw, 5000); watchOutside(draw).then(f => { gone ? f() : stop = f; }); queueMicrotask(draw); return chip;
-}
+const helloChip = () => weatherBox(() => toSetting('#live-settings,#shop-settings,#town-settings'));
 async function browsePage(type) {
   const id = type || 'home', token = ++browseToken, b = board(id, me), slots = [], live = () => token === browseToken, home = !type;
   const slot = (key, label, def, make) => { const x = b.add(key, label, def, make); if (x?.refresh) slots.push(x); return x; };
@@ -772,10 +769,38 @@ async function watchYouTube(v, start) {
   nowYouTube?.dispose();
   const before = document.activeElement; let inSide = false, open = false;
   const subs = subButtons(), title = h('b', {}), byline = h('button', { class: 'btn quiet by', onclick: async () => { const c = { id: current.channelId, name: current.channel }; await goBack(); openChannel(c); } }), fold = (i, name, cls, fn) => h('button', { class: `btn wordy ${cls}`, 'aria-label': name, title: name, onclick: fn }, icon(i), h('span', {}, name)), sideBtn = fold('chat', 'Comments and more', 'grown last', () => setSide(!open));
-  const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onChannel: async c => { await goBack(); openChannel(c); }, onSeek: t => call('youtubeSeek', t), onSettings: async () => { await close(); toSetting('#yt-settings'); } });
+  const side = createSidebar({ onPlay: x => load(x, 0), onHide: () => setSide(false), onChannel: async c => { await goBack(); openChannel(c); }, onSeek: t => ytTv ? tvSeek(t) : call('youtubeSeek', t), onSettings: async () => { await close(); toSetting('#yt-settings'); } });
+  // While a TV plays it, this page is the remote
+  const tvPic = h('img', { alt: '', referrerpolicy: 'no-referrer' }), tvSay = h('p', { class: 'yt-tv-say', role: 'status' }), tvTime = h('span', { class: 'yt-tv-time' }), tvPlay = h('button', { class: 'icon big', onclick: () => { const on = tvIs.playing; call('castCommand', on ? 'pause' : 'play'); tvIs = { ...tvIs, time: tvPos(), at: Date.now(), playing: !on }; drawTv(); } });
+  const slide = (label, max, fn) => { let wait; const x = h('input', { type: 'range', min: '0', max, value: '0', 'aria-label': label, oninput: () => { x.style.setProperty('--p', x.value / x.max * 100 + '%'); clearTimeout(wait); wait = setTimeout(() => fn(Number(x.value)), 200); } }); return x; };
+  const tvBar = slide('Where in the video', '1000', n => tvIs.duration && tvSeek(n / 1000 * tvIs.duration)), tvVol = slide('Volume on the TV', '100', n => call('castCommand', 'volume', n / 100));
+  const tvEl = h('div', { class: 'yt-tv', hidden: true }, tvPic, tvSay, h('div', { class: 'yt-tv-line' }, tvBar, tvTime), h('div', { class: 'yt-tv-acts' }, h('button', { class: 'icon', 'aria-label': 'Back 10 seconds', title: 'Back 10 seconds', onclick: () => tvSeek(tvPos() - 10) }, icon('rew')), tvPlay, h('button', { class: 'icon', 'aria-label': 'Forward 10 seconds', title: 'Forward 10 seconds', onclick: () => tvSeek(tvPos() + 10) }, icon('fwd')), icon('vol'), tvVol), h('div', { class: 'yt-tv-acts' }, h('button', { class: 'btn', onclick: () => playHere() }, 'Play on this PC')));
+  let tvIs = { time: 0, at: 0, duration: 0, playing: false, state: '' }; const tvPos = () => { const t = tvIs.time + (tvIs.playing ? (Date.now() - tvIs.at) / 1000 : 0); return tvIs.duration ? Math.min(tvIs.duration, t) : t; };
+  const tvSeek = t => { t = Math.max(0, tvIs.duration ? Math.min(tvIs.duration - 1, t) : t); tvIs = { ...tvIs, time: t, at: Date.now() }; call('castCommand', 'seek', t); drawTv(); };
+  function drawTv() {
+    barEl.classList.toggle('yt-casting', !!ytTv); tvEl.hidden = !ytTv; if (!ytTv) return; const src = current.thumb || `https://i.ytimg.com/vi/${current.id}/hqdefault.jpg`; if (tvPic.getAttribute('src') !== src) tvPic.src = src;
+    const s = tvIs.state; tvSay.textContent = { wait: `Connecting to ${ytTv.name}`, other: `${ytTv.name} moved on to another video`, gone: `${ytTv.name} stopped playing`, done: `Finished on ${ytTv.name}` }[s] || `${tvIs.playing ? 'Playing' : 'Paused'} on ${ytTv.name}`;
+    tvEl.classList.toggle('idle', ['wait', 'other', 'gone', 'done'].includes(s)); const n = tvIs.playing ? 'Pause' : 'Play'; if (tvPlay.title !== n) { tvPlay.title = n; tvPlay.setAttribute('aria-label', n); tvPlay.replaceChildren(icon(tvIs.playing ? 'pause' : 'play')); }
+    tvTime.textContent = tvIs.duration ? `${clock(tvPos())} / ${clock(tvIs.duration)}` : ''; if (document.activeElement !== tvBar && tvIs.duration) { tvBar.value = tvPos() / tvIs.duration * 1000; tvBar.style.setProperty('--p', tvBar.value / 10 + '%'); }
+  }
+  // The list of TVs takes the place of the sidebar, because the video itself lies on top of everything else
+  let picker = null; const shutPicker = () => { if (!picker) return false; const p = picker; picker = null; p.el.remove(); if (p.forced) { setSide(false, false); call('youtubeSideOnce', false); } else toVideo(); return true; };
+  function showTvs() {
+    if (shutPicker()) return; const forced = !open; if (forced) { setSide(true, false); call('youtubeSideOnce', true); }
+    const l = tvList({ on: ytTv?.id, same: () => shutPicker(), here: () => { shutPicker(); playHere(); }, pick: d => { shutPicker(); toTv(d, current, ytTv ? tvPos() : reached); } }), el = h('div', { class: 'side yt-tv-side' }, h('button', { class: 'icon', 'aria-label': 'Close', title: 'Close', onclick: () => shutPicker() }, icon('x')), l.box);
+    barEl.append(el); picker = { el, forced }; inSide = true; suspendPad(false); call('youtubeFocus', false); l.look(); l.box.querySelector('button')?.focus();
+  }
+  async function toTv(d, x, at) {
+    const was = ytTv; if (!was) { barEl.classList.add('tv-wait'); toast(`Connecting to ${d.name}`); } else { ytTv = d; tvIs = { time: at, at: 0, duration: 0, playing: false, state: 'wait' }; drawTv(); }
+    try { const r = await call('castYouTube', d.id, { id: x.id, title: x.title, channel: x.channel, channelId: x.channelId, thumb: x.thumb, length: x.length, duration: x.duration }, was ? at : reached || at); if (nowYouTube !== self) { if (!nowYouTube) call('castStop'); return; } ytTv = { id: r.id, name: r.name }; if (!tvIs.state || tvIs.state === 'wait') tvIs = { ...tvIs, time: tvIs.time || at, at: Date.now(), playing: true, state: '' }; call('keepAwake', false); drawTv(); toVideo(); }
+    catch (e) { toast(e.message); if (was && nowYouTube === self) { ytTv = null; drawTv(); load(x, at); } }
+    finally { barEl.classList.remove('tv-wait'); }
+  }
+  function playHere() { const at = tvIs.state === 'done' ? 0 : tvPos(); ytTv = null; tvIs = { time: 0, at: 0, duration: 0, playing: false, state: '' }; drawTv(); call('keepAwake', true); load(current, at); }
   const barEl = h('div', { class: 'ytbar' }, h('div', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', 'data-first': '', onclick: () => goBack() }, icon('back')), h('span', { class: 'what' }, title, byline, subs.els),
     h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('span', { class: 'saves' }), tunes && !me.kid && !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Listen in Music', title: 'Listen in Music: goes on from here', onclick: () => toMusic() }, icon('tune')),
-    fold('page', 'Open the full YouTube page', 'quiet grown', () => call('youtubeFullPage')), h('button', { class: 'icon', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')), !v.trailer && h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), sideBtn, fold('full', 'Full screen', '', () => { call('youtubeImmersive', true); call('fullscreen', true); }), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: () => close() }, icon('x'))), h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'note away-note' }, 'Playing in the small window')), side.el);
+    !v.trailer && !me.kid && !phone && h('button', { class: 'icon grown tv-pick-btn', 'aria-label': 'Play on a TV', title: 'Play on a TV', onclick: () => showTvs() }, icon('cast')),
+    fold('page', 'Open the full YouTube page', 'quiet grown not-tv', () => call('youtubeFullPage')), h('button', { class: 'icon not-tv', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')), !v.trailer && h('button', { class: 'icon grown not-tv', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), sideBtn, fold('full', 'Full screen', 'not-tv', () => { call('youtubeImmersive', true); call('fullscreen', true); }), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: () => close() }, icon('x'))), h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'note away-note' }, 'Playing in the small window')), side.el, tvEl);
   barEl.append(sideEdge(barEl, me)); let current = v, reached = start || 0; const toMusic = async () => { const x = current, t = reached; await close(); listeners.goto('music'); tunes.take(x, t); }; const saves = saveButtons(() => current, 'icon');
   // When the row gets too full, words turn into pictures, one group after the other, so nothing ever lies on top of something else
   const row = barEl.firstChild, what = row.querySelector('.what'); function snug() { row.classList.remove('tight', 'tighter', 'tightest'); for (const c of ['tight', 'tighter', 'tightest']) { if (what.scrollWidth <= what.clientWidth + 1 && row.scrollWidth <= row.clientWidth + 1) return; row.classList.add(c); } }
@@ -783,30 +808,32 @@ async function watchYouTube(v, start) {
   function setSide(on, remember = true) {
     open = on; barEl.classList.toggle('with-side', on); { const n = on ? 'Hide sidebar' : 'Comments and more'; sideBtn.lastChild.textContent = n; sideBtn.title = n; sideBtn.setAttribute('aria-label', n); snug(); } if (remember) { me.sidebar = on; call('youtubeSide', on); } if (on) side.load(current); else toVideo();
   }
-  const toVideo = () => { inSide = false; suspendPad(true); call('youtubeFocus', true); };
+  const toVideo = () => { inSide = false; if (ytTv) { suspendPad(false); call('youtubeFocus', false); if (!tvEl.contains(document.activeElement)) tvPlay.focus({ preventScroll: true }); return; } suspendPad(true); call('youtubeFocus', true); };
   const toSide = () => { if (me?.kid) return; if (!open) setSide(true); inSide = true; suspendPad(false); call('youtubeFocus', false); if (!side.el.contains(document.activeElement)) side.el.querySelector('[aria-selected=true]')?.focus(); };
   side.el.addEventListener('focusin', () => { if (!inSide) toSide(); });
   let off = null; const actions = a => {
+    if (picker) { if (a === 'back') { shutPicker(); return true; } return !['up', 'down', 'left', 'right', 'accept'].includes(a); }
     if (inSide) {
       if (a === 'back') { toVideo(); return true; }
       if (a === 'x') { setSide(false); return true; }
       if (a === 'lb' || a === 'rb') { const l = [...side.el.querySelectorAll('[role=tab]')].filter(b => !b.hidden), t = l[(l.findIndex(b => b.getAttribute('aria-selected') === 'true') + (a === 'rb' ? 1 : -1) + l.length) % l.length]; t.click(); t.focus(); return true; }
       return !['up', 'down', 'left', 'right', 'accept'].includes(a);
     }
-    if (a === 'back') goBack(); return true;
+    if (a === 'back') { goBack(); return true; } if (!ytTv) return true;
+    if (a === 'x') { tvPlay.click(); return true; } if (a === 'lb' || a === 'rb') { tvSeek(tvPos() + (a === 'rb' ? 10 : -10)); return true; } return !['up', 'down', 'left', 'right', 'accept'].includes(a);
   };
   barEl.querySelector('.saves').append(...v.trailer ? [] : saves.els);
   const self = {
     stash() { if (!barEl.isConnected) return; off?.(); off = null; inSide = false; barEl.remove(); suspendPad(false); if (before?.isConnected) before.focus(); },
-    unstash() { if (barEl.isConnected || nowYouTube !== self) return; document.body.append(barEl); off = onAction(actions); suspendPad(true); },
-    close: () => close(), dispose() { off?.(); off = null; barEl.remove(); suspendPad(false); if (nowYouTube === self) nowYouTube = null; document.body.classList.remove('mini-yt'); refreshAfterWatching(); },
+    unstash() { if (barEl.isConnected || nowYouTube !== self) return; document.body.append(barEl); off = onAction(actions); if (ytTv) { drawTv(); toVideo(); } else suspendPad(true); },
+    close: () => close(), dispose() { clearInterval(tvTick); if (onTvStatus === tvStatus) onTvStatus = null; off?.(); off = null; barEl.remove(); suspendPad(false); if (nowYouTube === self) nowYouTube = null; document.body.classList.remove('mini-yt'); refreshAfterWatching(); },
   };
-  const close = async () => { if (nowYouTube !== self) return; self.dispose(); call('keepAwake', false); await call('closeYouTube'); if (before?.isConnected) before.focus(); refreshAfterWatching(); };
+  const close = async () => { if (nowYouTube !== self) return; self.dispose(); ytTv = null; call('keepAwake', false); await call('closeYouTube'); if (before?.isConnected) before.focus(); refreshAfterWatching(); };
   // While it is playing, going back keeps it going in the small window. Trailers just close.
-  const goBack = async where => { if (!v.trailer && await call('browseWhilePlaying', where || null).catch(() => false)) return; await close(); if (where) listeners.goto(where); };
+  const goBack = async where => { if (shutPicker()) { if (!where) return; } if (ytTv && !['gone', 'other', 'done'].includes(tvIs.state)) { self.stash(); if (where) listeners.goto(where); refreshAfterWatching(); return; } if (!v.trailer && await call('browseWhilePlaying', where || null).catch(() => false)) return; await close(); if (where) listeners.goto(where); };
   const who = () => { byline.textContent = current.channel || ''; byline.style.display = current.channel && current.channelId && !v.trailer ? '' : 'none'; subs.set(v.trailer ? null : { id: current.channelId, name: current.channel }); };
   async function load(x, at) {
-    current = x; reached = at || 0; saves.draw(); title.textContent = x.title; who(); inSide = false; suspendPad(true); if (open) side.load(x);
+    current = x; reached = at || 0; saves.draw(); title.textContent = x.title; who(); inSide = false; suspendPad(true); if (open) side.load(x); if (ytTv) return toTv(ytTv, x, at || 0);
     try { const r = await call('openYouTube', { id: x.id, title: x.title, channel: x.channel, channelId: x.channelId, thumb: x.thumb, length: x.length, duration: x.duration }, at || 0); if (!r.guarded) toast('Ad blocking did not start. Restart Couchside to turn it back on.'); }
     catch (e) { close(); toast(e.message); }
   }
@@ -815,7 +842,13 @@ async function watchYouTube(v, start) {
   listeners['yt-panel'] = toSide; listeners['yt-focus'] = () => { inSide = false; suspendPad(true); };
   listeners['yt-video'] = x => { if (nowYouTube !== self) return; if (x.id !== current.id) reached = 0; current = x; saves.draw(); if (x.title) title.textContent = x.title; who(); if (open) side.load(x); };
   listeners['yt-chapters'] = r => { if (nowYouTube === self && r.id === current.id) side.chapters(r.id, r.list); }; listeners['yt-progress'] = p => { if (nowYouTube === self && p.video?.id === current.id) { reached = p.time; side.at(p.time); } };
-  nowYouTube = self; document.body.append(barEl); off = onAction(actions); call('keepAwake', true);
+  const tvStatus = s => {
+    if (s.gone) { if (s.asked || !ytTv) { if (s.asked) ytTv = null; return; } if (!barEl.isConnected) { ytTv = null; self.dispose(); return; } tvIs = { ...tvIs, time: tvPos(), playing: false, state: 'gone' }; return drawTv(); }
+    if (!s.youtube || !ytTv) return; if (tvIs.state === 'wait' && s.video !== current.id) return; if (s.video && s.video !== current.id) { tvIs = { ...tvIs, playing: false, state: 'other' }; return drawTv(); }
+    if (s.state === 'IDLE' && s.why === 'FINISHED') { tvIs = { ...tvIs, playing: false, state: 'done' }; return drawTv(); } if (s.state === 'IDLE') return;
+    tvIs = { time: s.time, at: Date.now(), duration: s.duration || tvIs.duration, playing: s.state === 'PLAYING', state: '' }; reached = s.time; side.at(s.time); if (document.activeElement !== tvVol) { tvVol.value = s.volume * 100; tvVol.style.setProperty('--p', tvVol.value + '%'); } drawTv();
+  }, tvTick = setInterval(() => { if (ytTv && barEl.isConnected && tvIs.playing) drawTv(); }, 1000); onTvStatus = tvStatus;
+  nowYouTube = self; document.body.append(barEl); off = onAction(actions); if (!ytTv) call('keepAwake', true);
   setSide(me.sidebar !== false && !v.trailer, !v.trailer); if (v.trailer) call('youtubeSideOnce', false);
   load(v, start);
 }

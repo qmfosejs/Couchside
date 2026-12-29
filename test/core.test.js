@@ -468,3 +468,12 @@ t('covers: every add-on\'s picture is remembered, also when two entries turn out
   let e = x.add(m('tt1827882', 'https://a.test/1.jpg'), { name: 'A' }); e = x.add(m('tt1827882', 'https://b.test/1.jpg'), { name: 'B' }); e = x.add(m('tt1827882', 'https://a.test/1.jpg'), { name: 'C' }); e = x.add(m('tt1827882', 'javascript:1'), { name: 'D' }); a.deepEqual(pics(e), ['https://a.test/1.jpg', 'https://b.test/1.jpg']);
   for (let i = 2; i < 12; i++) e = x.add(m('tt1827882', `https://c.test/${i}.jpg`), { name: 'E' }); a.ok(pics(e).length <= 5);
 });
+
+t('forecast: five days and the next twelve hours, without the hour that has begun', async () => {
+  const W = require('../src/core/weather'), was = globalThis.fetch; let asked = '';
+  try {
+    globalThis.fetch = async u => { asked = String(u); return { ok: true, json: async () => ({ daily: { time: ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'], weather_code: [61, 73, 0, 45, 95], temperature_2m_max: [8, 1, null, 5, 6], temperature_2m_min: [4, -4, 1, 2, 3], precipitation_probability_max: [90, null, 0, 5, 60] }, hourly: { time: Array.from({ length: 13 }, (_x, i) => `2026-12-29T${String(8 + i).padStart(2, '0')}:00`), temperature_2m: Array(13).fill(5), weather_code: Array(13).fill(0), precipitation_probability: Array(13).fill(0), is_day: Array.from({ length: 13 }, (_x, i) => i < 9 ? 1 : 0) } }) }; };
+    const r = await W.ahead({ lat: 11.111, lon: 22.222 }); a.match(asked, /latitude=11\.1&/); a.match(asked, /forecast_hours=13/); a.deepEqual(r.days.map(d => [d.day.slice(8), d.sky, d.text, d.wet]), [['29', 'rain', 'Rain', 90], ['30', 'snow', 'Snow', null], ['01', 'fog', 'Fog', 5], ['02', 'storm', 'Thunderstorm', 60]]);
+    a.equal(r.hours.length, 12); a.equal(r.hours[0].at.slice(11), '09:00'); a.equal(r.hours[0].sky, 'sun'); a.equal(r.hours.at(-1).sky, 'moon');
+  } finally { globalThis.fetch = was; }
+});

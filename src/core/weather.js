@@ -26,4 +26,13 @@ async function now({ lat, lon }) {
   const r = await getJson('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: lat.toFixed(1), longitude: lon.toFixed(1), current: 'temperature_2m,weather_code,cloud_cover,wind_speed_10m,snow_depth', timezone: 'auto' }), { ttl: 14 * 60e3, timeout: 12000 }), c = r.current || {}, w = read(Number(c.weather_code)); if (!Number.isFinite(c.temperature_2m)) throw new Error('No weather right now.');
   return { ...w, cloud: Math.max(w.rain || w.snow || w.storm ? .8 : 0, Math.min(1, Math.max(0, (Number(c.cloud_cover) || 0) / 100))), wind: Number(c.wind_speed_10m) || 0, temp: c.temperature_2m, ground: Math.min(1, (Number(c.snow_depth) || 0) / .04) };
 }
-module.exports = { find, now, read, sceneFor };
+// The next five days, and the next twelve hours. Times are the town's own
+async function ahead({ lat, lon }) {
+  const r = await getJson('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: lat.toFixed(1), longitude: lon.toFixed(1), daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max', hourly: 'temperature_2m,weather_code,precipitation_probability,is_day', forecast_days: 5, forecast_hours: 13, timezone: 'auto' }), { ttl: 30 * 60e3, timeout: 12000 }), d = r.daily || {}, t = r.hourly || {}, wet = v => Number.isFinite(v) ? Math.round(v) : null;
+  const days = (d.time || []).map((day, i) => ({ day, ...look(d.weather_code?.[i]), high: d.temperature_2m_max?.[i], low: d.temperature_2m_min?.[i], wet: wet(d.precipitation_probability_max?.[i]) })).filter(x => Number.isFinite(x.high) && Number.isFinite(x.low)).slice(0, 5);
+  const hours = (t.time || []).map((at, i) => ({ at, ...look(t.weather_code?.[i], t.is_day?.[i] === 0), temp: t.temperature_2m?.[i], wet: wet(t.precipitation_probability?.[i]) })).filter(x => Number.isFinite(x.temp)).slice(1, 13);
+  if (!days.length) throw new Error('No forecast right now.'); return { days, hours };
+}
+const CALM = { Raining: 'Rain', Snowing: 'Snow', Foggy: 'Fog' };
+function look(code, night) { const w = read(Number(code)); return { text: CALM[w.text] || w.text, sky: w.storm ? 'storm' : w.snow ? 'snow' : w.rain ? 'rain' : w.fog ? 'fog' : w.text === 'Clear' || w.text === 'Mostly clear' ? night ? 'moon' : 'sun' : w.text === 'Partly cloudy' ? night ? 'cloud' : 'suncloud' : 'cloud' }; }
+module.exports = { find, now, ahead, read, sceneFor };

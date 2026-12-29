@@ -18,8 +18,9 @@ export async function watchOutside(f) {
 }
 export async function placeChanged() { place = await call('placeGet').catch(() => null); if (!watching.size) return; weather = null; all(true); await learn(); }
 export function tryLive(t) { trial = t; all(true); }
+export const degrees = c => `${Math.round(['US', 'BS', 'BZ', 'KY', 'PW', 'LR'].includes(place?.country) ? c * 9 / 5 + 32 : c)}°`;
 // “41°, raining” for the top of Home, and what Settings says
-export function words() { const w = trial?.weather || weather; if (!w || !Number.isFinite(w.temp)) return null; const f = ['US', 'BS', 'BZ', 'KY', 'PW', 'LR'].includes(place?.country); return { temp: `${Math.round(f ? w.temp * 9 / 5 + 32 : w.temp)}°`, text: w.text, town: place?.name || '' }; }
+export function words() { const w = trial?.weather || weather; if (!w || !Number.isFinite(w.temp)) return null; return { temp: degrees(w.temp), text: w.text, town: place?.name || '' }; }
 // Rain, snow, falling leaves and lightning. Still while nothing falls, out of sight, or the person prefers less motion
 export function weatherFx(cv, isDay = () => true) {
   const g = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion:reduce)'); let s = {}, on = false, bits = [], flash = 0, next = 0, prev = 0, raf = 0;

@@ -4,8 +4,10 @@ const { only } = require('./core/sounds');
 // and hands them the video through a small server that only runs while casting.
 const tls = require('tls'), http = require('http'), crypto = require('crypto'), path = require('path');
 const { Readable } = require('stream');
+const lounge = require('./lounge');
 const APP = 'CC1AD845'; // Google's own media receiver
-const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast:com.google.cast.tp.heartbeat', recv: 'urn:x-cast:com.google.cast.receiver', media: 'urn:x-cast:com.google.cast.media' };
+const YOUTUBE = '233637DE'; // the YouTube app on the TV
+const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast:com.google.cast.tp.heartbeat', recv: 'urn:x-cast:com.google.cast.receiver', media: 'urn:x-cast:com.google.cast.media', tube: 'urn:x-cast:com.google.youtube.mdx' };
 
 // ---- finding TVs ----
 // Three ways, because home networks differ: asking on every network connection this PC has (Windows often
@@ -112,7 +114,7 @@ function unpack(b) {
 }
 
 class Session {
-  constructor(device, onStatus, onGone) { Object.assign(this, { device, onStatus, onGone }); this.n = 0; this.waiting = new Map(); this.buf = Buffer.alloc(0); this.closed = false; }
+  constructor(device, onStatus, onGone, appId = APP) { Object.assign(this, { device, onStatus, onGone, appId }); this.n = 0; this.waiting = new Map(); this.buf = Buffer.alloc(0); this.closed = false; }
   open() {
     return new Promise((ok, no) => {
       // A Cast device proves who it is with a certificate it made itself, so there is no public one to check
@@ -120,7 +122,7 @@ class Session {
       s.on('error', () => { clearTimeout(t); no(new Error(`${this.device.name} could not be reached. Make sure it is on and on the same Wi-Fi.`)); }); s.on('close', () => this.gone()); s.on('data', d => this.read(d));
       s.on('secureConnect', async () => {
         clearTimeout(t); this.lan = s.localAddress.replace(/^::ffff:/, ''); this.send('receiver-0', NS.conn, { type: 'CONNECT' }); this.beat = setInterval(() => { if (Date.now() - this.heard > 20e3) return s.destroy(); this.send('receiver-0', NS.beat, { type: 'PING' }); }, 5000); this.heard = Date.now();
-        try { const r = await this.ask('receiver-0', NS.recv, { type: 'LAUNCH', appId: APP }, 20e3), app = r.status?.applications?.find(a => a.appId === APP); if (!app) throw new Error(`${this.device.name} would not start playing.`); this.app = app; this.volume = r.status.volume?.level; this.send(app.transportId, NS.conn, { type: 'CONNECT' }); ok(this); } catch (e) { this.close(); no(e); }
+        try { const r = await this.ask('receiver-0', NS.recv, { type: 'LAUNCH', appId: this.appId }, 20e3), app = r.status?.applications?.find(a => a.appId === this.appId); if (!app) throw new Error(`${this.device.name} would not start playing.`); this.app = app; this.volume = r.status.volume?.level; this.send(app.transportId, NS.conn, { type: 'CONNECT' }); ok(this); } catch (e) { this.close(); no(e); }
       });
     });
   }
@@ -133,13 +135,16 @@ class Session {
   got({ from, ns, data }) {
     if (ns === NS.beat) { if (data.type === 'PING') this.send(from, NS.beat, { type: 'PONG' }); return; }
     if (ns === NS.conn && data.type === 'CLOSE' && this.app && from === this.app.transportId) return this.close();
+    if (ns === NS.tube) { const id = data.data?.screenId; if (id) { this.screenId = id; this.onScreen?.(id); } return; }
     if (data.type === 'RECEIVER_STATUS') { this.volume = data.status?.volume?.level ?? this.volume; if (this.app && data.status && !data.status.applications?.some(a => a.sessionId === this.app.sessionId)) return this.close(); } // someone else is using the TV now
     if (data.type === 'MEDIA_STATUS' && data.status?.[0]) { const s = data.status[0]; this.media = { ...this.media, ...s, media: s.media || this.media?.media }; this.at = Date.now(); this.onStatus(this.state()); }
     const w = this.waiting.get(data.requestId); if (w && data.requestId) { this.waiting.delete(data.requestId); w(data); }
   }
-  state() { const m = this.media || {}, going = m.playerState === 'PLAYING'; return { device: this.device.name, state: m.playerState || 'IDLE', why: m.idleReason || null, time: (m.currentTime || 0) + (going ? (Date.now() - this.at) / 1000 : 0), duration: Math.max(0, m.media?.duration || 0), volume: this.volume ?? 1 }; }
+  state() { const m = this.media || {}, going = m.playerState === 'PLAYING'; return { device: this.device.name, state: m.playerState || 'IDLE', why: m.idleReason || null, ...(this.appId === YOUTUBE && { youtube: true, video: m.media?.contentId || null }), time: (m.currentTime || 0) + (going ? (Date.now() - this.at) / 1000 : 0), duration: Math.max(0, m.media?.duration || 0), volume: this.volume ?? 1 }; }
   async load(media, time, tracks) { this.media = null; const r = await this.ask(this.app.transportId, NS.media, { type: 'LOAD', sessionId: this.app.sessionId, media, autoplay: true, currentTime: time || 0, ...(tracks && { activeTrackIds: tracks }) }, 45e3); if (!r.status?.[0] || r.type !== 'MEDIA_STATUS') throw new Error('LOAD_FAILED'); return r.status[0]; }
   control(type, more) { if (!this.media?.mediaSessionId) return Promise.resolve(); return this.ask(this.app.transportId, NS.media, { type, mediaSessionId: this.media.mediaSessionId, ...more }).catch(() => { }); }
+  // The name YouTube knows this TV by. The app on the TV needs a moment before it answers
+  screen() { if (this.screenId) return Promise.resolve(this.screenId); return new Promise((ok, no) => { const ask = () => this.send(this.app.transportId, NS.tube, { type: 'getMdxSessionStatus' }), again = setInterval(ask, 2000), end = () => { clearInterval(again); clearTimeout(late); this.onScreen = null; }, late = setTimeout(() => { end(); no(new Error(`YouTube on ${this.device.name} did not answer. Open the YouTube app on the TV once, then try again.`)); }, 20e3); this.onScreen = id => { end(); ok(id); }; ask(); }); }
   refresh() { if (this.app) this.send(this.app.transportId, NS.media, { type: 'GET_STATUS', requestId: ++this.n }); }
   setVolume(level) { return this.ask('receiver-0', NS.recv, { type: 'SET_VOLUME', volume: { level } }).catch(() => { }); }
   async stop() { if (this.app && !this.closed) await this.ask('receiver-0', NS.recv, { type: 'STOP', sessionId: this.app.sessionId }, 2000).catch(() => { }); this.close(); }
@@ -175,9 +180,18 @@ class Caster {
   constructor(emit) { this.emit = emit; this.session = null; this.door = null; }
   get device() { return this.session?.device || null; }
   async connect(id) {
-    if (this.session?.device.id === id) return; await this.stop(); const d = devices.get(id); if (!d) throw new Error('That TV is no longer on the network.');
+    if (this.session?.device.id === id && this.session.appId === APP) return; await this.stop(); const d = devices.get(id); if (!d) throw new Error('That TV is no longer on the network.');
     let s; s = new Session(d, st => { if (this.session === s) this.emit(st); }, () => { if (this.session === s) { this.end(); this.emit({ gone: true }); } });
     await s.open(); this.session = s; this.door = await new Door().open(s.lan); this.poll = setInterval(() => s.refresh(), 5000);
+  }
+  // A YouTube video plays in the TV's own YouTube app. This PC only says which one, and works as the remote
+  async youtube(id, video, time) {
+    let s = this.session;
+    if (s?.device.id !== id || s.appId !== YOUTUBE) {
+      await this.stop(); const d = devices.get(id); if (!d) throw new Error('That TV is no longer on the network.');
+      s = new Session(d, st => { if (this.session === s) this.emit(st); }, () => { if (this.session === s) { this.end(); this.emit({ gone: true }); } }, YOUTUBE); await s.open(); this.session = s; this.poll = setInterval(() => s.refresh(), 5000);
+    }
+    try { await lounge.play(await s.screen(), video, time); } catch (e) { await this.stop(); throw e; } s.refresh();
   }
   caps() { const s = sharp(this.device); return { video: s ? ['h264', 'vp8', 'vp9', 'h265', 'hevc'] : ['h264', 'vp8'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], channels: 2, cast: true }; }
   // The playlist as it is, to see which languages it offers

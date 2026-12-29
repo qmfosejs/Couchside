@@ -23,7 +23,11 @@ Menu.setApplicationMenu(null);
 
 let win, frame, ui, stage = null, stageParams = null, mini, origin, store, yt, shared, api, remote, blocker = null;
 const emit = (name, data) => { for (const v of [ui, stage]) if (v && !v.webContents.isDestroyed()) v.webContents.send('event', name, data); };
-const caster = new cast.Caster(s => emit('cast-status', s)); let stageHidden = false, handover = false; // the player page keeps running out of sight while a TV plays
+let tvVideo = null; // the YouTube video a TV is playing
+const caster = new cast.Caster(s => { emit('cast-status', s); if (s.gone) tvVideo = null; else if (s.youtube) tvSpot(s); });
+// Continue watching knows how far the TV is, as if the video played here
+function tvSpot(s) { const v = tvVideo; if (!v || v.id !== s.video || !(s.time > 0) || !shared.current || v.profile !== shared.current) return; const { profile: _p, ...video } = v; shared.countWatching('y', v.id, s.time); store.setProgress(shared.current, { key: `yt:${v.id}`, kind: 'youtube', video, time: s.time, duration: s.duration }); }
+async function stopTvVideo() { if (!tvVideo) return; tvVideo = null; await caster.stop().catch(() => { }); emit('cast-status', { gone: true, asked: true }); } let stageHidden = false, handover = false; // the player page keeps running out of sight while a TV plays
 const headerRules = new Map();
 let streamHeaders = null; // some streams load their pieces from other addresses, which expect the same headers
 // The part both apps have in common lives in core/shared.js
@@ -297,7 +301,7 @@ const buildApi = () => ({
   // the page that plays shows and movies
   async openStage(params) {
     if (tw.view) { tw.close(); emit('twitch-gone'); }
-    const tv = caster.device; handover = !!tv; await closeStage(); yt.close(); emit('yt-gone'); // the next thing chosen goes to the same TV
+    await stopTvVideo(); const tv = caster.device; handover = !!tv; await closeStage(); yt.close(); emit('yt-gone'); // the next thing chosen goes to the same TV
     stageParams = { ...params, castTo: tv && { id: tv.id, name: tv.name } }; stage = appView({ enableBlinkFeatures: 'AudioVideoTracks' }); stage.setBackgroundColor('#000000'); const now = stage; now.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `player ${d.reason} ${d.exitCode}`, stack: '' }); dropStage(now); emit('app-note', 'The player stopped. Press play to carry on where you were.'); }); win.contentView.addChildView(stage); layoutUi(); updatePads();
     await stage.webContents.loadURL(origin + '/play.html'); handover = false; if (stage && mini.view !== stage && win.isFocused()) stage.webContents.focus();
   },
@@ -341,13 +345,21 @@ const buildApi = () => ({
   },
   castCommand: (what, v) => caster.command(what, v),
   castStop: () => handover ? null : caster.stop(),
-  castShow() { if (!stage) return; stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
+  castShow() { if (!stage) { if (tvVideo) emit('yt-tv-show'); return; } stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
   async browseWhilePlaying(where) {
     if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); return true; }
     if (profile().pip === false || !await mini.open(true, true)) { if (where) emit('goto', where); return false; }
     ui.webContents.focus(); if (where) emit('goto', where); return true;
   },
-  openYouTube: async (video, start) => { if (tw.view) { tw.close(); emit('twitch-gone'); } await closeStage(); return yt.open(profile().id, video, start, origin + '/', !!profile().kid); },
+  // A YouTube video on a TV. It keeps playing here until the TV has it
+  async castYouTube(id, video, time) {
+    const p = profile(); if (p.kid) throw new Error('Ask a grown-up to do this from their own profile.'); if (!/^[\w-]{11}$/.test(video?.id || '')) throw new Error('This video can’t play on a TV.');
+    if (parties?.api.partyState()?.party) throw new Error('A watch party can’t move to a TV yet for YouTube videos. End the party first.');
+    const x = {}; for (const k of ['id', 'title', 'channel', 'channelId', 'thumb', 'length', 'duration']) if (video[k] !== undefined) x[k] = video[k];
+    await closeStage(); const before = tvVideo; tvVideo = { ...x, profile: p.id }; try { await caster.youtube(String(id), x.id, Number(time) || 0); } catch (e) { tvVideo = null; if (before) emit('cast-status', { gone: true, asked: true }); throw e; }
+    yt.close(); ui.webContents.focus(); return { id: caster.device?.id, name: caster.device?.name };
+  },
+  openYouTube: async (video, start) => { await stopTvVideo(); if (tw.view) { tw.close(); emit('twitch-gone'); } await closeStage(); return yt.open(profile().id, video, start, origin + '/', !!profile().kid); },
   openTwitch: async (what, side) => { const p = profile(); if (p.kid) throw new Error('Twitch is not on for this profile.'); await closeStage(); yt.close(); emit('yt-gone'); tw.wide = p.twitchWide || 360; tw.bubbles = p.twitchBubbles !== false; return tw.open(p.id, what || {}, side); },
   closeTwitch: () => { tw.close(); ui.webContents.focus(); }, twitchSide: on => { tw.setSide(on); api.twitchPrefs({ side: on }); }, twitchWidth: px => { tw.setWidth(px); api.twitchPrefs({ wide: tw.wide }); }, twitchFull: on => tw.setFull(on), twitchBubbles: on => { tw.bubbles = !!on; api.twitchPrefs({ bubbles: on }); },
   musicPlay: async (id, at) => { if (profile().kid) throw new Error('Music is not on for this profile.'); return song.open(profile().id, String(id), origin + '/', Number(at) || 0); },
@@ -364,7 +376,7 @@ const buildApi = () => ({
   downloadPrefs: p => { needGrown(); return downloads.list.setPrefs(shared.current, p); }, downloadTested: (id, ok) => { testing.get(id)?.(!!ok); },
   // A song's plain video in the small window, or back in its place
   musicPop: () => { if (mini.music && mini.view) { mini.close(); return false; } return song.view ? mini.open(true, true, true) : false; },
-  closeYouTube: () => { yt.close(); ui.webContents.focus(); },
+  closeYouTube: async () => { yt.close(); await stopTvVideo(); ui.webContents.focus(); },
   youtubeFullPage: () => yt.fullPage(true),
   youtubeImmersive: on => yt.setImmersive(on),
   async stremioWebLogin() {
@@ -413,7 +425,7 @@ app.whenReady().then(async () => {
     },
     saved: (ref, videoId) => savedCopy(ref, videoId),
     async prepare(s, o) { streamHeaders = null; if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
-    onProfile(id) { song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
+    onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
   const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, ware: () => shared.api.addonPlaying(), have: () => shared.api.addonHave(), profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(!test || process.env.COUCHSIDE_MEET ? { relay: meeting() } : {}), ...(test && { local: () => process.env.COUCHSIDE_MEET ? null : '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
