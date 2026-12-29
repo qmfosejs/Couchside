@@ -33,9 +33,10 @@ export function createCampsite() {
   function outside(_alt, w = {}) {
     const m = lit(moment()), h = hourAt(m.alt, m.morning), white = Math.min(1, Math.max(w.ground || 0, w.snow > .3 ? .85 : 0) * 1.3), cloud = Math.min(1, w.cloud || 0), wet = Math.min(1, w.rain || 0); air0 = w; state = { ...h, m, white, cloud, wet, wind: Math.min(1, (w.wind || 0) / 40), clear: (1 - Math.min(1, cloud * 1.1)) * (w.rain || w.snow || w.fog > .4 ? 0 : 1) };
     show('night', h.low < 1 && white < 1 ? 1 : 0); show('sunset', h.day < 1 && white < 1 && !m.morning ? h.low : 0); show('morning', h.day < 1 && white < 1 && m.morning ? h.low : 0); show('day', white < 1 ? h.day : 0); show('snow', white); pics.snow.style.filter = `brightness(${(.72 + .2 * h.low + .24 * h.day).toFixed(2)}) saturate(${(1 - .2 * h.day).toFixed(2)})`;
+    // By day nobody sees the light of a projector, and its picture is pale: the sheet shines through
     // The fire burns in the evening and at night, in the morning it is ash, and by day fresh wood waits. In the snow it keeps burning
-    state.flame = (white > .5 ? .9 : (1 - h.day) * (m.morning ? 1 - h.low : 1)) * (1 - .32 * wet); state.smoke = Math.max(white > .5 ? 0 : m.morning ? h.low * (1 - h.day) : 0, wet * .7); state.full = white > .5 || h.day < .5; state.beam = Math.max(h.dark, h.low * .62 * (1 - h.day), .24) * (white > .5 ? .9 : 1); state.moonlight = h.dark * state.clear * moonLit(m.moon.age) * soft(m.moon.alt, -2, 14);
-    root.dataset.time = h.time; root.style.setProperty('--beam', state.beam.toFixed(2)); dull.style.opacity = String(Math.min(.5, Math.max(0, cloud - .45) * .7 + wet * .12)); cool.style.opacity = String(state.moonlight * .5); fx.set({ rain: w.rain || 0, snow: w.snow || 0, wind: w.wind || 0 });
+    state.flame = (white > .5 ? .9 : (1 - h.day) * (m.morning ? 1 - h.low : 1)) * (1 - .32 * wet); state.smoke = Math.max(white > .5 ? 0 : m.morning ? h.low * (1 - h.day) : 0, wet * .7); state.full = white > .5 || h.day < .5; state.beam = Math.max(h.dark, h.low * (m.morning ? .38 : .62)) * (1 - h.day) * (white > .5 ? .9 : 1); state.wash = Math.round(Math.max(h.day * (1 - .3 * cloud), m.morning ? h.low * .25 : 0) * 20) / 20; state.moonlight = h.dark * state.clear * moonLit(m.moon.age) * soft(m.moon.alt, -2, 14);
+    root.dataset.time = h.time; root.style.setProperty('--beam', state.beam.toFixed(2)); root.style.setProperty('--wash', String(state.wash)); dull.style.opacity = String(Math.min(.5, Math.max(0, cloud - .45) * .7 + wet * .12)); cool.style.opacity = String(state.moonlight * .5); fx.set({ rain: w.rain || 0, snow: w.snow || 0, wind: w.wind || 0 });
     if (first) { first = false; requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('soft'))); } skyAt = 0; still(); wake();
   }
   // ---- the sky, always behind the trees ----
@@ -96,9 +97,9 @@ export function createCampsite() {
     song(s) { root.classList.toggle('has-song', !!s); write(s?.title || ''); },
     // Without a video on it, the sheet shows the cover
     cover(...urls) { const l = urls.filter(Boolean), mine = board.want = Symbol(), pic = board.firstChild; if (!l.length) { pic.style.backgroundImage = ''; return; } const i = new Image(); let n = 0; i.onerror = () => { if (++n < l.length) i.src = l[n]; }; i.onload = () => { if (board.want === mine) pic.style.backgroundImage = `url("${i.src.replace(/["\\]/g, '')}")`; }; i.src = l[0]; },
-    screen(s) { showing = s !== 'off'; root.classList.toggle('tv-on', showing); },
+    screen(s) { showing = s !== 'off'; root.classList.toggle('tv-on', showing); root.classList.toggle('on-video', s === 'video'); },
     // Where the sheet is on the page: a box around it, and its four corners inside that box. Flat, all of the picture in view, and with the look of old film
-    glass() { const r = root.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(scene).transform), p = PLACES.tv.map(([x, y]) => [r.x + m.e + x * m.a, r.y + m.f + y * m.d]), x = Math.floor(Math.min(...p.map(a => a[0]))), y = Math.floor(Math.min(...p.map(a => a[1]))); return { x, y, width: Math.ceil(Math.max(...p.map(a => a[0]))) - x, height: Math.ceil(Math.max(...p.map(a => a[1]))) - y, corners: p.map(a => [a[0] - x, a[1] - y]), flat: true, film: true }; },
+    glass() { const r = root.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(scene).transform), p = PLACES.tv.map(([x, y]) => [r.x + m.e + x * m.a, r.y + m.f + y * m.d]), x = Math.floor(Math.min(...p.map(a => a[0]))), y = Math.floor(Math.min(...p.map(a => a[1]))); return { x, y, width: Math.ceil(Math.max(...p.map(a => a[0]))) - x, height: Math.ceil(Math.max(...p.map(a => a[1]))) - y, corners: p.map(a => [a[0] - x, a[1] - y]), flat: true, film: true, wash: state?.wash || 0 }; },
     stop() { dead = true; cancelAnimationFrame(raf); raf = 0; eye.disconnect(); nap.disconnect(); size.disconnect(); fx.stop(); document.removeEventListener('visibilitychange', wake); turns.forEach(a => a.cancel()); },
   };
 }
