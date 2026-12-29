@@ -20,3 +20,7 @@
 ## Open points
 - Mood is decided per theme, not here. Bookshop: ink lines as above. National park: thin dark outlines, flat faceted colors. Cityscape: its own comic look
 - This guide is for new pictures only. Approved pictures stay as they are
+
+## Video inside a scene
+- A video placed in a painted scene always gets a filter that blends it into the object and the surroundings it is in (old film on a bedsheet, soft and paler on a billboard, scan lines on an old TV). Never the plain video.
+- Brandon sees a mock-up, before and after, and says yes before it is published.
