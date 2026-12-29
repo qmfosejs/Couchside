@@ -3,7 +3,7 @@
 One line each. Nothing here is being worked on until it is picked.
 
 - Group chats, up to 8 people (plan first)
-- Spotify playlists (plan first)
+- Spotify playlists (write the plan while Brandon tries security patch 2, then his OK)
 - Security patch 2, add-on protection, then patch 3, leak hygiene: approved, full test run for each, released only after Brandon tried them
 - Problem report button and going back a version from a report (waits for a GO)
 - Very small windows: the profile picture in the top bar gets squeezed in the National park theme

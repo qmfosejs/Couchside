@@ -10,7 +10,7 @@
 - No real people's faces and no famous characters.
 - Keys and tokens never go into code, logs or this repository.
 - Every version gets release notes, in `RELEASE_NOTES.md`.
-  Sorted under these headings, only the ones that apply, in this order: **New** (something that was not there), **Improved** (works or looks better), **Fix** (was broken), **Patch** (security), **Removed**. Each line starts with where it is, like "Campsite: ...".
+  Sorted under these headings, only the ones that apply, in this order: **New** (something that was not there), **Improved** (works or looks better), **Fix** (was broken), **Patch** (security), **Removed**. Under a heading each place is named once, as a title (`- Campsite`), with its changes as indented bullets under it (`  - The moon stays behind the far trees`).
 
 ## Workflow & Scope Rules
 - **Feed Project Bar:** While Brandon is on his desktop and a project is being worked on, keep the progress bar's status current: at the start, at every new step, when something is needed from him, and when it is done.
