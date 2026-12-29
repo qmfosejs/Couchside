@@ -1,3 +1,6 @@
-Couchside 1.54.1
+Couchside 1.54.3
 
-- National park, Music: by day the video on the sheet is pale, like a real projector in sunlight, and no beam of light is seen. Toward the evening the picture and the light come back
+National park, Music
+- Fixed: the light from the projector disappeared at dawn and grew weak at dusk. Now it stays until daylight takes over, and it is a little brighter
+- The campfire sits higher, on its logs
+- The moon is brighter, also behind clouds and at dawn
