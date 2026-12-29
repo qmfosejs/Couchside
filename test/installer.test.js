@@ -1,0 +1,6 @@
+// The installer script: an update shows its progress, then opens Couchside and looks if it is there.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), path = require('path');
+const s = fs.readFileSync(path.join(__dirname, '..', 'installer.nsi'), 'utf8'), v = require('../package.json').version;
+test('an update shows a window and does not wait for a click', () => { const f = s.slice(s.indexOf('Function .onInit'), s.indexOf('FunctionEnd', s.indexOf('Function .onInit'))); assert.match(f, /\$\{Silent\}[\s\S]*StrCpy \$Update 1[\s\S]*SetSilent normal[\s\S]*SetAutoClose true/); assert.match(s, /CUSTOMFUNCTION_PRE NotForUpdates\n[\s\S]*MUI_PAGE_FINISH/); });
+test('Couchside is opened last, after every file and setting is in place', () => { const main = s.slice(s.indexOf('\nSection\n'), s.indexOf('SectionEnd')), at = main.indexOf('Call OpenCouchside'); assert.ok(at > main.lastIndexOf('File ') && at > main.lastIndexOf('WriteReg')); assert.ok(main.lastIndexOf('taskkill') < at); });
+test('the version is the same everywhere', () => { const short = v.replace(/\.0$/, ''); assert.ok(s.includes(`Name "Couchside ${short}"`)); assert.ok(s.includes(`"DisplayVersion" "${v}"`)); assert.equal(fs.readFileSync(path.join(__dirname, '..', 'RELEASE_NOTES.md'), 'utf8').split('\n')[0], `Couchside ${short}`); });

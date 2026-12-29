@@ -1,6 +1,4 @@
-Couchside 1.54.3
+Couchside 1.54.4
 
-National park, Music
-- Fixed: the light from the projector disappeared at dawn and grew weak at dusk. Now it stays until daylight takes over, and it is a little brighter
-- The campfire sits higher, on its logs
-- The moon is brighter, also behind clouds and at dawn
+- Fixed: after an update, Couchside opens again by itself
+- Updates now show a small window with their progress, instead of closing with nothing on screen. It takes about 20 seconds

@@ -13,6 +13,10 @@
 - **Prompt Suffix (append to every generation):** `, in the exact painted style, brush texture, and warm lighting of the reference images, clean silhouette, no text, no watermark`
 - **Negative Prompt:** `photorealistic, 3d render, glossy, anime cel-shading, cluttered background, cropped edges`
 
+## Ink lines (ink-and-watercolor themes, like the Bookshop)
+- **DO use dark ink outlines** (as on `art-refs/anchor-character.png`): expressive, slightly wobbly dark brown-sepia dip-pen contours around the main silhouette, ears, paws, and facial features, with natural pen-lift breaks.
+- **DO NOT use dense interior hatching:** keep fur texture, shading, and tabby stripes driven by loose, translucent watercolor washes (with unpainted warm cream paper highlights), NOT tight dark crosshatching or engraving lines.
+
 ## Open points
-- Outlines and mood are decided per theme, not here. Bookshop: loose ink outlines. National park: thin dark outlines, flat faceted colors. Cityscape: its own comic look
+- Mood is decided per theme, not here. Bookshop: ink lines as above. National park: thin dark outlines, flat faceted colors. Cityscape: its own comic look
 - This guide is for new pictures only. Approved pictures stay as they are
