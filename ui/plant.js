@@ -3,7 +3,7 @@
 import { paintingOf } from './painted.js';
 const KIND = { pnw: 'fir', woods: 'fir', rockies: 'fir', plains: 'cherry', hills: 'pear', desert: 'saguaro', coast: 'lemon', tropics: 'orange' };
 // What grows in the scene that is on the wall; without a painting, what grows where you live
-const BY_SCENE = { rainier: 'fir', mountains: 'fir', lake: 'fir', desert: 'saguaro', plains: 'cherry', wetland: 'orange' };
+const BY_SCENE = { rainier: 'fir', sawtooth: 'fir', mountains: 'fir', lake: 'fir', desert: 'saguaro', plains: 'cherry', wetland: 'orange' };
 export const plantFor = place => { const at = BY_SCENE[paintingOf(place?.park?.art || place?.scene || place?.auto, place?.park?.id)]; return at || KIND[place?.auto] || (place?.auto ? 'apple' : 'fir'); };
 const NAMES = { fir: 'fir tree', apple: 'apple tree', cherry: 'cherry tree', pear: 'prickly pear', saguaro: 'saguaro', lemon: 'lemon tree', orange: 'orange tree' };
 export const plantName = k => NAMES[k];

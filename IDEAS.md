@@ -18,4 +18,10 @@ One line each. Nothing here is being worked on until it is picked.
 - YouTube on the TV without ads: the video plays inside Couchside, where ads are blocked, and its picture and sound go to the TV (the first try used the ad-showing YouTube app on the TV). Needs a test copy on a real Chromecast
 - NEXT version: campsite fireflies all year round, still not in rain, snow or strong wind
 - National park theme: a painted picture for Idaho, and towns in Idaho get it by themselves (picture list and cost first)
-- NEXT: a copy of everyone's data right before every update, compared after it. If anything is missing it is put back, and Settings says so
+- 29 Dec 12:10 IDEA: dev panel chat that joins Claude and Gemini into one view; two chats behind it, auto copy/paste between them (needs Gemini API key, not a scrape of gemini.google.com; key stays out of code and repo).
+- 29 Dec 12:13 IDEA (dev panel relay): cap auto-relays at 3-5 turns or 1 minute, then pause for a Continue click; show token/cost delta on the pause card; never auto-retry 402 or daily-quota 429. Google quota numbers (RPM/TPM/RPD, 10-min spend, per project) not yet verified.
+- Gemini API notes (dev panel research, 29 Dec):
+  - Docs: `ai.google.dev/gemini-api/docs/api-errors` (and `ai.google.dev/gemini-api/docs/rate-limits` on the same host); `ai.google.dev/gemini-api/terms` is unverified until opened.
+  - 402 vs. 429: depleted prepayment credits return HTTP 402 Payment Required (official forum announcement, dated September 2026 by a third-party summary; do not auto-retry 402). Retry transient 429s with backoff, and check live AI Studio quotas rather than paid-tier assumptions.
+  - Billing tier: upgrading a project switches it to paid quota rather than stacking on top of free-tier limits.
+- YouTube: a small "AI" label on videos made with AI (YouTube's own disclosure read from the video; asked 29 Dec 13:48)

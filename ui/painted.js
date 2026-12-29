@@ -4,7 +4,7 @@ import { light, page } from './land.js';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = (x, a, b) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), css = (c, a = 1) => `rgba(${c.map(v => Math.round(clamp(v, 0, 255))).join()},${a})`, rng = s => () => (s = s * 16807 % 2147483647) / 2147483647;
 const FITS = { pnw: 'rainier', rockies: 'mountains', yosemite: 'mountains', denali: 'mountains', desert: 'desert', arches: 'desert', canyon: 'desert', zion: 'desert', hoodoos: 'desert', bigbend: 'desert', plains: 'plains', badlands: 'plains', woods: 'lake', smoky: 'lake', coast: 'coast', acadia: 'coast', glades: 'wetland' };
 // Which painting shows a place. The one of Mount Rainier is only ever called Mount Rainier; places without a painting keep their print
-export const paintingOf = (place, park) => place === 'rainier' ? !park || park === 'rainier' ? 'rainier' : null : park === 'olympic' ? 'coast' : FITS[place] || null;
+export const paintingOf = (place, park) => place === 'rainier' ? !park || park === 'rainier' ? 'rainier' : null : park === 'olympic' ? 'coast' : park === 'sawtooth' ? 'sawtooth' : FITS[place] || null;
 // ---- sky ---- [sun, top, upper, lower, horizon] in the evening, and what mornings look like instead
 const EVE = [[-14, [9, 15, 38], [15, 26, 60], [26, 42, 82], [44, 64, 104]], [-6, [27, 38, 86], [68, 66, 120], [150, 98, 130], [226, 140, 108]], [1, [92, 128, 172], [150, 164, 184], [236, 190, 150], [250, 196, 136]], [9, [104, 160, 202], [152, 194, 214], [214, 220, 208], [244, 228, 196]], [22, [78, 146, 204], [122, 178, 220], [178, 210, 228], [218, 230, 230]]];
 const MORN = { 1: [[27, 40, 88], [80, 80, 136], [170, 126, 156], [232, 164, 158]], 2: [[116, 138, 186], [168, 164, 196], [226, 184, 192], [246, 206, 188]] };
@@ -33,11 +33,12 @@ export function paintClouds(g, W, H, env, o = {}) {
 }
 // ---- the land ----
 const kept = new Map(); const picture = url => { let p = kept.get(url); kept.delete(url); p ||= fetch(new URL(url, import.meta.url)).then(r => { if (!r.ok) throw new Error('no picture'); return r.blob(); }).then(b => createImageBitmap(b)); kept.set(url, p); p.catch(() => kept.delete(url)); if (kept.size > 3) { const [k, old] = kept.entries().next().value; kept.delete(k); old.then(b => b.close(), () => { }); } return p; };
+const FULL = new Set(['rainier', 'sawtooth']); // these have a picture for dawn, dusk, autumn and winter too
 const TINT = { night: [104, 124, 178], dawn: [236, 196, 210], dusk: [255, 206, 164], day: [255, 255, 255] };
 // Up to three pictures over each other, [name, how much of it, tint]
 function recipe(name, env) {
   const night = 1 - ease(env.alt, -7.5, 1), low = (1 - ease(env.alt, 5, 14)) * (1 - night), side = env.morning ? 'dawn' : 'dusk', s = env.season, out = [];
-  if (name !== 'rainier') { out.push(['day', 1, mix(TINT.day, TINT[side], low)]); if (night > 0) out.push(['night', night, [205, 212, 232]]); return out; }
+  if (!FULL.has(name)) { out.push(['day', 1, mix(TINT.day, TINT[side], low)]); if (night > 0) out.push(['night', night, [205, 212, 232]]); return out; }
   const look = env.snow > .35 || s >= 3.55 || s < .62 ? 'winter' : s > 2.5 ? 'autumn' : null; if (look) { out.push([look, 1, mix(mix(TINT.day, TINT[side], low), TINT.night, night)]); return out; }
   out.push(['day', 1, TINT.day]); if (low > 0) out.push([side, low / (low + (1 - low - night) || 1), TINT.day]); if (night > 0) out.push(['night', night, [215, 220, 236]]); return out;
 }
@@ -47,7 +48,7 @@ export async function paintLand(g, W, H, name, env) {
   parts.forEach(([, a, tint], i) => { let pic = pics[i]; if (tint.some(v => v < 254)) { const t = new OffscreenCanvas(W, H), z = t.getContext('2d'); z.imageSmoothingQuality = 'high'; z.drawImage(pic, x, y, iw * k, ih * k); z.globalCompositeOperation = 'multiply'; z.fillStyle = css(tint); z.fillRect(0, 0, W, H); z.globalCompositeOperation = 'destination-in'; z.drawImage(pic, x, y, iw * k, ih * k); q.globalCompositeOperation = i ? 'source-atop' : 'source-over'; q.globalAlpha = a; q.drawImage(t, 0, 0); } else { q.globalCompositeOperation = i ? 'source-atop' : 'source-over'; q.globalAlpha = a; q.drawImage(pic, x, y, iw * k, ih * k); } });
   q.globalAlpha = 1; q.globalCompositeOperation = 'source-atop'; const dull = clamp((env.cloud - .35) / .65); if (dull) { q.globalCompositeOperation = 'saturation'; q.fillStyle = css([128, 128, 128], .42 * dull); q.fillRect(0, 0, W, H); q.globalCompositeOperation = 'destination-in'; q.drawImage(pics[0], x, y, iw * k, ih * k); q.globalCompositeOperation = 'source-atop'; q.fillStyle = css([40, 52, 72], (env.storm ? .34 : .16) * dull); q.fillRect(0, 0, W, H); }
   // Snow on the ground, for the places without a winter picture: it settles low down first
-  if (env.snow && !(name === 'rainier' && parts[0][0] === 'winter')) { const s = q.createLinearGradient(0, H * .42, 0, H); s.addColorStop(0, css([236, 242, 250], .1 * env.snow)); s.addColorStop(1, css([240, 245, 252], .5 * env.snow)); q.globalCompositeOperation = 'source-atop'; q.fillStyle = s; q.fillRect(0, 0, W, H); }
+  if (env.snow && !(FULL.has(name) && parts[0][0] === 'winter')) { const s = q.createLinearGradient(0, H * .42, 0, H); s.addColorStop(0, css([236, 242, 250], .1 * env.snow)); s.addColorStop(1, css([240, 245, 252], .5 * env.snow)); q.globalCompositeOperation = 'source-atop'; q.fillStyle = s; q.fillRect(0, 0, W, H); }
   // Air: a little of the sky's color far away, and mist when there is any
   const far = q.createLinearGradient(0, H * .3, 0, H * .68); far.addColorStop(0, css(L.rim, .1 + env.fog * .62)); far.addColorStop(1, css(L.rim, env.fog * .3)); q.fillStyle = far; q.fillRect(0, 0, W, H); if (env.fog) for (let i = 0; i < 7; i++) { const Y = H * (.4 + i * .07), d = q.createLinearGradient(0, Y - H * .07, 0, Y + H * .07), a = env.fog * (.5 - i * .04); d.addColorStop(0, css(L.rim, 0)); d.addColorStop(.5, css(mix(L.rim, [235, 238, 242], .3 * L.day), a)); d.addColorStop(1, css(L.rim, 0)); q.fillStyle = d; q.fillRect(0, Y - H * .07, W, H * .14); }
   g.drawImage(c, 0, 0); return L;

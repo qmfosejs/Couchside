@@ -1,10 +1,10 @@
-Couchside 1.55.5
+Couchside 1.56
 
 New
-- Updates
-  - Right before every update, Couchside makes a copy of everyone's data and compares it afterwards
-  - If anything is missing, it is put back by itself. Settings, You, Backup shows how it went
+- National park theme
+  - Idaho has its own painting: the Sawtooth Mountains above Redfish Lake. Every town in Idaho gets it, and anyone can pick it under Settings, Look
+  - It has its own dawn, evening, night, autumn and winter
 
-Improved
-- Settings, Versions
-  - What changed is sorted by kind, and by where it is in the app
+Fix
+- Settings, National park
+  - The small previews always show their landscape. Some stayed empty

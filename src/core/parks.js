@@ -12,6 +12,8 @@ const PARKS = [
   ['denali', 'Denali', 63.13, -151.2, 3, 'denali'], ['kenai-fjords', 'Kenai Fjords', 60.04, -149.82, 2, 'rockies'], ['glacier-bay', 'Glacier Bay', 58.67, -136.9, 2, 'rockies'], ['katmai', 'Katmai', 58.6, -154.69, 1.2, 'rockies'], ['lake-clark', 'Lake Clark', 60.41, -154.32, 1, 'rockies'], ['wrangell', 'Wrangell-St. Elias', 61.71, -142.99, 1.3, 'denali'], ['gates-arctic', 'Gates of the Arctic', 67.91, -153.46, 1, 'denali'], ['kobuk', 'Kobuk Valley', 67.55, -159.28, .8, 'dunes'],
   ['hawaii-volcanoes', 'Hawaiʻi Volcanoes', 19.42, -155.29, 2.6, 'volcano'], ['haleakala', 'Haleakalā', 20.72, -156.17, 2.2, 'volcano'], ['virgin-islands', 'Virgin Islands', 18.34, -64.75, 1.6, 'tropics'], ['american-samoa', 'American Samoa', -14.25, -170.68, 1, 'tropics'],
 ].map(([id, name, lat, lon, fame, art]) => ({ id, name, lat, lon, fame, art }));
+// Well known places that are not national parks but stand for their whole state. Every town in that state gets its own
+const STATE = { Idaho: { id: 'sawtooth', name: 'Sawtooth', lat: 44.12, lon: -114.93, fame: 2.4, art: 'rockies', kind: 'National Recreation Area' } };
 // The best known parks of other countries: [country, id, name, latitude, longitude, how well known, drawing, what it is called when not “National Park”]
 const WORLD = [
   ['KR', 'seoraksan', 'Seoraksan', 38.12, 128.47, 3, 'seorak'], ['KR', 'bukhansan', 'Bukhansan', 37.66, 126.98, 2.6, 'seorak'], ['KR', 'hallasan', 'Hallasan', 33.36, 126.53, 2.8, 'hallasan'], ['KR', 'jirisan', 'Jirisan', 35.34, 127.73, 2.5, 'smoky'], ['KR', 'gyeongju', 'Gyeongju', 35.79, 129.33, 2.2, 'seorak'], ['KR', 'naejangsan', 'Naejangsan', 35.48, 126.89, 2, 'woods'], ['KR', 'songnisan', 'Songnisan', 36.54, 127.87, 1.8, 'seorak'], ['KR', 'odaesan', 'Odaesan', 37.8, 128.54, 1.4, 'smoky'],
@@ -39,5 +41,5 @@ const WORLD = [
 const R = Math.PI / 180, km = (a, b) => { const x = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lon - a.lon) * R / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
 const US = new Set(['US', 'PR', 'VI', 'AS', 'GU', 'MP']);
 // Near counts, and so does being well known: a famous park a little farther off wins over one few have heard of
-const parkFor = p => { if (p?.lat == null) return null; const own = US.has(p.country) ? PARKS : WORLD.filter(x => x.country === p.country); return !own.length ? null : own.reduce((best, x) => { const s = km(p, x) / x.fame; return !best || s < best.s ? { x, s } : best; }, null).x; };
-module.exports = { PARKS, WORLD, parkFor, parkById: id => PARKS.find(p => p.id === id) || WORLD.find(p => p.id === id) || null };
+const parkFor = p => { if (p?.lat == null) return null; if (p.country === 'US' && Object.hasOwn(STATE, p.region || '')) return STATE[p.region]; const own = US.has(p.country) ? PARKS : WORLD.filter(x => x.country === p.country); return !own.length ? null : own.reduce((best, x) => { const s = km(p, x) / x.fame; return !best || s < best.s ? { x, s } : best; }, null).x; };
+module.exports = { PARKS, WORLD, STATES: Object.values(STATE), parkFor, parkById: id => PARKS.find(p => p.id === id) || Object.values(STATE).find(p => p.id === id) || WORLD.find(p => p.id === id) || null };
