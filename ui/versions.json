@@ -1,5 +1,17 @@
 [
  {
+  "v": "1.58.5",
+  "on": "2026-12-30T19:57:08Z",
+  "notes": [
+   "# Improved",
+   "- Window buttons",
+   "-- Minimize, maximize and close have thicker lines and a soft plate behind each one, so they stand out in every theme, light and dark",
+   "# Fix",
+   "- Xbox controller",
+   "-- The headers in Settings, such as You, Look and Watching, show the highlight when you are on them; before, nothing showed there"
+  ]
+ },
+ {
   "v": "1.58.4",
   "on": "2026-12-30T19:13:12Z",
   "notes": [

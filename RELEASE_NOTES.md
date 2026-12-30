@@ -1,7 +1,9 @@
-Couchside 1.58.4
+Couchside 1.58.5
 
 Improved
-- YouTube on a TV
-  - It always starts with the best picture, full HD, on every PC, and only goes down when it stutters
-  - Choose Auto, 1080p, 720p or 480p while it plays on the TV. Your choice stays for next time, and it is in Settings, Watching too
-  - A resolution you chose in the YouTube video itself counts as well
+- Window buttons
+  - Minimize, maximize and close have thicker lines and a soft plate behind each one, so they stand out in every theme, light and dark
+
+Fix
+- Xbox controller
+  - The headers in Settings, such as You, Look and Watching, show the highlight when you are on them; before, nothing showed there
