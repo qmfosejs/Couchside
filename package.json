@@ -1,6 +1,6 @@
 {
   "name": "couchside-dev",
-  "version": "1.57.0",
+  "version": "1.58.0",
   "updates": "qmfosejs/couchside",
   "entry": {
     "keys": [
@@ -17,7 +17,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js test/downloads.test.js test/watched.test.js test/backup.test.js test/installer.test.js test/keep.test.js test/devjoin.test.js test/insidehome.test.js test/titlebar.test.js test/episode.test.js test/vault.test.js test/tvwords.test.js test/live.test.js test/controls.test.js",
+    "test": "node --test --test-force-exit test/core.test.js test/party.test.js test/filler.test.js test/safe.test.js test/music.test.js test/twitch.test.js test/addonposters.test.js test/inside.test.js test/why.test.js test/subsync.test.js test/migrations.test.js test/entry.test.js test/downloads.test.js test/watched.test.js test/backup.test.js test/installer.test.js test/keep.test.js test/devjoin.test.js test/insidehome.test.js test/titlebar.test.js test/episode.test.js test/vault.test.js test/tvwords.test.js test/live.test.js test/controls.test.js test/spotify.test.js",
     "test:smoke": "npm test && node test/smoke.js"
   },
   "author": "Brandon",

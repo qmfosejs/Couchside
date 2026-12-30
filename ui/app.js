@@ -32,7 +32,7 @@ import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
 import { createSidebar, sideEdge } from './sidebar.js';
-import { createMusic } from './music.js'; import { createTwitch } from './twitch.js'; import * as reports from './reports.js'; reports.watch();
+import { createMusic } from './music.js'; import * as spotify from './spotify.js'; import { createTwitch } from './twitch.js'; import * as reports from './reports.js'; reports.watch();
 
 const app = document.querySelector('#app'), phone = !!window.couchside.phone; // the same interface runs on both
 let me = null, page = 'home', main = null, sheetStack = [], browseToken = 0, follows = [], ytSigned = false, yt = {}, colors = [];
@@ -78,7 +78,7 @@ const pcButton = msg => phone && h('button', { class: 'btn', onclick: () => play
 listeners['pair-ask'] = a => pairAsk(modal, a);
 listeners.synced = async ({ profile }) => { if (!me) return document.querySelector('.who') && whoPage(); if (!profile) return whoPage(); const old = me; me = profile; applyTheme(me); ratings = await call('ratings').catch(() => ratings); saved = new Set((await call('myList').catch(() => [])).map(x => x.ref)); loadYouTube(); if (old.pic !== me.pic || old.name !== me.name || JSON.stringify(old.hidden) !== JSON.stringify(me.hidden)) drawTabs(); if (old.theme !== me.theme || old.posters !== me.posters || JSON.stringify(old.rows) !== JSON.stringify(me.rows)) go(page); if (JSON.stringify(old.services) !== JSON.stringify(me.services)) document.querySelector('#services')?.refresh(); if (old.pic !== me.pic || old.name !== me.name) document.querySelector('.chip')?.replaceChildren(faceOf(me)); refreshAfterWatching(); };
 listeners['app-note'] = t => toast(t); listeners['yt-account'] = () => { refreshAfterWatching(); notes.refresh(); };
-listeners.goto = where => { if (!me) return; closeSheets(); if (/^setup:\w+$/.test(where)) { if (!me.kid) welcome(where.slice(6), true); return; } go(where); };
+listeners.goto = where => { if (!me) return; closeSheets(); if (/^setup:\w+$/.test(where)) { if (!me.kid) welcome(where.slice(6), true); return; } if (where === 'spotify') return toSetting('#spotify-settings'); go(where); };
 const css = u => `url("${String(u).replace(/["\\\n]/g, encodeURIComponent)}")`;
 
 // ---------- profiles ----------
@@ -182,7 +182,7 @@ async function loadYouTube() { const who = me?.id; try { const r = await call('y
 
 // ---------- frame ----------
 const streams = phone ? null : createTwitch({ listeners, onAction, modal: (...a) => modal(...a), suspendPad, clear: () => closeSheets() });
-const tunes = phone ? null : createMusic({ listeners, onAction, openChannel: c => openChannel(c), subButton: () => subButtons(), clear: () => closeSheets(), watch: (v, at) => watchYouTube(v, at) });
+const tunes = phone ? null : createMusic({ modal, listeners, onAction, openChannel: c => openChannel(c), subButton: () => subButtons(), clear: () => closeSheets(), watch: (v, at) => watchYouTube(v, at) });
 const TABS = [['home', 'Home'], ['series', 'Shows'], ['movie', 'Movies'], ['live', 'Live'], ['sports', 'Sports'], ['youtube', 'YouTube'], ...phone ? [] : [['twitch', 'Twitch'], ['music', 'Music']], ['list', 'My list']];
 const tabs = () => TABS.filter(([id]) => !me?.hidden?.includes(id)); // Home always stays
 const drawTabs = () => document.querySelector('.top nav')?.replaceChildren(...tabs().map(([id, label]) => h('button', { 'data-tab': id, onclick: () => go(id) }, label)));
@@ -939,7 +939,7 @@ function youtubeSection() {
   draw(); again(); return sec;
 }
 // Settings are folded into groups. Each remembers whether it was open, and a link to one of its parts opens it
-const GROUPS = [['You', 'Profile, password, kids and backup', '#my-settings,#kid-settings,#backup-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#poster-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controls', 'Mouse, keyboard and controller', '[data-g=controls]'], ['Your phone', 'Use it as the remote', '#phone-settings'], ['Help', 'Setup guide, connection test and problem reports', '#guide,#connection-settings,#report-settings']];
+const GROUPS = [['You', 'Profile, password, kids and backup', '#my-settings,#kid-settings,#backup-settings'], ['Look', 'Theme, posters, tabs and the welcome', '#theme-settings,#poster-settings,#live-settings,#shop-settings,#town-settings,#hello-settings,#tab-settings,#service-settings'], ['Watching', 'Quality, language, skipping and review summaries', '[data-g=watch],#ai-settings'], ['Friends', 'Messages and Discord', '#message-settings,#discord-settings'], ['YouTube', 'Your account and like ratings', '#yt-settings,[data-g=yt],#firefox-settings'], ['Spotify', 'Your playlists on the Music page', '#spotify-settings'], ['Stremio and add-ons', 'Where shows and movies come from', '#stremio-settings,#addon-settings'], ['Controls', 'Mouse, keyboard and controller', '[data-g=controls]'], ['Your phone', 'Use it as the remote', '#phone-settings'], ['Help', 'Setup guide, connection test and problem reports', '#guide,#connection-settings,#report-settings']];
 let openGroups = new Set();
 function fold(wrap) {
   try { const t = JSON.parse(localStorage.getItem('test-settings')); if (t) openGroups = new Set(t); } catch { /* as they are */ }
@@ -994,7 +994,7 @@ async function settingsPage() {
         !phone && !me.kid && h('div', { class: 'ware-bar' }, h('button', { class: 'btn', onclick: guard(() => party.friendAddons()) }, icon('friends'), 'See what your friends use'), h('label', { class: 'ware-share' }, h('span', {}, h('b', {}, 'Let friends see mine'), h('small', {}, 'They see names. Links with your own settings or keys are never shared.')), shareSwitch())),
         directory,
         h('form', { onsubmit: run(() => addAddon(link.value), linkErr, 'Add-on added') }, h('div', { class: 'line' }, link, h('button', { class: 'btn' }, 'Add')), linkErr)),
-      youtubeSection(),
+      youtubeSection(), !phone && !me.kid ? spotify.settings({ me, modal, goMusic: () => { go('music'); } }) : null,
       h('section', { 'data-g': 'watch' }, h('h2', {}, `Picture quality for ${me.name}`), h('p', { class: 'note' }, 'Couchside picks the highest quality it can find. Set a limit if your internet struggles.'), h('div', { class: 'choices', role: 'group' }, q.map(([v, l]) => h('button', { 'aria-pressed': String(me.maxResolution === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { maxResolution: v }); draw(); }) }, l))), phone ? '' : h('p', { class: 'note', id: 'hdr-note' }, hdrScreen.matches ? 'HDR is on for this screen. When a copy comes in HDR, Couchside picks it, and the player shows an HDR label.' : 'HDR is off for this screen. If your TV or monitor has it, turn on “Use HDR” in Windows, under Settings, System, Display. Couchside notices by itself and then picks HDR copies.')),
       h('section', { id: 'lang-settings', 'data-g': 'watch' }, h('h2', {}, `Language for ${me.name}`), h('p', { class: 'note' }, 'For shows and movies made in another language. If there is no English audio, English subtitles turn on instead. You can change one title while it plays, under Audio and subtitles, and Couchside remembers it.'), h('div', { class: 'choices', role: 'group' }, [['english', 'English audio'], ['original', 'Original audio, English subtitles']].map(([v, l]) => h('button', { 'aria-pressed': String(me.lang === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { lang: v }); draw(); }) }, l)))),
       h('section', { id: 'filler-settings', 'data-g': 'watch' }, h('h2', {}, `Filler episodes for ${me.name}`), h('p', { class: 'note' }, 'Long anime have episodes that are not part of the original story. Couchside knows which ones from lists that viewers keep. One show can be set differently on its own page.'), h('div', { class: 'choices', role: 'group' }, [[false, 'Show them'], [true, 'Hide them in every anime']].map(([v, l]) => h('button', { 'aria-pressed': String(!!me.noFiller === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { noFiller: v }); draw(); }) }, l)))),
