@@ -1,10 +1,10 @@
-Couchside 1.56
+Couchside 1.56.3
 
-New
-- National park theme
-  - Idaho has its own painting: the Sawtooth Mountains above Redfish Lake. Every town in Idaho gets it, and anyone can pick it under Settings, Look
-  - It has its own dawn, evening, night, autumn and winter
+Improved
+- Player
+  - "Try another version" now opens a list of every version with its file name, picture quality, size and source, so you can pick the right one yourself; Couchside remembers your choice
 
 Fix
-- Settings, National park
-  - The small previews always show their landscape. Some stayed empty
+- Player
+  - Shows whose seasons are numbered in more than one way, such as Naruto, no longer start an episode from another season when the file name gives it away; Couchside now compares the name with the episode's title and number before it starts one
+  - "This is the wrong episode" in that list moves on to a better match and never starts that copy for this episode again

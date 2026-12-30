@@ -2,7 +2,7 @@
 // Everything Couchside does that is the same on a PC and on a phone. Each app passes in its own way of
 // saving secrets, reaching YouTube and playing video.
 const watched = require('./watched'), turns = require('./turns'), addons = require('./addons'), { TitleIndex, group, normTitle } = require('./merge'), { rank } = require('./streams'), alerts = require('./alerts'), language = require('./language'), { votes } = require('./votes');
-const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
+const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), episode = require('./episode'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
 const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), M = require('./music'), W = require('./twitch'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
@@ -47,7 +47,7 @@ const gives = m => {
   const has = n => (m.resources || []).some(r => (r.name || r) === n), rows = (m.catalogs || []).some(c => !(c.extra || []).some(e => e.isRequired) && !c.extraRequired?.length);
   return [rows && 'Adds rows to browse', has('stream') && 'Finds videos when you press Play', has('subtitles') && 'Adds subtitles', !rows && !has('stream') && !has('subtitles') && has('meta') && 'Adds details about titles'].filter(Boolean).join('. ');
 };
-const publicAddons = () => store.data.addons.map(a => ({ url: a.url, name: a.manifest.name, description: a.manifest.description || '', logo: a.manifest.logo || null, gives: gives(a.manifest), enabled: a.enabled !== false, fromAccount: !!a.fromAccount }));
+const publicAddons = () => store.data.addons.map(a => ({ url: a.url, name: a.manifest.name, description: a.manifest.description || '', logo: a.manifest.logo || null, gives: gives(a.manifest), enabled: a.enabled !== false, fromAccount: !!a.fromAccount, ...(d.home && store.data.addonHomes?.[require('./inside-home').idOf(a.url)] && { home: true }) }));
 const youtube = id => new YouTube(url => d.youtubePage(id, url));
 // ---- each profile's own YouTube account ----
 const seal = v => d.encrypt(JSON.stringify(v));
@@ -72,6 +72,8 @@ async function titlesNamed(list) {
   const jobs = list.map((t, i) => [t, i]); await Promise.all(Array.from({ length: 8 }, async () => { for (let j; (j = jobs.shift());) { const [t, i] = j; let e = main.length ? fit(await addons.searchTitles(main, t.name, index).catch(() => []), t) : null; if (!e && (!main.length || spare-- > 0)) e = fit(await addons.searchTitles(store.data.addons, t.name, index).catch(() => []), t); out[i] = e; } }));
   const had = new Set(); return out.filter(e => e && !had.has(refOf(e)) && had.add(refOf(e)));
 }
+const sureOf = l => l.filter(s => s.ep !== -1).length; // the ones that may start by themselves
+function versionsOf(ref) { const all = profile().versions ||= {}, m = all[ref] || {}; delete all[ref]; all[ref] = m; m.good ||= {}; m.bad ||= {}; m.packs ||= []; for (const k of Object.keys(all).slice(0, -300)) delete all[k]; return m; }
 const tries = []; let tryNo = 0; // the last versions played, kept only in memory because their addresses can hold account keys
 function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
 // Is it this PC, rather than the video? Two unrelated places are asked
@@ -91,8 +93,9 @@ async function findPlay(item, video, who = null) {
   const saved = !who && d.saved?.(refOf(e), video?.id || null); if (saved) return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked: 1, said: [], live: false, streams: [saved], original: saved.original || null, mode: profile().langs?.[refOf(e)] || profile().lang || 'english', list: [saved], target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
   const [{ asked, streams, said }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
   if (!addons.isLive(e.type)) marks.learn(markKey(e), streams);
+  const want = video?.season > 0 ? { show: e.name, season: video.season, episode: video.episode, videos: episodesOf(meta), anime: item.metaType === 'anime' || e.type === 'anime' || filler.isAnime(meta) || (e.ids || []).some(i => /^(kitsu|mal|anilist|anidb):/.test(i.id)) } : null; if (want) episode.mark(streams, want, me.versions?.[refOf(e)]);
   const mode = me.langs?.[refOf(e)] || me.lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
-  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), streams, original, mode, list: rank(streams, me.maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
+  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), ref: refOf(e), want, streams, original, mode, list: rank(streams, me.maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
 }
 const reason = async p => checkup.why({ online: p.streams.some(s => s.kind === 'elsewhere' || s.kind === 'notice') || p.said?.some(x => x.state === 'answered' || x.state > 0) || await online(), connected: !!readKey(), asked: p.asked, said: p.said, live: p.live, notices: p.streams.filter(s => s.kind === 'notice'), elsewhere: [...new Set(p.streams.filter(s => s.kind === 'elsewhere').map(s => s.addon))].filter(Boolean) });
 const markKey = e => e.imdb || refOf(e);
@@ -300,10 +303,20 @@ const api = {
   // playback
   async play(item, video) {
     const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); plays.set(token, { ...p, token });
-    return { token, count: p.list.length, asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
+    return { token, count: p.list.length, sure: sureOf(p.list), asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
   },
   // After every version failed: only when an add-on said what is wrong
   playWhy(token) { const p = plays.get(token); return p?.streams.some(s => s.kind === 'notice') ? reason(p) : null; },
+  // Every version of what plays, for choosing one by hand. Never an address
+  versions(token) { const p = plays.get(token); return p ? p.list.slice(0, 150).map((s, i) => ({ i, file: s.kind === 'youtube' ? null : episode.nameOf(s), resolution: s.resolution, size: s.bytes || s.size || 0, seeds: s.kind === 'torrent' ? s.seeds : null, addon: s.addon, from: s.kind === 'torrent' ? null : checkup.serviceOf(s.url), hdr: s.hdr === 'hdr', slow: !!(s.poor || s.waiting), fit: p.episode ? s.ep ?? 1 : null })) : []; },
+  // Chosen by hand: this copy comes first for this episode from now on, and its torrent for the rest of the show
+  versionPick(token, i) { const p = plays.get(token), s = p?.list[i]; if (!s || !p.episode || !p.ref) return; const m = versionsOf(p.ref), at = `${p.episode.season}:${p.episode.episode}`, k = episode.keyOf(s), pack = episode.packOf(s); if (!k) return; m.good[at] = k; if (m.bad[at]) m.bad[at] = m.bad[at].filter(x => x !== k); if (pack) { m.pack = pack; m.packs = m.packs.filter(x => x !== `${p.episode.season}:${pack}`); } s.ep = 4; store.save(); },
+  // It turned out to be another episode: never first again, and the rest of that torrent is trusted less for this season
+  versionWrong(token, i) {
+    const p = plays.get(token), s = p?.list[i]; if (!s || !p.episode) return null; const at = `${p.episode.season}:${p.episode.episode}`, k = episode.keyOf(s), pack = episode.packOf(s);
+    if (p.ref && k) { const m = versionsOf(p.ref); m.bad[at] = [...new Set([...m.bad[at] || [], k])].slice(-40); if (m.good[at] === k) delete m.good[at]; if (pack) { if (m.pack === pack) m.pack = null; m.packs = [...new Set([...m.packs, `${p.episode.season}:${pack}`])].slice(-40); } store.save(); episode.mark(p.streams, p.want, m); }
+    s.ep = -1; const me = profile(); p.list = rank(p.streams, me.maxResolution, p.mode, p.original, hdrScreen); p.warmed = null; p.dead = null; return { count: p.list.length, sure: sureOf(p.list) };
+  },
   // The next episode, loaded while this one still plays. Held back whenever this one needs the connection
   preloadNext: ({ item, video }) => ahead.load(item, video), preloadHold: on => ahead.hold(on), preloadStop: () => ahead.stop(),
   // While one copy is slow to open, the one after it gets a head start
@@ -312,7 +325,7 @@ const api = {
   chooseLanguage(token, ref, mode) {
     if (!['english', 'original'].includes(mode)) return 0; const p = profile(), all = p.langs ||= {}; delete all[ref]; all[ref] = mode;
     for (const k of Object.keys(all).slice(0, -500)) delete all[k]; store.save();
-    const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original, hdrScreen); x.subs = null; return x.list.length;
+    const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original, hdrScreen); x.subs = null; return { count: x.list.length, sure: sureOf(x.list) };
   },
   episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
   async attempt(token, i, caps) {
@@ -320,7 +333,7 @@ const api = {
     let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
     const { media, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
-    return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.fit ?? -1 };
+    return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.ep === -1 ? -1 : p.list[i + 1]?.fit ?? -1 };
   },
   // ---- the big spot: five titles a day. page: what the page itself found, to fill up with ----
   async featured(kind, page = []) {
@@ -355,6 +368,7 @@ const api = {
   async checkInternet() { const r = await d.speed('https://speed.cloudflare.com/__down?bytes=8000000', null); return { ok: r.ok, mbps: r.mbps, ms: r.ms }; },
   checkAddons: () => store.data.addons.filter(a => a.enabled !== false).map(a => ({ url: a.url, name: a.manifest.name, host: checkup.host(a.url) })),
   async checkAddon(url) { const a = store.data.addons.find(x => x.url === url), at = Date.now(); if (!a) return null; try { const r = await fetch(a.url, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json' }, cache: 'no-store' }); return { ok: r.ok, status: r.status, ms: Date.now() - at }; } catch { return { ok: false, status: 0, ms: Date.now() - at }; } },
+  homeStops: () => d.home ? d.home.list() : [], homeAllow(host) { d.home?.allow(String(host)); return api.homeStops(); },
   checkPlayer: () => d.playerUp ? d.playerUp() : null,
   async checkTry(id) {
     const t = tries.find(x => x.id === id); if (!t) return null;
@@ -694,9 +708,13 @@ const api = {
   async stremioLogin(email, password) { return syncAccount(await addons.login(email, password)); },
   async stremioSync() { const k = readKey(); if (!k) throw new Error('Sign in to Stremio again to refresh your add-ons.'); return syncAccount(k); },
   async stremioLogout() { saveKey(null); store.data.addons = store.data.addons.filter(a => !a.fromAccount); if (!store.data.addons.length) await addDefault(); store.save(); resetTitles(); await d.clearLogin(); return publicAddons(); },
-  async addAddon(link) {
-    const a = await addons.loadManifest(link);
-    if (store.data.addons.some(x => x.url === a.url)) throw new Error(`${a.manifest.name} is already added.`);
+  // sure: the person said yes to an add-on that runs in their own home
+  async addAddon(link, sure = false) {
+    const at = d.home ? addons.normaliseUrl(link) : null, home = !!at && await d.home.at(new URL(at).hostname) === 'home'; if (home && store.data.addons.some(x => x.url === at)) throw new Error('This add-on is already added.'); if (home && sure !== true) throw new Error('HOME_ADDON');
+    const both = home ? [at, at.replace(/^https:/, 'http:')] : []; for (const u of both) d.home.mark(u, true); if (home) d.home.trusted.add(new URL(at).hostname);
+    const a = await addons.loadManifest(link).catch(e => { for (const u of both) d.home.unmark(u); throw /BLOCKED_BY_CLIENT/.test(e.message) ? new Error('This link leads to a device in a home network, so it was not added.') : e; }), twin = u => u.replace(/^https?:/, '');
+    if (d.home && !home) d.home.mark(a.url, false);
+    if (store.data.addons.some(x => twin(x.url) === twin(a.url))) throw new Error(`${a.manifest.name} is already added.`);
     store.data.addons.push(a); store.save(); resetTitles(); return publicAddons();
   },
   // Stremio's own public list, the one its app shows
@@ -731,7 +749,7 @@ function applySnap(s) {
 const rev = async s => link.b64(await link.hash(JSON.stringify(s || snap())));
 Object.assign(api, kids.api, { ratingsKeySet: () => !!(d.ratingsKey?.() || store.data.tmdb), ratingsKeySave(k) { k = String(k || '').trim(); if (kids.isKid(current)) return; if (!k) { delete store.data.tmdb; } else { if (!/^[\w.-]{20,400}$/.test(k)) throw new Error('That does not look like a key from The Movie Database.'); store.data.tmdb = seal(k); } store.save(); return !!store.data.tmdb; } });
 // For saving: the copies of one title as this profile would get them, and the texts of its English subtitles
-const copies = async (who, item, video) => { const p = await findPlay(item, video, who); return { list: p.list, original: p.original, offline: !p.list.length && !p.said.some(x => x.state === 'answered' || x.state > 0) }; };
+const copies = async (who, item, video) => { const p = await findPlay(item, video, who); return { list: p.list.filter(s => s.ep !== -1), original: p.original, offline: !p.list.length && !p.said.some(x => x.state === 'answered' || x.state > 0) }; };
 async function englishFor(item, video, about) {
   const e = entry(item), target = video ? e.imdb && video.season ? { type: 'series', id: `${e.imdb}:${video.season}:${video.episode}` } : { type: item.metaType || e.type, id: video.id } : { type: e.type, id: e.imdb || e.ids[0]?.id }, extra = { ...(about.hash && { videoHash: about.hash, videoSize: about.size }), ...(about.file && { filename: about.file }) }, l = (await addons.fetchSubtitles(store.data.addons, target, Object.keys(extra).length ? extra : null)).filter(s => /^en/i.test(s.lang || '') && /^https:/.test(s.url || '')).slice(0, 5), out = [];
   for (const s of l) { if (out.length === 3) break; const t = await fetch(s.url, { signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.text() : null, () => null); if (t && t.length < 5e6 && /-->|^Dialogue:/m.test(t)) out.push(t); } return out;

@@ -1,4 +1,7 @@
 export const call = (...a) => window.couchside.call(...a);
+// Adds an add-on. One that runs in the person's own home is only added after a yes. asks.home is set by app.js: () => true or false
+export const asks = { home: async () => false };
+export async function addAddon(link) { try { return await call('addAddon', link); } catch (e) { if (e.message !== 'HOME_ADDON') throw e; if (!await asks.home()) throw new Error('It was not added.'); return call('addAddon', link, true); } }
 export function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {

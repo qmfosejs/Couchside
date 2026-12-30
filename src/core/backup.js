@@ -4,7 +4,7 @@
 const crypto = require('crypto'), zlib = require('zlib'), { climb, join, parse, LATEST } = require('./migrations');
 const N = 131072, V = 1, LABEL = Buffer.from('couchside-backup-1'), MOST = 6, BIG = 300e6, SHORT = 12;
 // What belongs to one PC and not to the people: paired phones, window places, the way back to an older version, problem reports, the backup's own settings
-const STAYS = ['phones', 'pcId', 'upgrade', 'mini', 'reports', 'tries', 'backup', 'version', 'kept'];
+const STAYS = ['phones', 'pcId', 'upgrade', 'mini', 'reports', 'tries', 'backup', 'version', 'kept', 'addonHomes', 'homeAllowed'];
 const DAMAGED = 'This backup is damaged. Nothing was changed.', b64 = b => Buffer.from(b).toString('base64url'), un = s => Buffer.from(String(s || ''), 'base64url');
 
 // ---- the lock ----

@@ -1,20 +1,7 @@
 [
  {
-  "v": "1.56",
-  "on": "2026-12-29T23:12:42Z",
-  "notes": [
-   "# New",
-   "- National park theme",
-   "-- Idaho has its own painting: the Sawtooth Mountains above Redfish Lake. Every town in Idaho gets it, and anyone can pick it under Settings, Look",
-   "-- It has its own dawn, evening, night, autumn and winter",
-   "# Fix",
-   "- Settings, National park",
-   "-- The small previews always show their landscape. Some stayed empty"
-  ]
- },
- {
   "v": "1.55.5",
-  "on": "2026-12-29T19:33:43Z",
+  "on": "2026-12-29T19:18:22Z",
   "notes": [
    "# New",
    "- Updates",

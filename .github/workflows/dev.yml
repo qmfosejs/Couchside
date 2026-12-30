@@ -1,0 +1,69 @@
+# Builds Couchside Dev and posts it as a test version (a prerelease). Only runs on the dev branch.
+# Never touches the public release: Couchside itself skips test versions, and this one is never marked as the latest.
+name: Dev version
+on:
+  push:
+    branches: [dev]
+permissions:
+  contents: write
+concurrency: dev-version
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, by its exact contents
+      - name: Which version is this
+        id: v
+        run: |
+          full=$(node -p "require('./package.json').version"); short=${full%.0}
+          [ "$(node -p "require('./package.json').dev === true")" = true ] # only the developer build
+          tag="dev-v$full"
+          state=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .draft" | sort | head -1)
+          echo "Version $full, tag $tag, already on GitHub as draft: ${state:-no release}"
+          echo "full=$full" >> "$GITHUB_OUTPUT"; echo "short=$short" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$state" = false ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Check the version and notes agree
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          head -1 RELEASE_NOTES.md | grep -Fx "Couchside ${{ steps.v.outputs.short }}"
+          grep -F 'Name "Couchside Dev ${{ steps.v.outputs.short }}"' installer.nsi
+          grep -F '"DisplayVersion" "${{ steps.v.outputs.full }}"' installer.nsi
+          tail -n +2 RELEASE_NOTES.md | sed '/./,$!d' > /tmp/notes.md; test -s /tmp/notes.md
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.v.outputs.go == 'yes'
+        with: { node-version: 22 }
+      - name: Test and build
+        if: steps.v.outputs.go == 'yes'
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis p7zip-full
+          npm ci --ignore-scripts
+          npm test
+          if [ -n "$TMDB_KEY" ]; then node -e "require('fs').writeFileSync('src/keys.json', JSON.stringify({ tmdb: process.env.TMDB_KEY.trim() }))"; echo "Built with a TMDB key"; fi
+          CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win dir --x64 --publish never
+          cp vendor/ublock/LICENSE.txt dist/win-unpacked/LICENSE.uBlockOrigin.txt
+          makensis -V2 installer.nsi
+          mv dist/Couchside-Dev-Setup.exe "dist/Couchside-Dev-Setup-${{ steps.v.outputs.short }}.exe"
+      - name: Look inside the installer
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          f="dist/Couchside-Dev-Setup-${{ steps.v.outputs.short }}.exe"; size=$(stat -c %s "$f"); echo "$size bytes"; [ "$size" -gt 80000000 ]
+          7z x -y -o/tmp/inside "$f" > /dev/null
+          test -f '/tmp/inside/Couchside Dev.exe'
+          [ "$(node -p "require('/tmp/inside/resources/app/package.json').version")" = "${{ steps.v.outputs.full }}" ]
+          diff -r dist/win-unpacked/resources /tmp/inside/resources
+      - name: Upload hidden, then post as a test version
+        if: steps.v.outputs.go == 'yes'
+        run: |
+          tag="${{ steps.v.outputs.tag }}"; f="dist/Couchside-Dev-Setup-${{ steps.v.outputs.short }}.exe"
+          for id in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name==\"$tag\") | .id"); do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+          id=$(gh api "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="Couchside Dev ${{ steps.v.outputs.short }} (test version)" -F body=@/tmp/notes.md -F draft=true -F prerelease=true --jq .id)
+          gh api -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$(basename "$f")" -H 'Content-Type: application/octet-stream' --input "$f" > /dev/null
+          want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+          got=$(gh api "repos/$GH_REPO/releases/$id" --jq '.assets[0].digest'); echo "$want"; echo "$got"; [ "$want" = "$got" ]
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq .html_url

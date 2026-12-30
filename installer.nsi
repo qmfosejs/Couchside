@@ -4,22 +4,22 @@ Unicode true
 !include WinMessages.nsh
 Var Update
 Var Note
-Name "Couchside 1.56"
-OutFile "dist\Couchside-Setup.exe"
-InstallDir "$LOCALAPPDATA\Programs\Couchside"
+Name "Couchside Dev 1.56.3"
+OutFile "dist\Couchside-Dev-Setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\Couchside Dev"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ManifestDPIAware true
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Couchside"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Couchside Dev"
 ; An update from inside Couchside shows this one small page with its progress, so nobody opens Couchside before it is ready
 !define MUI_PAGE_HEADER_TEXT "$(^Name)"
 !define MUI_PAGE_HEADER_SUBTEXT "$Note"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ToFront
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_PRE NotForUpdates
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Couchside.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Couchside Dev.exe"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -47,12 +47,12 @@ Function OpenCouchside
   ${Do}
     ${If} $1 == 0
     ${OrIf} $1 == 16
-      Exec '"$WINDIR\explorer.exe" "$INSTDIR\Couchside.exe"'
+      Exec '"$WINDIR\explorer.exe" "$INSTDIR\Couchside Dev.exe"'
     ${ElseIf} $1 == 32
-      Exec '"$INSTDIR\Couchside.exe"'
+      Exec '"$INSTDIR\Couchside Dev.exe"'
     ${EndIf}
     Sleep 500
-    nsExec::ExecToStack 'cmd.exe /d /c tasklist /FI "IMAGENAME eq Couchside.exe" /NH | find /I "Couchside.exe"'
+    nsExec::ExecToStack 'cmd.exe /d /c tasklist /FI "IMAGENAME eq Couchside Dev.exe" /NH | find /I "Couchside Dev.exe"'
     Pop $0
     Pop $2
     ${If} $0 == 0
@@ -63,7 +63,7 @@ Function OpenCouchside
 FunctionEnd
 !macro CloseApp
   ; No /T: when Couchside itself starts an update, this installer is its child and must survive
-  nsExec::Exec 'taskkill /IM Couchside.exe /F'
+  nsExec::Exec 'taskkill /IM "Couchside Dev.exe" /F'
   Pop $0
   Sleep 1800
 !macroend
@@ -72,21 +72,21 @@ Section
   RMDir /r "$INSTDIR\resources"
   SetOutPath "$INSTDIR"
   File /r "dist\win-unpacked\*.*"
-  WriteUninstaller "$INSTDIR\Uninstall Couchside.exe"
+  WriteUninstaller "$INSTDIR\Uninstall Couchside Dev.exe"
   ; Windows remembers icons by file name. A name it has not seen makes it show the current one; when the logo changes again, change the number
   File /oname=couchside-icon-2.ico icon.ico
-  CreateShortcut "$DESKTOP\Couchside.lnk" "$INSTDIR\Couchside.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
-  CreateShortcut "$SMPROGRAMS\Couchside.lnk" "$INSTDIR\Couchside.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
-  WriteRegStr HKCU "${KEY}" "DisplayName" "Couchside"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.56.0"
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Couchside.exe"
+  CreateShortcut "$DESKTOP\Couchside Dev.lnk" "$INSTDIR\Couchside Dev.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
+  CreateShortcut "$SMPROGRAMS\Couchside Dev.lnk" "$INSTDIR\Couchside Dev.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Couchside Dev"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.56.3"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Couchside Dev.exe"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)' ; ask Windows to draw its icons again
-  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall Couchside.exe"'
+  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall Couchside Dev.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
   ${If} $Update == 1
     ; Someone may have opened it while files were still being copied. That copy is half old and half new, so it starts over
-    nsExec::Exec 'taskkill /IM Couchside.exe /F'
+    nsExec::Exec 'taskkill /IM "Couchside Dev.exe" /F'
     Pop $0
     Sleep 700
     Call OpenCouchside
@@ -94,8 +94,8 @@ Section
 SectionEnd
 Section "Uninstall"
   !insertmacro CloseApp
-  Delete "$DESKTOP\Couchside.lnk"
-  Delete "$SMPROGRAMS\Couchside.lnk"
+  Delete "$DESKTOP\Couchside Dev.lnk"
+  Delete "$SMPROGRAMS\Couchside Dev.lnk"
   RMDir /r "$INSTDIR\resources"
   RMDir /r "$INSTDIR\locales"
   Delete "$INSTDIR\*.dll"
@@ -105,8 +105,8 @@ Section "Uninstall"
   Delete "$INSTDIR\*.json"
   Delete "$INSTDIR\*.ico"
   Delete "$INSTDIR\LICENSE*"
-  Delete "$INSTDIR\Couchside.exe"
-  Delete "$INSTDIR\Uninstall Couchside.exe"
+  Delete "$INSTDIR\Couchside Dev.exe"
+  Delete "$INSTDIR\Uninstall Couchside Dev.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"
   DeleteRegKey HKCU "Software\Classes\couchside"

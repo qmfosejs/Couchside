@@ -1,10 +1,10 @@
 // First-time setup, one small step per screen, for people who are not used to computers.
-import { h, icon, call } from './lib.js';
+import { h, icon, call, addAddon } from './lib.js';
 
 // Taken from Stremio's own public list, so the address is always the current one
 export async function addKitsu() {
   if ((await call('addons')).addons.some(a => /anime ?kitsu/i.test(a.name))) return false; const a = (await call('addonDirectory')).find(x => /anime ?kitsu/i.test(x.name) && !x.setup); if (!a) throw new Error('Anime Kitsu is not in Stremio’s list right now. Try again later in Settings.');
-  await call('addAddon', a.url); return true;
+  await addAddon(a.url); return true;
 }
 
 export function walkthrough({ root, onBack, create, profile, done, bySelf, restore, stremio, youtube, canLeave, phone, guide, offer }) {
@@ -73,7 +73,7 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, resto
         { label: 'I installed it', act: async () => { await call('stremioSync').catch(() => { throw new Error('Couchside is not connected to Stremio yet. Press “Paste the link instead”, or go back and sign in.'); }); const l = await look(); if (l.some(x => /comet|torbox/i.test(x.name) || was && !was.has(x.url))) return show('anime'); throw new Error('It is not in your Stremio account yet. Check that Stremio is signed in with the same account, or press “Paste the link instead”.'); } },
         { label: 'Paste the link instead', quiet: true, act: () => show('cometLink') }] }; },
     cometLink: () => { const f = field('The install link', { placeholder: 'https://' }), i = f.querySelector('input'); return { part: 2, title: 'Paste the link', text: 'On Comet’s page, copy the install link instead of pressing Install. The link holds your key, so do not send it to anyone.', skip: 'anime', fields: [f], submit: 'Add it',
-      onSubmit: async () => { if (!i.value.trim()) throw new Error('Paste the link in the box first.'); await call('addAddon', i.value.trim()); i.value = ''; show('anime'); } }; },
+      onSubmit: async () => { if (!i.value.trim()) throw new Error('Paste the link in the box first.'); await addAddon(i.value.trim()); i.value = ''; show('anime'); } }; },
     anime: () => ({ part: 2, title: 'Do you like anime?', text: 'A free add-on called Anime Kitsu adds rows and pages full of anime. It is made by other people, not by Couchside.', skip: 'youtube',
       buttons: [{ label: 'Yes, add Anime Kitsu', act: async () => { await addKitsu(); show('youtube'); } }, { label: 'No thanks', act: () => show('youtube') }] }),
 
