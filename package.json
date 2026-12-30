@@ -1,6 +1,6 @@
 {
   "name": "couchside-dev",
-  "version": "1.58.6",
+  "version": "1.58.7",
   "updates": "qmfosejs/couchside",
   "entry": {
     "keys": [
