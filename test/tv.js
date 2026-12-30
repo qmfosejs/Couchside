@@ -2,6 +2,8 @@
 const { Server } = require('castv2'), fs = require('fs'), http = require('http');
 const NS = 'urn:x-cast:com.google.cast.';
 const get = (url, headers = {}) => new Promise((ok, no) => http.get(url, { headers }, r => { const b = []; r.on('data', d => b.push(d)); r.on('end', () => ok({ status: r.statusCode, headers: r.headers, body: Buffer.concat(b) })); }).on('error', no));
+// The beginning of a stream that has no end
+const piece = url => new Promise((ok, no) => { const q = http.get(url, r => { const b = []; let n = 0; r.on('data', d => { b.push(d); n += d.length; if (n > 60000) { ok({ status: r.statusCode, headers: r.headers, body: Buffer.concat(b) }); q.destroy(); } }); r.on('end', () => ok({ status: r.statusCode, headers: r.headers, body: Buffer.concat(b) })); }); q.on('error', no); });
 exports.start = (name = 'Living Room', model = 'Chromecast', port = 18009) => {
   const tv = { log: [], loads: [], t: 0, at: 0, playing: false, app: null, media: null, volume: 0.5, refuse: 0 }, s = new Server({ key: fs.readFileSync('/tmp/e2e/k.pem'), cert: fs.readFileSync('/tmp/e2e/c.pem') }); let last = null;
   const now = () => tv.t + (tv.playing ? (Date.now() - tv.at) / 1000 : 0), send = (c, src, dst, ns, d) => s.send(c, src, dst, NS + ns, JSON.stringify(d));
@@ -14,9 +16,9 @@ exports.start = (name = 'Living Room', model = 'Chromecast', port = 18009) => {
     if (m.type === 'STOP' && dst === 'receiver-0') { tv.app = null; tv.playing = false; return send(c, 'receiver-0', src, 'receiver', { type: 'RECEIVER_STATUS', requestId: m.requestId, status: recv() }); }
     if (m.type === 'getMdxSessionStatus') { if (tv.quiet) return; return s.send(c, 'T1', src, ns, JSON.stringify({ type: 'mdxSessionStatus', data: { screenId: 'SCREEN-1', deviceId: 'x' } })); }
     if (m.type === 'LOAD') {
-      const l = { ...m, got: null, sub: null }; let r = await get(m.media.contentId, { range: 'bytes=0-999' }).catch(() => ({ status: 0 }));
+      const live = /\/s\/[0-9a-f]+\.webm$/.test(m.media.contentId); const l = { ...m, got: null, sub: null }; let r = live ? await piece(m.media.contentId) : await get(m.media.contentId, { range: 'bytes=0-999' }).catch(() => ({ status: 0 }));
       if (r.status === 200 && /mpegurl/.test(m.media.contentType)) { for (let i = 0; i < 2 && /EXTM3U/.test(r.body); i++) { l.list = r.body.toString(); r = await get(l.list.split('\n').find(x => x.startsWith('http'))); } }
-      l.got = r.status; l.cors = r.headers?.['access-control-allow-origin']; if (m.media.tracks) l.sub = (await get(m.media.tracks[0].trackContentId)).body.toString(); tv.loads.push(l);
+      l.got = r.status; l.head = r.body; l.cors = r.headers?.['access-control-allow-origin']; if (m.media.tracks) l.sub = (await get(m.media.tracks[0].trackContentId)).body.toString(); tv.loads.push(l);
       if (tv.refuse-- > 0 || ![200, 206].includes(r.status)) return send(c, 'T1', src, 'media', { type: 'LOAD_FAILED', requestId: m.requestId });
       Object.assign(tv, { media: m.media, t: m.currentTime || 0, at: Date.now(), playing: true }); return send(c, 'T1', src, 'media', status(m.requestId));
     }

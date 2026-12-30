@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ even: p.even !== false, discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -171,6 +171,9 @@ const api = {
   // profiles
   profiles: () => ({ profiles: store.data.profiles.map(publicProfile), colors: COLORS }),
   createProfile: p => { kids.mayChange(null, null); return publicProfile(store.createProfile(p)); },
+  // Keys and buttons, for this profile
+  controls: () => require('./controls').read(profile()?.controls),
+  controlsSet(x) { const p = profile(), r = require('./controls').change(p.controls, x); if (r.own) p.controls = r.own; else delete p.controls; store.save(); return { now: require('./controls').read(p.controls), lost: r.lost }; },
   updateProfile: (id, patch) => { kids.mayChange(id, patch); return publicProfile(store.updateProfile(id, patch)); },
   async deleteProfile(id) { kids.mayChange(id, null); const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); mine2.forget(id); if (current === id) current = null; await d.forgetProfile(id); },
   leaveProfile() { if (kids.isKid(current)) { d.onProfile(current); current = null; } },

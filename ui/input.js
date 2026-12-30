@@ -1,5 +1,6 @@
 // Arrow-key and Xbox controller navigation, plus an on-screen keyboard.
 import { h } from './lib.js';
+import { keyFor } from './keys.js';
 const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.room,.sheet,.shell,.who';
 const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
@@ -41,16 +42,17 @@ export function act(name, again) {
   else if (name === 'accept') { const el = document.activeElement; if (el?.matches('input:not([type=range]),textarea')) keyboard(el); else el?.click(); }
 }
 
-const CARD = { l: 'rt', d: 'lt', f: 'view', m: 'x', delete: 'r3' }; // like, dislike, follow, My list, remove
+const CARD = { like: 'rt', dislike: 'lt', follow: 'view', list: 'x', remove: 'r3' }, HOLD = ['back10', 'ahead10', 'louder', 'quieter']; // which key: keys.js
 addEventListener('keydown', e => {
   const typing = e.target.matches?.('input:not([type=range])');
   if (e.target.matches?.('textarea') && e.key !== 'Escape') return; // arrows move the cursor while writing
   const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
   if (dir) { if (typing && (dir === 'left' || dir === 'right')) return; e.preventDefault(); document.body.classList.add('pad'); act(dir); }
   else if (e.key === 'Escape') { e.preventDefault(); act('back'); }
-  else if (e.key === ' ' && document.querySelector('.player') && !e.target.matches('button')) { e.preventDefault(); act('toggle'); }
-  else if (e.key === '/' && !typing) { e.preventDefault(); act('search'); }
-  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.target.closest?.('.clipcard,.rated') && CARD[e.key.toLowerCase()]) act(CARD[e.key.toLowerCase()]);
+  else if (e.key === ' ' && document.querySelector('.player') && !typing && (!e.target.matches('button') || e.target.closest('.player .controls,.player header') && !document.body.classList.contains('docked'))) { e.preventDefault(); act('toggle'); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && document.querySelector('.player') && !document.body.classList.contains('docked') && keyFor('watch', e)) { const k = keyFor('watch', e); e.preventDefault(); if (!e.repeat || HOLD.includes(k)) act('do:' + k, e.repeat); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && keyFor('menu', e) === 'search') { e.preventDefault(); act('search'); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.target.closest?.('.clipcard,.rated') && CARD[keyFor('card', e)]) act(CARD[keyFor('card', e)]);
 });
 addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
 

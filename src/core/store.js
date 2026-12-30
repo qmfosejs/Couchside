@@ -58,7 +58,7 @@ class Store {
     if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off), on: ids(patch.rows.on) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length && !v.on.length) delete p.rows[patch.rows.page]; }
     if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
     if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }
-    if (typeof patch.votes === 'boolean') p.votes = patch.votes; if (typeof patch.ask === 'boolean') p.ask = patch.ask;
+    if (typeof patch.even === 'boolean') p.even = patch.even; if (typeof patch.votes === 'boolean') p.votes = patch.votes; if (typeof patch.ask === 'boolean') p.ask = patch.ask;
     if (['theme', 'light', 'dark', 'system'].includes(patch.tone)) p.tone = patch.tone; if (Number.isFinite(patch.sideWidth)) p.sideWidth = Math.min(900, Math.max(300, Math.round(patch.sideWidth)));
     if (typeof patch.sidebar === 'boolean') p.sidebar = patch.sidebar;
     this.save(); return p;

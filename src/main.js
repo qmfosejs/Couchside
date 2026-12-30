@@ -12,7 +12,7 @@ const createShared = require('./core/shared');
 const { Entry } = require('./core/entry'), { Owner } = require('./entry-owner');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), sounds = require('./core/sounds'), { Remote } = require('./remote'), sync = require('./core/sync');
 const google = require('./core/google'), { Store } = require('./core/store'), player = require('./core/player'), skips = require('./core/skips');
-const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord'), createReports = require('./reports'), { MusicView } = require('./music-view'), { TwitchView, partition: twitchPart } = require('./twitch-view'), { bug } = require('./core/problems');
+const { YouTubeView, partition } = require('./youtube-view'), { protect } = require('./ublock'), { Mini } = require('./mini'), { Frame } = require('./frame'), { TubeCast } = require('./tube-cast'), createParties = require('./party-app'), createPost = require('./post'), createDiscord = require('./discord'), createReports = require('./reports'), { MusicView } = require('./music-view'), { TwitchView, partition: twitchPart } = require('./twitch-view'), { bug } = require('./core/problems');
 
 if (process.env.COUCHSIDE_DATA) app.setPath('userData', process.env.COUCHSIDE_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -25,10 +25,12 @@ Menu.setApplicationMenu(null);
 let win, frame, ui, stage = null, stageParams = null, mini, origin, store, yt, shared, api, remote, blocker = null;
 const emit = (name, data) => { for (const v of [ui, stage]) if (v && !v.webContents.isDestroyed()) v.webContents.send('event', name, data); };
 let tvVideo = null; // the YouTube video a TV is playing
-const caster = new cast.Caster(s => { emit('cast-status', s); if (s.gone) tvVideo = null; else if (s.youtube) tvSpot(s); });
+const caster = new cast.Caster(s => { if (!tvVideo) return emit('cast-status', s); // while a YouTube video plays there, what this PC knows about it counts
+  if (s.gone) lostTube('', true); else if (s.state === 'IDLE' && s.why === 'ERROR') lostTube('The TV could not play the video.'); }); let tube = null;
+// The TV or the video is gone. The page that is the remote says so, and offers to go on here
+function lostTube(why, gone) { if (!tvVideo) return; tvVideo = null; tube?.stop(); yt?.close(); if (!gone) caster.stop().catch(() => { }); emit('cast-status', { gone: true }); if (why) emit('app-note', why); }
 // Continue watching knows how far the TV is, as if the video played here
-function tvSpot(s) { const v = tvVideo; if (!v || v.id !== s.video || !(s.time > 0) || !shared.current || v.profile !== shared.current) return; const { profile: _p, ...video } = v; shared.countWatching('y', v.id, s.time); store.setProgress(shared.current, { key: `yt:${v.id}`, kind: 'youtube', video, time: s.time, duration: s.duration }); }
-async function stopTvVideo() { if (!tvVideo) return; tvVideo = null; await caster.stop().catch(() => { }); emit('cast-status', { gone: true, asked: true }); } let stageHidden = false, handover = false; // the player page keeps running out of sight while a TV plays
+async function stopTvVideo() { if (!tvVideo) return; tvVideo = null; tube?.stop(); yt?.close(); await caster.stop().catch(() => { }); emit('cast-status', { gone: true, asked: true }); } let stageHidden = false, handover = false; // the player page keeps running out of sight while a TV plays
 const headerRules = new Map();
 let streamHeaders = null; // some streams load their pieces from other addresses, which expect the same headers
 // The part both apps have in common lives in core/shared.js
@@ -143,7 +145,7 @@ function setStop(minutes) {
 }
 async function stopEverything(kid) {
   if (!kid) emit('timer', 0); if (win.isMinimized()) win.restore(); win.show(); win.focus();
-  song.close(); emit('music-gone'); tw.close(); emit('twitch-gone'); await closeStage(); yt.close(); emit('yt-gone'); api.keepAwake(false); ui.webContents.focus(); emit(kid ? 'kid-time-up' : 'time-up');
+  song.close(); emit('music-gone'); tw.close(); emit('twitch-gone'); await closeStage(); await stopTvVideo(); yt.close(); emit('yt-gone'); api.keepAwake(false); ui.webContents.focus(); emit(kid ? 'kid-time-up' : 'time-up');
 }
 // → false when the person cancels
 async function saveFile(title, file, text) {
@@ -296,6 +298,8 @@ const buildApi = () => ({
     const p = profile(), text = await pickFile('Choose subscriptions.csv from Google Takeout', 'Subscriptions', 'csv'); if (!text) return null;
     const fresh = google.parseTakeout(text).filter(c => !p.follows.some(f => f.id === c.id)); p.follows.push(...fresh.slice(0, 1000)); store.save(); return fresh.length;
   },
+  controlsSet(x) { const r = shared.api.controlsSet(x); yt.buttons(); return r; },
+  updateProfile(id, patch) { const r = shared.api.updateProfile(id, patch); if (typeof patch?.even === 'boolean' && id === shared.current) { yt.even(); tw.even(); } return r; },
   youtubeSide: on => { yt.setSide(!!on); store.updateProfile(profile().id, { sidebar: !!on }); },
   youtubeSideWidth(px, keep) { if (!Number.isFinite(px)) return; yt.setWidth(px); if (keep) store.updateProfile(profile().id, { sideWidth: px }); },
   youtubeSeek(t) { if (Number.isFinite(t) && t >= 0) yt.view?.webContents.send('seek', t); },
@@ -347,8 +351,8 @@ const buildApi = () => ({
     const words = lang && !info.live ? await api.tvSubs(token, use.n, lang, { pick: info.pick, from: info.time || 0 }).catch(() => null) : null;
     return { ...await caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }), subs: !!words, from: words?.from || null, until: words?.until ?? null, since: info.time || 0, i: use.n, heard, stray: sounds.stray(heard, want, p.original), sounds: use.sounds.map(t => ({ lang: t.lang, label: t.name, on: t === use.sound, fixed: !!t.fixed })) };
   },
-  castCommand: (what, v) => caster.command(what, v),
-  castStop: () => handover ? null : caster.stop(),
+  castCommand: (what, v) => tvVideo && tube ? tube.command(what, v) : caster.command(what, v),
+  castStop: () => handover ? null : tvVideo ? stopTvVideo() : caster.stop(),
   castShow() { if (!stage) { if (tvVideo) emit('yt-tv-show'); return; } stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
   async browseWhilePlaying(where) {
     if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); return true; }
@@ -357,12 +361,14 @@ const buildApi = () => ({
   },
   // A YouTube video on a TV. It keeps playing here until the TV has it
   async castYouTube(id, video, time) {
-    throw new Error('YouTube videos can’t go to a TV yet.'); // the TV's own YouTube app shows ads
     const p = profile(); if (p.kid) throw new Error('Ask a grown-up to do this from their own profile.'); if (!/^[\w-]{11}$/.test(video?.id || '')) throw new Error('This video can’t play on a TV.');
     if (parties?.api.partyState()?.party) throw new Error('A watch party can’t move to a TV yet for YouTube videos. End the party first.');
-    const x = {}; for (const k of ['id', 'title', 'channel', 'channelId', 'thumb', 'length', 'duration']) if (video[k] !== undefined) x[k] = video[k];
-    await closeStage(); const before = tvVideo; tvVideo = { ...x, profile: p.id }; try { await caster.youtube(String(id), x.id, Number(time) || 0); } catch (e) { tvVideo = null; if (before) emit('cast-status', { gone: true, asked: true }); throw e; }
-    yt.close(); ui.webContents.focus(); return { id: caster.device?.id, name: caster.device?.name };
+    const x = {}; for (const k of ['id', 'title', 'channel', 'channelId', 'thumb', 'length', 'duration']) if (video[k] !== undefined) x[k] = video[k]; await closeStage(); const mine = tvVideo = { ...x, profile: p.id };
+    try {
+      await caster.connect(String(id)); if (!yt.view || yt.video?.id !== x.id) { const r = await yt.open(p.id, x, Number(time) || 0, origin + '/', false); if (!r.guarded) throw new Error('Ad blocking did not start, so this was not sent to the TV. Restart Couchside and try again.'); } // never with ads
+      tube ||= new TubeCast({ yt, caster, origin: () => origin, emit: s => { if (tvVideo) emit('cast-status', s); }, lost: why => lostTube(why) }); await tube.start(x);
+    } catch (e) { if (tvVideo === mine) { tvVideo = null; tube?.stop(); yt.close(); await caster.stop().catch(() => { }); emit('cast-status', { gone: true, asked: true }); } throw e.message === 'stopped' ? new Error('Another video was chosen.') : /LOAD_FAILED/.test(e.message) ? new Error(`${caster.device?.name || 'The TV'} could not play this. Try again, or watch it here.`) : e; }
+    ui.webContents.focus(); return { id: caster.device?.id, name: caster.device?.name };
   },
   openYouTube: async (video, start) => { await stopTvVideo(); if (tw.view) { tw.close(); emit('twitch-gone'); } await closeStage(); return yt.open(profile().id, video, start, origin + '/', !!profile().kid); },
   openTwitch: async (what, side) => { const p = profile(); if (p.kid) throw new Error('Twitch is not on for this profile.'); await closeStage(); yt.close(); emit('yt-gone'); tw.wide = p.twitchWide || 360; tw.bubbles = p.twitchBubbles !== false; return tw.open(p.id, what || {}, side); },
@@ -490,12 +496,12 @@ app.whenReady().then(async () => {
   let fell = []; ui = appView(); ui.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `menus ${d.reason} ${d.exitCode}`, stack: '' }); fell = fell.filter(t => Date.now() - t < 60e3); if (fell.push(Date.now()) <= 3) setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.loadURL(origin + '/').catch(() => { }); }, 400); });
   ui.setBackgroundColor('#15101d'); win.contentView.addChildView(ui);
   yt = new YouTubeView(win, (name, data) => { if (name === 'yt-progress' && shared.current) shared.countWatching('y', data.video.id, data.time); if (name === 'yt-progress' && shared.current) store.setProgress(shared.current, { key: `yt:${data.video.id}`, kind: 'youtube', video: data.video, time: data.time, duration: data.duration }); emit(name, data); }, async id => { const mode = store.profile(shared.current)?.skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.youtubeSkips(id) }; }, id => shared.api.youtubeChapters(id));
-  mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.view, getMusic: () => song?.view });
+  mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.casting ? null : yt.view, getMusic: () => song?.view });
   mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
   yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area();
   song = new MusicView(win, emit); song.area = () => frame.area(); song.focusUi = () => ui.webContents.focus(); song.onGone = d => problem({ where: 'process', name: 'Stopped', message: `Music ${d.reason} ${d.exitCode}`, stack: '' }); song.forget = v => mini.forget(v); song.isAway = () => !!mini.view && mini.view === song.view; mini.onMusic = v => song.float(!!v); setInterval(() => { const c = !!stage || !!yt.view || !!tw.view; if (c && mini.music) mini.close(); song.cover(c); }, 300);
-  tw = new TwitchView(win, emit); tw.area = () => frame.area(); tw.onGone = song.onGone;
+  tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = () => profile()?.even !== false; tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
   layoutUi(); win.on('resize', layoutUi);

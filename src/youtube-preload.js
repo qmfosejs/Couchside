@@ -43,11 +43,14 @@ if (window === window.top) {
   // ---- controller ----
   const act = {
     0: () => { if (offer) { const s = offer; hide(); jump(s); return; } const v = video(); if (v) v.paused ? v.play() : v.pause(); },
-    1: () => ipcRenderer.send('yt-control', 'back'), 2: () => ipcRenderer.send('yt-control', 'panel'), 3: () => ipcRenderer.send('yt-control', 'immersive'),
-    4: () => seek(-10), 5: () => seek(10), 6: () => seek(-60), 7: () => seek(60), 14: () => seek(-10), 15: () => seek(10),
+    1: () => ipcRenderer.send('yt-control', 'back'),
+    14: () => seek(-10), 15: () => seek(10),
     12: () => { const v = video(); if (v) v.volume = Math.min(1, v.volume + 0.1); }, 13: () => { const v = video(); if (v) v.volume = Math.max(0, v.volume - 0.1); },
   };
-  ipcRenderer.on('act', (_e, i) => act[i]?.());
+  // The buttons that can be changed in Settings, Controls. The usual ones until the app has told which
+  const does = { back10: () => seek(-10), ahead10: () => seek(10), back60: () => seek(-60), ahead60: () => seek(60), panel: () => ipcRenderer.send('yt-control', 'panel'), full: () => ipcRenderer.send('yt-control', 'immersive'), mute: () => { const v = video(); if (v) v.muted = !v.muted; } }, AT = { 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 2: 'x', 3: 'y', 8: 'view', 9: 'menu', 11: 'r3' };
+  let buttons = { lb: 'back10', rb: 'ahead10', lt: 'back60', rt: 'ahead60', x: 'panel', y: 'full' }; ipcRenderer.on('buttons', (_e, b) => { buttons = b; }); const press = i => AT[i] ? does[buttons[AT[i]]]?.() : act[i]?.();
+  ipcRenderer.on('act', (_e, i) => press(i));
   // The mouse pointer hides when it has not moved for a while, unless the video is paused
   let still = null; const css = document.createElement('style'); css.textContent = 'html.cs-still,html.cs-still *{cursor:none!important}'; const showMouse = () => document.documentElement?.classList.remove('cs-still');
   const moved = e => { if (e && e.type === 'mousemove' && !e.movementX && !e.movementY) return; if (!css.isConnected) document.documentElement?.append(css); showMouse(); clearTimeout(still); still = setTimeout(() => { const v = video(); if (v && !v.paused) document.documentElement.classList.add('cs-still'); else moved(); }, 2500); };
@@ -59,7 +62,7 @@ if (window === window.top) {
     checkSkips();
     for (const p of navigator.getGamepads()) if (p) p.buttons.forEach((b, i) => {
       const k = p.index + ':' + i;
-      if (b.pressed && !held.has(k)) { held.add(k); if (!first && active && !away) act[i]?.(); } else if (!b.pressed) held.delete(k);
+      if (b.pressed && !held.has(k)) { held.add(k); if (!first && active && !away) press(i); } else if (!b.pressed) held.delete(k);
     });
     first = false;
   }, 40);

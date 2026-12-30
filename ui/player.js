@@ -1,5 +1,6 @@
 import { tidy } from './sdh.js';
 import { h, icon, call, clock, toast, addAddon } from './lib.js';
+import { controls, padFor } from './keys.js';
 import { onAction, focusFirst, move } from './input.js';
 import { episodePanel } from './episodes.js'; import { tvList } from './tvs.js';
 import { styled, atSpeed } from './styled.js'; import { voices, listenVoices } from './voices.js';
@@ -46,7 +47,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   const markBtn = h('button', { class: 'icon grown', 'aria-label': 'Mark the intro', title: 'Mark the intro', hidden: true, onclick: () => markIntro() }, icon('mark'));
   const title = h('h2'), castBtn = h('button', { class: 'icon', 'aria-label': 'Play on a TV', title: 'Play on a TV', onclick: () => showTvs() }, icon('cast'));
   const onTv = h('div', { class: 'on-tv', hidden: true });
-  const hud = h('div', { class: 'hud', onclick: e => { if (e.target !== hud) return; if (!phone) return toggle(); if (hiddenAt) { hiddenAt = false; wake(); } else if (playing) { root.classList.add('idle'); clearTimeout(idle); } }, onpointerdown: () => { hiddenAt = root.classList.contains('idle'); }, ondblclick: e => { if (e.target === hud) call('fullscreen'); } },
+  const hud = h('div', { class: 'hud', onclick: e => { if (e.target !== hud) return; if (!phone) { if (controls()?.mouse.click !== false) toggle(); return; } if (hiddenAt) { hiddenAt = false; wake(); } else if (playing) { root.classList.add('idle'); clearTimeout(idle); } }, onpointerdown: () => { hiddenAt = root.classList.contains('idle'); }, ondblclick: e => { if (e.target === hud) call('fullscreen'); } },
     h('header', {}, h('button', { class: 'icon', 'aria-label': 'Back', title: 'Back', onclick: () => goBack() }, icon('back')), title, h('span', { class: 'gap' }),
       h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: close }, icon('x'))),
     h('footer', {}, h('div', { class: 'seekwrap' }, peek, seek), h('div', { class: 'controls' },
@@ -539,16 +540,20 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   // Chromium also reports a “move” when only the page under the pointer changed, which would keep the pointer showing for ever
   let mx = -1, my = -1; if (!phone) root.addEventListener('mousemove', e => { if (e.screenX === mx && e.screenY === my) return; mx = e.screenX; my = e.screenY; wake(); });
 
+  // What a key or a button of the controller stands for. Buttons that are not on the screen right now do nothing
+  let loud = 50; const louder = by => { vol.value = Math.max(0, Math.min(100, Number(vol.value) + by)); vol.dispatchEvent(new Event('input')); }, press = b => { if (b && b.offsetParent !== null && !b.disabled) b.click(); };
+  function perform(what) {
+    ({ pause: toggle, back10: () => skip(-10), ahead10: () => skip(10), back60: () => skip(-60), ahead60: () => skip(60), louder: () => louder(5), quieter: () => louder(-5), mute: () => { if (Number(vol.value) > 0) { loud = Number(vol.value); louder(-100); } else louder(loud); }, full: () => call('fullscreen'), subs: () => showSubs(), next: () => following() && next(), episodes: () => video && episodes.length > 1 && showEpisodes(), versions: () => { if (!live) showVersions(); }, skip: () => skipBox.querySelector('button')?.click(), pip: () => press(root.querySelector('.pip')) })[what]?.();
+  }
+  if (!phone) root.addEventListener('wheel', e => { if (controls()?.mouse.wheel === false || e.ctrlKey || !e.deltaY || document.body.matches('.mini,.docked') || e.target.closest('.subs,.eplist,.modal')) return; wake(); louder(e.deltaY < 0 ? 4 : -4); }, { passive: true });
   const off = onAction(a => {
     if (document.body.classList.contains('docked')) return false;
     const hidden = root.classList.contains('idle'); wake();
     const menu = root.querySelector('.subs');
     if (panel) { if (a === 'back') { closeEpisodes(true); return true; } if (['up', 'down', 'left', 'right', 'accept'].includes(a)) return false; }
     if (a === 'back') { if (menu) { menu.remove(); subBtn.focus(); } else goBack(); return true; }
-    if (a === 'toggle') { toggle(); return true; }
-    if (a === 'lb') { skip(-10); return true; } if (a === 'rb') { skip(10); return true; }
-    if (a === 'lt') { skip(-60); return true; } if (a === 'rt') { skip(60); return true; }
-    if (a === 'search') { showSubs(); return true; } if (a === 'start') { call('fullscreen'); return true; }
+    if (a === 'toggle') { toggle(); return true; } if (a.startsWith('do:')) { perform(a.slice(3)); return true; }
+    const b = padFor('show', a); if (b !== undefined) { perform(b); return true; }
     if (a === 'accept') { const sk = hidden && skipBox.querySelector('button'); if (sk) { sk.click(); return true; } if (hidden) { toggle(); return true; } return false; }
     if ((a === 'left' || a === 'right') && (hidden || document.activeElement === seek)) { skip(a === 'left' ? -10 : 10); return true; }
     if (menu && (a === 'up' || a === 'down')) { const b = [...menu.querySelectorAll('button')]; b[(b.indexOf(document.activeElement) + (a === 'up' ? -1 : 1) + b.length) % b.length]?.focus(); return true; }

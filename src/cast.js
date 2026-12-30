@@ -4,10 +4,8 @@ const { only } = require('./core/sounds');
 // and hands them the video through a small server that only runs while casting.
 const tls = require('tls'), http = require('http'), crypto = require('crypto'), path = require('path');
 const { Readable } = require('stream');
-const lounge = require('./lounge');
 const APP = 'CC1AD845'; // Google's own media receiver
-const YOUTUBE = '233637DE'; // the YouTube app on the TV
-const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast:com.google.cast.tp.heartbeat', recv: 'urn:x-cast:com.google.cast.receiver', media: 'urn:x-cast:com.google.cast.media', tube: 'urn:x-cast:com.google.youtube.mdx' };
+const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast:com.google.cast.tp.heartbeat', recv: 'urn:x-cast:com.google.cast.receiver', media: 'urn:x-cast:com.google.cast.media' };
 
 // ---- finding TVs ----
 // Three ways, because home networks differ: asking on every network connection this PC has (Windows often
@@ -135,16 +133,13 @@ class Session {
   got({ from, ns, data }) {
     if (ns === NS.beat) { if (data.type === 'PING') this.send(from, NS.beat, { type: 'PONG' }); return; }
     if (ns === NS.conn && data.type === 'CLOSE' && this.app && from === this.app.transportId) return this.close();
-    if (ns === NS.tube) { const id = data.data?.screenId; if (id) { this.screenId = id; this.onScreen?.(id); } return; }
     if (data.type === 'RECEIVER_STATUS') { this.volume = data.status?.volume?.level ?? this.volume; if (this.app && data.status && !data.status.applications?.some(a => a.sessionId === this.app.sessionId)) return this.close(); } // someone else is using the TV now
     if (data.type === 'MEDIA_STATUS' && data.status?.[0]) { const s = data.status[0]; this.media = { ...this.media, ...s, media: s.media || this.media?.media }; this.at = Date.now(); this.onStatus(this.state()); }
     const w = this.waiting.get(data.requestId); if (w && data.requestId) { this.waiting.delete(data.requestId); w(data); }
   }
-  state() { const m = this.media || {}, going = m.playerState === 'PLAYING'; return { device: this.device.name, state: m.playerState || 'IDLE', why: m.idleReason || null, ...(this.appId === YOUTUBE && { youtube: true, video: m.media?.contentId || null }), time: (m.currentTime || 0) + (going ? (Date.now() - this.at) / 1000 : 0), duration: Math.max(0, m.media?.duration || 0), volume: this.volume ?? 1 }; }
+  state() { const m = this.media || {}, going = m.playerState === 'PLAYING'; return { device: this.device.name, state: m.playerState || 'IDLE', why: m.idleReason || null, time: (m.currentTime || 0) + (going ? (Date.now() - this.at) / 1000 : 0), duration: Math.max(0, m.media?.duration || 0), volume: this.volume ?? 1 }; }
   async load(media, time, tracks) { this.media = null; const r = await this.ask(this.app.transportId, NS.media, { type: 'LOAD', sessionId: this.app.sessionId, media, autoplay: true, currentTime: time || 0, ...(tracks && { activeTrackIds: tracks }) }, 45e3); if (!r.status?.[0] || r.type !== 'MEDIA_STATUS') throw new Error('LOAD_FAILED'); return r.status[0]; }
   control(type, more) { if (!this.media?.mediaSessionId) return Promise.resolve(); return this.ask(this.app.transportId, NS.media, { type, mediaSessionId: this.media.mediaSessionId, ...more }).catch(() => { }); }
-  // The name YouTube knows this TV by. The app on the TV needs a moment before it answers
-  screen() { if (this.screenId) return Promise.resolve(this.screenId); return new Promise((ok, no) => { const ask = () => this.send(this.app.transportId, NS.tube, { type: 'getMdxSessionStatus' }), again = setInterval(ask, 2000), end = () => { clearInterval(again); clearTimeout(late); this.onScreen = null; }, late = setTimeout(() => { end(); no(new Error(`YouTube on ${this.device.name} did not answer. Open the YouTube app on the TV once, then try again.`)); }, 20e3); this.onScreen = id => { end(); ok(id); }; ask(); }); }
   refresh() { if (this.app) this.send(this.app.transportId, NS.media, { type: 'GET_STATUS', requestId: ++this.n }); }
   setVolume(level) { return this.ask('receiver-0', NS.recv, { type: 'SET_VOLUME', volume: { level } }).catch(() => { }); }
   async stop() { if (this.app && !this.closed) await this.ask('receiver-0', NS.recv, { type: 'STOP', sessionId: this.app.sessionId }, 2000).catch(() => { }); this.close(); }
@@ -159,10 +154,12 @@ class Door {
   constructor() { this.key = crypto.randomBytes(18).toString('base64url'); this.texts = new Map(); this.headers = {}; }
   open(host, shown = host) { return new Promise((ok, no) => { this.server = http.createServer((q, r) => this.serve(q, r).catch(() => { r.headersSent ? r.destroy() : r.writeHead(502).end(); })); this.server.on('error', no); this.server.listen(0, host, () => { this.base = `http://${shown}:${this.server.address().port}/${this.key}`; ok(this); }); }); }
   link(url) { return `${this.base}/u/${Buffer.from(url).toString('base64url')}${/\.(m3u8|mp4|webm|ts|m4s|aac|vtt)(\?|$)/i.exec(url)?.[0].replace(/\?$/, '') || ''}`; }
+  stream(live) { this.lives ||= new Map(); this.lives.clear(); const id = crypto.randomBytes(6).toString('hex'); this.lives.set(id, live); return `${this.base}/s/${id}.webm`; }
   text(body) { const id = crypto.randomBytes(6).toString('hex'); this.texts.set(id, body); return `${this.base}/t/${id}.vtt`; }
   async serve(q, r) {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }, [, key, kind, rest = ''] = q.url.split('/');
     if (key !== this.key) return r.writeHead(404).end(); if (q.method === 'OPTIONS') return r.writeHead(204, cors).end();
+    if (kind === 's') { const l = this.lives?.get(rest.split('.')[0]); return l ? l.serve(q, r, cors) : r.writeHead(404).end(); }
     if (kind === 't') { const b = this.texts.get(rest.split('.')[0]); return b ? r.writeHead(200, { ...cors, 'content-type': 'text/vtt; charset=utf-8' }).end(b) : r.writeHead(404).end(); }
     const url = Buffer.from(rest.split('.')[0], 'base64url').toString(); if (!/^https?:\/\//.test(url)) return r.writeHead(400).end();
     const stop = new AbortController(); r.on('close', () => stop.abort());
@@ -184,15 +181,12 @@ class Caster {
     let s; s = new Session(d, st => { if (this.session === s) this.emit(st); }, () => { if (this.session === s) { this.end(); this.emit({ gone: true }); } });
     await s.open(); this.session = s; this.door = await new Door().open(s.lan); this.poll = setInterval(() => s.refresh(), 5000);
   }
-  // A YouTube video plays in the TV's own YouTube app. This PC only says which one, and works as the remote
-  async youtube(id, video, time) {
-    let s = this.session;
-    if (s?.device.id !== id || s.appId !== YOUTUBE) {
-      await this.stop(); const d = devices.get(id); if (!d) throw new Error('That TV is no longer on the network.');
-      s = new Session(d, st => { if (this.session === s) this.emit(st); }, () => { if (this.session === s) { this.end(); this.emit({ gone: true }); } }, YOUTUBE); await s.open(); this.session = s; this.poll = setInterval(() => s.refresh(), 5000);
-    }
-    try { await lounge.play(await s.screen(), video, time); } catch (e) { await this.stop(); throw e; } s.refresh();
+  // A stream that is made while it plays (tube-cast.js). The TV begins as soon as it has enough of it
+  async live(live, info) {
+    const { session: s, door } = this; if (!s || !door) throw new Error('The TV is no longer connected.'); door.headers = {}; door.texts.clear(); const media = { contentId: door.stream(live), streamType: 'LIVE', contentType: 'video/webm', metadata: { metadataType: 0, title: info.title, subtitle: info.line || undefined, images: /^https:/.test(info.poster || '') ? [{ url: info.poster }] : [] } };
+    await s.load(media, undefined, null); return s.state();
   }
+  get volume() { return this.session?.volume; }
   caps() { const s = sharp(this.device); return { video: s ? ['h264', 'vp8', 'vp9', 'h265', 'hevc'] : ['h264', 'vp8'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], channels: 2, cast: true }; }
   // The playlist as it is, to see which languages it offers
   async peek(out, headers) { try { const r = await fetch(out.url, { headers: headers || {}, signal: AbortSignal.timeout(30e3) }); return r.ok ? await r.text() : ''; } catch { return ''; } }

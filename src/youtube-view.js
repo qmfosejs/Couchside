@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const { WebContentsView, session, shell } = require('electron');
-const { protect } = require('./ublock');
+const { protect } = require('./ublock'), { even } = require('./even');
 
 const partition = id => session.fromPartition(`persist:youtube-${id}`);
 const isShort = url => /^https?:\/\/([\w-]+\.)?youtube\.com\/shorts(\/|$|\?)/i.test(url);
@@ -18,8 +18,10 @@ const ONLY_THIS = `.ytp-endscreen-content,.ytp-ce-element,.ytp-pause-overlay,.yt
 class YouTubeView {
   constructor(win, emit, skipsFor, chaptersFor) { this.chaptersFor = chaptersFor; this.win = win; this.emit = emit; this.skipsFor = skipsFor; this.focusUi = () => { }; this.side = false; this.view = null; this.immersive = false; win.on('resize', () => this.layout()); }
 
+  // While its picture goes to a TV: at the size the TV gets, below everything else in the window
+  under() { if (!this.view) return; this.win.contentView.addChildView(this.view, 0); this.view.webContents.send('pad', false); this.layout(); this.focusUi(); }
   layout() {
-    if (!this.view || this.isAway?.()) return;
+    if (!this.view || this.isAway?.()) return; if (this.casting) return this.view.setBounds({ x: 0, y: 0, ...this.casting });
     const { y, width, height } = this.area(), top = this.immersive ? 0 : BAR;
     this.view.setBounds({ x: 0, y: y + top, width: this.side && !this.immersive ? width - Math.min(this.wide || SIDE, Math.max(300, Math.round(width * .6))) : width, height: Math.max(0, height - top) });
   }
@@ -59,7 +61,7 @@ class YouTubeView {
     });
     wc.on('will-navigate', e => { if (kid) return e.preventDefault(); if (isShort(e.url) || !/^https:\/\/([\w-]+\.)*(youtube|youtube-nocookie|google)\.com\//.test(e.url)) e.preventDefault(); });
     wc.on('did-navigate-in-page', (_e, url, main) => { if (main && isShort(url)) wc.navigationHistory.goBack(); });
-    wc.on('dom-ready', () => { if (kid) wc.insertCSS(ONLY_THIS).catch(() => { }); wc.insertCSS(HIDE_SHORTS).catch(() => { }); if (this.full && this.justVideo && /^https:\/\/www\.youtube\.com\/watch/.test(wc.getURL())) wc.insertCSS(JUST_VIDEO).then(() => wc.executeJavaScript("dispatchEvent(new Event('resize'))")).catch(() => { }); this.sendSkips(); this.sendChapters(); });
+    wc.on('dom-ready', () => { this.buttons(); even(wc, this.evened?.()); if (kid) wc.insertCSS(ONLY_THIS).catch(() => { }); wc.insertCSS(HIDE_SHORTS).catch(() => { }); if (this.full && this.justVideo && /^https:\/\/www\.youtube\.com\/watch/.test(wc.getURL())) wc.insertCSS(JUST_VIDEO).then(() => wc.executeJavaScript("dispatchEvent(new Event('resize'))")).catch(() => { }); this.sendSkips(); this.sendChapters(); });
     wc.on('focus', () => { if (this.view === view) { wc.send('pad', true); this.emit('yt-focus'); } });
     wc.on('enter-html-full-screen', () => { this.setImmersive(true); this.win.setFullScreen(true); });
     wc.on('leave-html-full-screen', () => { this.setImmersive(false); this.win.setFullScreen(false); });
@@ -88,9 +90,11 @@ class YouTubeView {
     this.full = true; this.justVideo = !whole;
     this.view.webContents.loadURL(`https://www.youtube.com/watch?v=${encodeURIComponent(this.video.id)}`).catch(() => { });
   }
+  buttons() { if (this.view && this.buttonsNow) this.view.webContents.send('buttons', this.buttonsNow()); }
+  even() { if (this.view) even(this.view.webContents, this.evened?.()); }
   owns(wc) { return this.view?.webContents === wc; }
   close() {
-    this.token = null; clearInterval(this.timer);
+    this.token = null; clearInterval(this.timer); this.casting = null;
     if (!this.view) return;
     const v = this.view; this.view = null; this.immersive = false;
     if (!this.onClose?.(v)) this.win.contentView.removeChildView(v); v.webContents.close();
