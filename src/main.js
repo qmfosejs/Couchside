@@ -88,7 +88,7 @@ const fromPhone = {
     return { profile: p ? { id: p.id, name: p.name } : null, now, full: win.isFullScreen(), version: app.getVersion() };
   },
   async video({ op, v }) {
-    if (yt.view) { if (op === 'stop') { yt.close(); emit('yt-gone'); ui.webContents.focus(); return; } const n = Number(v) || 0; return void await inPage(yt.view, `(()=>{const v=${VIDEO};if(!v)return;${{ toggle: 'v.paused?v.play():v.pause()', skip: `v.currentTime+=${n}`, seek: `v.currentTime=${n}`, volume: `v.muted=false;v.volume=${Math.min(1, Math.max(0, n))}` }[op] || ''}})()`); }
+    if (yt.view) { if (op === 'stop') { yt.close(); emit('yt-gone'); ui.webContents.focus(); return; } const n = Number(v) || 0; if (op === 'volume') return void await inPage(yt.view, require('./one-volume').setCode(n)); return void await inPage(yt.view, `(()=>{const v=${VIDEO};if(!v)return;${{ toggle: 'v.paused?v.play():v.pause()', skip: `v.currentTime+=${n}`, seek: `v.currentTime=${n}`, volume: `v.muted=false;v.volume=${Math.min(1, Math.max(0, n))}` }[op] || ''}})()`); }
     if (stage && ['toggle', 'skip', 'seek', 'volume', 'next', 'stop'].includes(op)) await inPage(stage, `window.couchsideDo&&window.couchsideDo(${JSON.stringify(op)},${Number(v) || 0});0`);
   },
   act({ name }) {
@@ -301,7 +301,7 @@ const buildApi = () => ({
     const fresh = google.parseTakeout(text).filter(c => !p.follows.some(f => f.id === c.id)); p.follows.push(...fresh.slice(0, 1000)); store.save(); return fresh.length;
   },
   controlsSet(x) { const r = shared.api.controlsSet(x); yt.buttons(); return r; },
-  updateProfile(id, patch) { const r = shared.api.updateProfile(id, patch); if (typeof patch?.even === 'boolean' && id === shared.current) { yt.even(); tw.even(); } return r; },
+  updateProfile(id, patch) { const r = shared.api.updateProfile(id, patch); if (typeof patch?.even === 'boolean' && id === shared.current) { yt.even(); tw.even(); song.even(); } return r; },
   youtubeSide: on => { yt.setSide(!!on); store.updateProfile(profile().id, { sidebar: !!on }); },
   youtubeSideWidth(px, keep) { if (!Number.isFinite(px)) return; yt.setWidth(px); if (keep) store.updateProfile(profile().id, { sideWidth: px }); },
   youtubeSeek(t) { if (Number.isFinite(t) && t >= 0) yt.view?.webContents.send('seek', t); },
@@ -420,6 +420,7 @@ ipcMain.handle('api', async (e, method, args) => {
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
 let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) padFull.used(); });
+ipcMain.on('yt-volume', (e, d) => { if (yt?.owns(e.sender)) yt.nudge(d > 0 ? .1 : -.1); });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); on ? win.setFullScreen(true) : padFull.leave(); } });
 
 app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const l = linkIn(args); if (l) parties ? parties.opened(l) : openedWith = l; });
@@ -506,7 +507,7 @@ app.whenReady().then(async () => {
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
   yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area(); yt.leaveFull = () => padFull.leave();
   song = new MusicView(win, emit); song.area = () => frame.area(); song.focusUi = () => ui.webContents.focus(); song.onGone = d => problem({ where: 'process', name: 'Stopped', message: `Music ${d.reason} ${d.exitCode}`, stack: '' }); song.forget = v => mini.forget(v); song.isAway = () => !!mini.view && mini.view === song.view; mini.onMusic = v => song.float(!!v); setInterval(() => { const c = !!stage || !!yt.view || !!tw.view; if (c && mini.music) mini.close(); song.cover(c); }, 300);
-  tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = () => profile()?.even !== false; tw.area = () => frame.area(); tw.onGone = song.onGone;
+  tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = song.evened = () => profile()?.even !== false; yt.volume = { get: () => profile()?.music?.volume ?? null, set: n => { shared.api.musicHome(); profile().music.volume = n; store.soon(); song.volume = n; emit('one-volume', n); } }; tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
   layoutUi(); win.on('resize', layoutUi);

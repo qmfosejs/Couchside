@@ -13,7 +13,7 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
   const need = id => { const a = account(id); if (!a) throw new S.SpotifyError(of(id).key ? 'Windows could not open your Spotify sign-in. Connect again.' : 'Connect Spotify first.', 'expired'); return a; };
   // Signed out by Spotify: remembered, so the page offers to connect again instead of an empty shelf
   const watch = async (id, f) => { try { const r = await f(); if (of(id).problem) { delete of(id).problem; slow(); } return r; } catch (e) { if (e.code === 'expired') { live.delete(id); of(id).problem = 'expired'; save(); } throw e; } };
-  const view = l => ({ id: l.id, name: l.name, by: l.by, count: l.count, art: l.art, ...(l.closed && { closed: l.closed }) });
+  const view = l => ({ id: l.id, name: l.name, by: l.by, count: l.count, art: l.art, ...(l.arts?.length > 1 && { arts: l.arts }), ...(l.closed && { closed: l.closed }) });
   const songOf = (t, f) => ({ track: t.id, title: t.title, artist: t.artists.join(', '), duration: t.duration, album: t.album, art: t.art, ...(f && (f.id ? { id: f.id } : { missing: true })) });
   async function lists(id, fresh) {
     const w = of(id); if (!fresh && w.all && now() - w.at < FRESH) return w.all; if (reading.has(id)) return reading.get(id);

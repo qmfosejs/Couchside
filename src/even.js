@@ -19,7 +19,7 @@ function inside(on) {
     const v = video(); if (!v) return; if (S.on && !S.kept.has(v) && !v.paused && v.currentTime > 0) attach(v); const k = S.kept.get(v); if (!k) return; S.now = k; if (S.ctx.state !== 'running') S.ctx.resume().catch(() => { });
     if (S.src !== v.currentSrc) { S.src = v.currentSrc; k.mean = null; k.heard = 0; }
     if (S.on && !v.paused && !v.muted && v.volume > .02) {
-      k.ear.getFloatTimeDomainData(k.buf); let e = 0; for (const x of k.buf) e += x * x; e = e / k.buf.length / (v.volume * v.volume); const l = db(e + 1e-12) - .7;
+      k.ear.getFloatTimeDomainData(k.buf); let e = 0; for (const x of k.buf) e += x * x; const at = window.__evenAt > .02 ? window.__evenAt : v.volume; e = e / k.buf.length / (at * at); const l = db(e + 1e-12) - .7;
       if (l > -48) { k.heard += .2; const w = k.mean === null ? 1 : Math.max(l > db(k.mean) + 5 ? .25 : 0, .2 / Math.min(9, 1 + k.heard)); k.mean = k.mean === null ? e : k.mean + (e - k.mean) * w; }
       if (k.mean !== null) k.want = Math.max(-MOST, Math.min(0, LEVEL - (db(k.mean) - .7)));
     } else if (!S.on) k.want = 0;
@@ -28,4 +28,6 @@ function inside(on) {
 }
 // Told again on every page the video opens
 function even(wc, on) { return wc.isDestroyed() ? Promise.resolve() : wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `(${inside})(${!!on});0` }]).catch(() => { }); }
-module.exports = { even, WORLD };
+// Where the slider stands. YouTube turns loud videos down below it by itself; that already counts, so it is not taken off a second time
+function sliderAt(wc, n) { return wc.isDestroyed() ? Promise.resolve() : wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `window.__evenAt=${Number(n) || 0};0` }]).catch(() => { }); }
+module.exports = { even, sliderAt, WORLD };

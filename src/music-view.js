@@ -1,6 +1,6 @@
 'use strict';
 // Plays songs in YouTube's own player, in a small picture that stays in the corner while someone looks around Couchside.
-const path = require('path'), { WebContentsView } = require('electron'), { protect } = require('./ublock'), { partition, JUST_VIDEO } = require('./youtube-view'), { BLOCKED, watchPage, isWatch } = require('./embed');
+const path = require('path'), { WebContentsView } = require('electron'), { protect } = require('./ublock'), { partition, JUST_VIDEO } = require('./youtube-view'), { BLOCKED, watchPage, isWatch } = require('./embed'), { even } = require('./even'), { keepVolume, setCode } = require('./one-volume');
 // The full page with nothing but the video, and see-through around it when it lies on the painted TV or the sheet
 const ONLY = JUST_VIDEO + '.ytp-chrome-bottom,.ytp-gradient-bottom,.ytp-gradient-top,.ytp-autonav-endscreen-countdown-overlay,#cinematics,#cinematics-container,ytd-popup-container,ytd-miniplayer,ytd-watch-metadata{display:none!important}html.cs-tv:has(#movie_player),html.cs-tv:has(#movie_player) body,html.cs-tv ytd-app:has(#movie_player),html.cs-tv ytd-app *:has(#movie_player){background:#0000!important}';
 const V = "document.querySelector('video')";
@@ -30,23 +30,24 @@ class MusicView {
       this.drop(); this.who = profileId; const view = this.view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } }), wc = view.webContents; view.setBackgroundColor('#000000');
       wc.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit' || this.view !== view) return; this.onGone?.(d); this.close(); this.emit('music-gone'); }); wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-navigate', e => e.preventDefault());
       wc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); this.focusUi?.(); } });
-      wc.on('dom-ready', () => wc.insertCSS('.ytp-chrome-top,.ytp-pause-overlay,.ytp-watermark,.ytp-ce-element,.ytp-endscreen-content,.ytp-cards-teaser,.ytp-cards-button,.ytp-show-cards-title,.ytp-modern-videowall-still,.ytp-fullscreen-grid{display:none!important}' + TV + (isWatch(wc.getURL()) ? ONLY : '')).catch(() => { }).then(() => { if (this.view === view && this.tv) this.dress(true); }));
-      this.win.contentView.addChildView(view);
+      wc.on('dom-ready', () => even(wc, this.evened?.())); wc.on('dom-ready', () => wc.insertCSS('.ytp-chrome-top,.ytp-pause-overlay,.ytp-watermark,.ytp-ce-element,.ytp-endscreen-content,.ytp-cards-teaser,.ytp-cards-button,.ytp-show-cards-title,.ytp-modern-videowall-still,.ytp-fullscreen-grid{display:none!important}' + TV + (isWatch(wc.getURL()) ? ONLY : '')).catch(() => { }).then(() => { if (this.view === view && this.tv) this.dress(true); }));
+      this.quiet?.(); this.quiet = keepVolume(wc, { want: () => this.volume, changed: () => { } }); this.win.contentView.addChildView(view);
     }
     const view = this.view, wc = view.webContents; this.id = id; this.over = false; this.dressed = null; this.layout(); clearInterval(this.timer); let tries = 0, was = '', full = false; const whole = () => { full = true; tries = 0; this.dressed = null; (this.shut ||= new Set()).add(id); wc.loadURL(watchPage(id, at)).catch(() => { }); };
     // A song whose owner refuses the small player is played from its own page
     if (this.shut?.has(id)) whole(); else wc.loadURL(`https://www.youtube.com/embed/${id}?${new URLSearchParams({ autoplay: '1', rel: '0', controls: '0', disablekb: '1', fs: '0', iv_load_policy: '3', playsinline: '1', start: String(Math.floor(at) || 0) })}`, { httpReferrer: referrer }).catch(() => { });
     const look = async () => {
-      const s = await wc.executeJavaScript(`(()=>{const v=${V};if(v&&!v.csMusic){v.csMusic=1;v.volume=${this.volume}}return {t:v?v.currentTime:0,d:v&&isFinite(v.duration)?v.duration:0,p:v?v.paused:true,end:!!(v&&v.ended),bad:${BLOCKED},ad:!!document.querySelector('.ad-showing')}})()`).catch(() => null); if (!s || this.view !== view || this.id !== id || this.token !== token) return; tries++;
+      const s = await wc.executeJavaScript(`(()=>{const v=${V};return {t:v?v.currentTime:0,d:v&&isFinite(v.duration)?v.duration:0,p:v?v.paused:true,end:!!(v&&v.ended),bad:${BLOCKED},ad:!!document.querySelector('.ad-showing')}})()`).catch(() => null); if (!s || this.view !== view || this.id !== id || this.token !== token) return; tries++;
       if (!full && (s.bad || !s.d && tries > 25)) return whole();
       if (s.bad && tries > 5 || !s.d && tries > 60) { clearInterval(this.timer); return this.emit('music-end', { id, bad: true }); }
       if (s.end && !this.over) { this.over = true; clearInterval(this.timer); return this.emit('music-end', { id }); }
       const now = `${s.t.toFixed(1)}|${s.p}|${s.d}`; if (now !== was) { was = now; this.emit('music-at', { id, time: s.t, duration: s.d, paused: s.p, ad: s.ad }); }
     }; this.timer = setInterval(look, 400); return { guarded };
   }
+  even() { if (this.view) even(this.view.webContents, this.evened?.()); }
   run(code) { return this.view ? this.view.webContents.executeJavaScript(`(()=>{const v=${V};if(!v)return;${code}})()`, true).catch(() => { }) : Promise.resolve(); }
   control(op, x) {
-    const n = Number(x) || 0; if (op === 'volume') { this.volume = Math.min(1, Math.max(0, n)); return this.run(`v.volume=${this.volume}`); }
+    const n = Number(x) || 0; if (op === 'volume') { this.volume = Math.min(1, Math.max(0, n)); return this.view ? this.view.webContents.executeJavaScript(setCode(this.volume)).catch(() => { }) : Promise.resolve(); }
     return this.run({ toggle: 'v.paused?v.play():v.pause()', play: 'v.play()', pause: 'v.pause()', seek: `v.currentTime=Math.max(0,${n})` }[op] || '');
   }
   // A show, a video or a call for quiet: the music stops where it is and waits

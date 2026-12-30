@@ -45,7 +45,7 @@ if (window === window.top) {
     0: () => { if (offer) { const s = offer; hide(); jump(s); return; } const v = video(); if (v) v.paused ? v.play() : v.pause(); },
     1: () => ipcRenderer.send('yt-control', 'back'),
     14: () => seek(-10), 15: () => seek(10),
-    12: () => { const v = video(); if (v) v.volume = Math.min(1, v.volume + 0.1); }, 13: () => { const v = video(); if (v) v.volume = Math.max(0, v.volume - 0.1); },
+    12: () => ipcRenderer.send('yt-volume', .1), 13: () => ipcRenderer.send('yt-volume', -.1),
   };
   // The buttons that can be changed in Settings, Controls. The usual ones until the app has told which
   const does = { back10: () => seek(-10), ahead10: () => seek(10), back60: () => seek(-60), ahead60: () => seek(60), panel: () => ipcRenderer.send('yt-control', 'panel'), full: () => ipcRenderer.send('yt-control', 'immersive'), mute: () => { const v = video(); if (v) v.muted = !v.muted; } }, AT = { 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 2: 'x', 3: 'y', 8: 'view', 9: 'menu', 11: 'r3' };

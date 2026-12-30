@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const { WebContentsView, session, shell } = require('electron');
-const { protect } = require('./ublock'), { even } = require('./even');
+const { protect } = require('./ublock'), { even } = require('./even'), { keepVolume, nudgeCode } = require('./one-volume');
 
 const partition = id => session.fromPartition(`persist:youtube-${id}`);
 const isShort = url => /^https?:\/\/([\w-]+\.)?youtube\.com\/shorts(\/|$|\?)/i.test(url);
@@ -71,7 +71,7 @@ class YouTubeView {
     const q = new URLSearchParams({ autoplay: '1', rel: '0', ...(kid && { iv_load_policy: '3', disablekb: '0', modestbranding: '1' }), start: String(Math.floor(start || 0)) });
     // YouTube's player requires a referring page.
     wc.loadURL(`https://www.youtube.com/embed/${encodeURIComponent(video.id)}?${q}`, { httpReferrer: referrer }).catch(() => { if (this.view === view) this.emit('yt-error'); });
-    let polls = 0;
+    let polls = 0; this.quiet?.(); if (this.volume) this.quiet = keepVolume(wc, { want: () => this.volume.get(), fixed: () => !!this.casting, changed: n => this.volume.set(n) });
     this.timer = setInterval(async () => {
       const s = await wc.executeJavaScript(`(()=>{const v=document.querySelector('video');const id=new URLSearchParams(location.search).get('v');return {id,title:document.title.replace(/^\\(\\d+\\) /,'').replace(/ - YouTube$/,''),time:v?v.currentTime:0,duration:v&&isFinite(v.duration)?v.duration:0,error:${BLOCKED},ended:!!(v&&v.ended),on:(()=>{try{return document.querySelector('#movie_player').getVideoData().video_id||null}catch{return null}})()}})()`).catch(() => null);
       if (!s || this.view !== view) return;
@@ -92,6 +92,7 @@ class YouTubeView {
     this.view.webContents.loadURL(`https://www.youtube.com/watch?v=${encodeURIComponent(this.video.id)}`).catch(() => { });
   }
   buttons() { if (this.view && this.buttonsNow) this.view.webContents.send('buttons', this.buttonsNow()); }
+  nudge(d) { if (this.view) this.view.webContents.executeJavaScript(nudgeCode(d)).catch(() => { }); }
   even() { if (this.view) even(this.view.webContents, this.evened?.()); }
   owns(wc) { return this.view?.webContents === wc; }
   close() {
