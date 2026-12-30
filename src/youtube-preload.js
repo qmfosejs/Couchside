@@ -62,7 +62,7 @@ if (window === window.top) {
     checkSkips();
     for (const p of navigator.getGamepads()) if (p) p.buttons.forEach((b, i) => {
       const k = p.index + ':' + i;
-      if (b.pressed && !held.has(k)) { held.add(k); if (!first && active && !away) press(i); } else if (!b.pressed) held.delete(k);
+      if (b.pressed && !held.has(k)) { held.add(k); if (!first && active && !away) { ipcRenderer.send('pad-used'); press(i); } } else if (!b.pressed) held.delete(k);
     });
     first = false;
   }, 40);

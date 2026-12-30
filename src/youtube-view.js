@@ -65,7 +65,7 @@ class YouTubeView {
     wc.on('dom-ready', () => { this.buttons(); even(wc, this.evened?.()); if (kid) wc.insertCSS(ONLY_THIS).catch(() => { }); wc.insertCSS(HIDE_SHORTS).catch(() => { }); if (this.full && this.justVideo && /^https:\/\/www\.youtube\.com\/watch/.test(wc.getURL())) wc.insertCSS(JUST_VIDEO).then(() => wc.executeJavaScript("dispatchEvent(new Event('resize'))")).catch(() => { }); this.sendSkips(); this.sendChapters(); });
     wc.on('focus', () => { if (this.view === view) { wc.send('pad', true); this.emit('yt-focus'); } });
     wc.on('enter-html-full-screen', () => { this.setImmersive(true); this.win.setFullScreen(true); });
-    wc.on('leave-html-full-screen', () => { this.setImmersive(false); this.win.setFullScreen(false); });
+    wc.on('leave-html-full-screen', () => { this.setImmersive(false); this.leaveFull ? this.leaveFull() : this.win.setFullScreen(false); });
     wc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && !this.immersive) { e.preventDefault(); this.emit('yt-back'); } });
 
     const q = new URLSearchParams({ autoplay: '1', rel: '0', ...(kid && { iv_load_policy: '3', disablekb: '0', modestbranding: '1' }), start: String(Math.floor(start || 0)) });

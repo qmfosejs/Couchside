@@ -162,6 +162,7 @@ async function pickFile(title, name, ext, most = 5e6) {
 // Subtitles for a TV, with every time moved by so many seconds
 // ---- picture in picture ----
 const { WHO } = require('./embed'); let spotify = null; // Spotify playlists, each profile with an account of its own
+const { PadFull } = require('./pad-full'); let padFull = null; // full screen with the controller
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
   setTimeout(() => {
@@ -407,7 +408,8 @@ const buildApi = () => ({
   popOut: () => mini.open(true),
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  fullscreen: on => on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
+  padUsed: () => padFull.used(), toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
 
@@ -417,7 +419,8 @@ ipcMain.handle('api', async (e, method, args) => {
   catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : tell(err.message) }; }
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
-ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); win.setFullScreen(on); } });
+ipcMain.on('pad-used', e => { if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) padFull.used(); });
+ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); on ? win.setFullScreen(true) : padFull.leave(); } });
 
 app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const l = linkIn(args); if (l) parties ? parties.opened(l) : openedWith = l; });
 app.on('window-all-closed', () => app.quit());
@@ -492,7 +495,7 @@ app.whenReady().then(async () => {
     cb({ responseHeaders: { ...headers, 'Access-Control-Allow-Origin': ['*'] } });
   });
   win = new BrowserWindow({ width: 1360, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#15101d', title: 'Couchside Dev', titleBarStyle: 'hidden', icon: path.join(UI, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'frame-preload.js'), sandbox: true, contextIsolation: true } });
-  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui);
+  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui); padFull = new PadFull(win, () => !!profile()?.padFull, on => emit('pad-full', on)); frame.held = () => padFull.hold;
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   // A part of Couchside that stopped comes back by itself instead of leaving an empty window
   let fell = []; ui = appView(); ui.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `menus ${d.reason} ${d.exitCode}`, stack: '' }); fell = fell.filter(t => Date.now() - t < 60e3); if (fell.push(Date.now()) <= 3) setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.loadURL(origin + '/').catch(() => { }); }, 400); });
@@ -501,7 +504,7 @@ app.whenReady().then(async () => {
   mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.casting ? null : yt.view, getMusic: () => song?.view });
   mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
-  yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area();
+  yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area(); yt.leaveFull = () => padFull.leave();
   song = new MusicView(win, emit); song.area = () => frame.area(); song.focusUi = () => ui.webContents.focus(); song.onGone = d => problem({ where: 'process', name: 'Stopped', message: `Music ${d.reason} ${d.exitCode}`, stack: '' }); song.forget = v => mini.forget(v); song.isAway = () => !!mini.view && mini.view === song.view; mini.onMusic = v => song.float(!!v); setInterval(() => { const c = !!stage || !!yt.view || !!tw.view; if (c && mini.music) mini.close(); song.cover(c); }, 300);
   tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = () => profile()?.even !== false; tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();

@@ -1,9 +1,7 @@
-Couchside 1.58.5
+Couchside 1.58.6
 
-Improved
-- Window buttons
-  - Minimize, maximize and close have thicker lines and a soft plate behind each one, so they stand out in every theme, light and dark
-
-Fix
-- Xbox controller
-  - The headers in Settings, such as You, Look and Watching, show the highlight when you are on them; before, nothing showed there
+New
+- Settings, Controls
+  - "Full screen with the controller": Couchside fills the screen as soon as you use the controller and stays that way, also after a video ends. For programs like Controller Companion, which step aside in full screen, so a press never counts twice
+- Top bar
+  - A screen button that leads to the desktop, so you can get there with only the controller. It shows while the controller keeps Couchside in full screen
