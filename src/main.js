@@ -26,7 +26,7 @@ let win, frame, ui, stage = null, stageParams = null, mini, origin, store, yt, s
 const emit = (name, data) => { for (const v of [ui, stage]) if (v && !v.webContents.isDestroyed()) v.webContents.send('event', name, data); };
 let tvVideo = null; // the YouTube video a TV is playing
 const caster = new cast.Caster(s => { if (!tvVideo) return emit('cast-status', s); // while a YouTube video plays there, what this PC knows about it counts
-  if (s.gone) lostTube('', true); else if (s.state === 'IDLE' && s.why === 'ERROR') lostTube('The TV could not play the video.'); }); let tube = null;
+  if (s.gone) lostTube('', true); else if (s.state === 'IDLE' && s.why === 'ERROR') lostTube('The TV could not play the video.'); else tube?.tvSays(s); }); let tube = null;
 // The TV or the video is gone. The page that is the remote says so, and offers to go on here
 function lostTube(why, gone) { if (!tvVideo) return; tvVideo = null; tube?.stop(); yt?.close(); if (!gone) caster.stop().catch(() => { }); emit('cast-status', { gone: true }); if (why) emit('app-note', why); }
 // Continue watching knows how far the TV is, as if the video played here
@@ -367,7 +367,7 @@ const buildApi = () => ({
     const x = {}; for (const k of ['id', 'title', 'channel', 'channelId', 'thumb', 'length', 'duration']) if (video[k] !== undefined) x[k] = video[k]; await closeStage(); const mine = tvVideo = { ...x, profile: p.id };
     try {
       await caster.connect(String(id)); if (!yt.view || yt.video?.id !== x.id) { const r = await yt.open(p.id, x, Number(time) || 0, WHO, false); if (!r.guarded) throw new Error('Ad blocking did not start, so this was not sent to the TV. Restart Couchside and try again.'); } // never with ads
-      tube ||= new TubeCast({ yt, caster, origin: () => origin, emit: s => { if (tvVideo) emit('cast-status', s); }, lost: why => lostTube(why) }); await tube.start(x);
+      tube ||= new TubeCast({ yt, caster, origin: () => origin, emit: s => { if (tvVideo) emit('cast-status', s); }, lost: why => lostTube(why), usual: () => profile()?.tvQuality, note: t => emit('app-note', t) }); await tube.start(x);
     } catch (e) { if (tvVideo === mine) { tvVideo = null; tube?.stop(); yt.close(); await caster.stop().catch(() => { }); emit('cast-status', { gone: true, asked: true }); } throw e.message === 'stopped' ? new Error('Another video was chosen.') : /LOAD_FAILED/.test(e.message) ? new Error(`${caster.device?.name || 'The TV'} could not play this. Try again, or watch it here.`) : e; }
     ui.webContents.focus(); return { id: caster.device?.id, name: caster.device?.name };
   },

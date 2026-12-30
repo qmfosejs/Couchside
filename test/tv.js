@@ -26,6 +26,7 @@ exports.start = (name = 'Living Room', model = 'Chromecast', port = 18009) => {
   });
   s.listen(port, '0.0.0.0');
   tv.tube = (id, t) => { tv.media = { contentId: id, streamType: 'BUFFERED', long: 860 }; tv.t = t; tv.at = Date.now(); tv.playing = true; tv.tubes = [...tv.tubes || [], [id, t]]; if (last) send(last[0], 'T1', '*', 'media', status(0)); };
+  tv.wait = on => send(last[0], 'T1', '*', 'media', status(0, on ? { playerState: 'BUFFERING' } : {}));
   tv.now = now; tv.finish = () => { tv.playing = false; send(last[0], 'T1', '*', 'media', status(0, { playerState: 'IDLE', idleReason: 'FINISHED' })); };
   tv.off = () => { for (const c of Object.values(s.clients)) c.socket.destroy(); };
   const mdns = tv.mdns = require('multicast-dns')(), ip = Object.values(require('os').networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1'; tv.ip = ip;

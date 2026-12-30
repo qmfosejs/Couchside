@@ -1,7 +1,7 @@
-Couchside 1.58.3
+Couchside 1.58.4
 
 Improved
-- Music
-  - "Open Spotify" opens the Spotify app on your PC, right at that playlist. The website only opens when the app is not installed
-  - The button is a small icon now
-  - Liked Songs has a heart on its cover
+- YouTube on a TV
+  - It always starts with the best picture, full HD, on every PC, and only goes down when it stutters
+  - Choose Auto, 1080p, 720p or 480p while it plays on the TV. Your choice stays for next time, and it is in Settings, Watching too
+  - A resolution you chose in the YouTube video itself counts as well
