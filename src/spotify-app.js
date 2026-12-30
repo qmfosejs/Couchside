@@ -27,7 +27,7 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
   // The video of a song, remembered once found. What was not found is looked for again after two weeks
   function find(id, t) {
     const w = of(id), f = (w.found ||= {})[t.id]; if (f && (f.id || now() - f.at < AGAIN)) return Promise.resolve(f); if (looking.has(t.id)) return looking.get(t.id);
-    const p = S.match(t, search).then(v => { const x = v ? { id: v.id, channel: String(v.channel || '').slice(0, 100), channelId: v.channelId || null, duration: v.duration || 0, at: now() } : { at: now() }; w.found[t.id] = x; const all = Object.keys(w.found); if (all.length > 6000) delete w.found[all[0]]; slow(); return x; }).finally(() => looking.delete(t.id)); looking.set(t.id, p); return p;
+    const p = S.match(t, async q => (await search(q)).filter(v => !f?.no?.includes(v.id))).then(v => { const x = v ? { id: v.id, channel: String(v.channel || '').slice(0, 100), channelId: v.channelId || null, duration: v.duration || 0, at: now() } : { at: now() }; if (f?.no) x.no = f.no; w.found[t.id] = x; const all = Object.keys(w.found); if (all.length > 6000) delete w.found[all[0]]; slow(); return x; }).finally(() => looking.delete(t.id)); looking.set(t.id, p); return p;
   }
   const api = {
     spotifyState() { const w = of(me()), a = !!account(me()); return { client: w.client || null, redirect: S.REDIRECT, connected: a && w.problem !== 'expired', again: !!w.key && (!a || w.problem === 'expired'), more: a && w.problem !== 'expired' && !w.liked, name: w.name || null, chosen: (w.chosen || []).length }; },
@@ -44,7 +44,9 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
     async spotifyShelf() { const id = me(), w = of(id), s = api.spotifyState(); if (!s.connected) return { ...s, lists: [] }; let problem = null; try { await lists(id); } catch (e) { problem = e.message; } const by = new Map((w.all || []).map(l => [l.id, l])), t = api.spotifyState(); return { ...t, problem, lists: t.connected ? (w.chosen || []).map(x => by.get(x)).filter(Boolean).map(view) : [] }; },
     async spotifySongs(list) { const id = me(), t = await tracks(id, String(list)), f = of(id).found || {}; return t.map(x => songOf(x, f[x.id])); },
     // → the song as the Music page plays it, or null when YouTube does not have it
-    async spotifyFind(list, track) { const id = me(), t = (await tracks(id, String(list))).find(x => x.id === track); if (!t) throw new Error('This song is no longer in the playlist.'); const f = await find(id, t); return f.id ? { id: f.id, title: t.title.slice(0, 140), artist: t.artists[0], duration: f.duration || t.duration, thumb: `https://i.ytimg.com/vi/${f.id}/hqdefault.jpg`, channel: f.channel, channelId: f.channelId, track: t.id } : null; },
+    async spotifyFind(list, track) { const id = me(), t = (await tracks(id, String(list))).find(x => x.id === track); if (!t) throw new Error('This song is no longer in the playlist.'); const f = await find(id, t); return f.id ? { id: f.id, title: t.title.slice(0, 140), artist: t.artists[0], duration: f.duration || t.duration, thumb: `https://i.ytimg.com/vi/${f.id}/hqdefault.jpg`, channel: f.channel, channelId: f.channelId, track: t.id, list: String(list) } : null; },
+    // A video that does not play anywhere: not used again for this song. → another one, or null
+    async spotifyOther(list, track, video) { const f = (of(me()).found ||= {}); f[track] = { at: 0, no: [...new Set([...f[track]?.no || [], String(video)])].slice(-6) }; return api.spotifyFind(list, track); },
     spotifyDashboard: () => openBrowser('https://developer.spotify.com/dashboard'), spotifyCopy: () => { copy(S.REDIRECT); return true; },
     spotifyOpen(list) { const u = LISTS(list); return openBrowser(u); },
   };

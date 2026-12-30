@@ -6,6 +6,7 @@ const { protect } = require('./ublock'), { even } = require('./even');
 const partition = id => session.fromPartition(`persist:youtube-${id}`);
 const isShort = url => /^https?:\/\/([\w-]+\.)?youtube\.com\/shorts(\/|$|\?)/i.test(url);
 const BAR = 56, SIDE = 400;
+const { BLOCKED } = require('./embed');
 const HIDE_SHORTS = `ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],a[href^="/shorts"],ytd-video-renderer:has(a[href^="/shorts"]),ytd-compact-video-renderer:has(a[href^="/shorts"]),yt-lockup-view-model:has(a[href^="/shorts"]),grid-shelf-view-model:has(a[href^="/shorts"]),ytd-guide-entry-renderer:has(a[title="Shorts"]),ytd-mini-guide-entry-renderer[aria-label="Shorts"]{display:none!important}`;
 
 // Some owners, sports leagues above all, only let a video play on YouTube's own page. This shows that page as just the video.
@@ -72,7 +73,7 @@ class YouTubeView {
     wc.loadURL(`https://www.youtube.com/embed/${encodeURIComponent(video.id)}?${q}`, { httpReferrer: referrer }).catch(() => { if (this.view === view) this.emit('yt-error'); });
     let polls = 0;
     this.timer = setInterval(async () => {
-      const s = await wc.executeJavaScript(`(()=>{const v=document.querySelector('video'),e=document.querySelector('.ytp-error');const id=new URLSearchParams(location.search).get('v');return {id,title:document.title.replace(/^\\(\\d+\\) /,'').replace(/ - YouTube$/,''),time:v?v.currentTime:0,duration:v&&isFinite(v.duration)?v.duration:0,error:!!(e&&e.offsetParent),ended:!!(v&&v.ended),on:(()=>{try{return document.querySelector('#movie_player').getVideoData().video_id||null}catch{return null}})()}})()`).catch(() => null);
+      const s = await wc.executeJavaScript(`(()=>{const v=document.querySelector('video');const id=new URLSearchParams(location.search).get('v');return {id,title:document.title.replace(/^\\(\\d+\\) /,'').replace(/ - YouTube$/,''),time:v?v.currentTime:0,duration:v&&isFinite(v.duration)?v.duration:0,error:${BLOCKED},ended:!!(v&&v.ended),on:(()=>{try{return document.querySelector('#movie_player').getVideoData().video_id||null}catch{return null}})()}})()`).catch(() => null);
       if (!s || this.view !== view) return;
       polls++;
       // A kid's video ends where it ends, and never turns into another one
@@ -101,4 +102,4 @@ class YouTubeView {
   }
 }
 
-module.exports = { YouTubeView, partition };
+module.exports = { YouTubeView, partition, JUST_VIDEO };

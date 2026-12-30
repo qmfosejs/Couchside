@@ -161,7 +161,7 @@ async function pickFile(title, name, ext, most = 5e6) {
 
 // Subtitles for a TV, with every time moved by so many seconds
 // ---- picture in picture ----
-let spotify = null; // Spotify playlists, each profile with an account of its own
+const { WHO } = require('./embed'); let spotify = null; // Spotify playlists, each profile with an account of its own
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
   setTimeout(() => {
@@ -366,15 +366,15 @@ const buildApi = () => ({
     if (parties?.api.partyState()?.party) throw new Error('A watch party can’t move to a TV yet for YouTube videos. End the party first.');
     const x = {}; for (const k of ['id', 'title', 'channel', 'channelId', 'thumb', 'length', 'duration']) if (video[k] !== undefined) x[k] = video[k]; await closeStage(); const mine = tvVideo = { ...x, profile: p.id };
     try {
-      await caster.connect(String(id)); if (!yt.view || yt.video?.id !== x.id) { const r = await yt.open(p.id, x, Number(time) || 0, origin + '/', false); if (!r.guarded) throw new Error('Ad blocking did not start, so this was not sent to the TV. Restart Couchside and try again.'); } // never with ads
+      await caster.connect(String(id)); if (!yt.view || yt.video?.id !== x.id) { const r = await yt.open(p.id, x, Number(time) || 0, WHO, false); if (!r.guarded) throw new Error('Ad blocking did not start, so this was not sent to the TV. Restart Couchside and try again.'); } // never with ads
       tube ||= new TubeCast({ yt, caster, origin: () => origin, emit: s => { if (tvVideo) emit('cast-status', s); }, lost: why => lostTube(why) }); await tube.start(x);
     } catch (e) { if (tvVideo === mine) { tvVideo = null; tube?.stop(); yt.close(); await caster.stop().catch(() => { }); emit('cast-status', { gone: true, asked: true }); } throw e.message === 'stopped' ? new Error('Another video was chosen.') : /LOAD_FAILED/.test(e.message) ? new Error(`${caster.device?.name || 'The TV'} could not play this. Try again, or watch it here.`) : e; }
     ui.webContents.focus(); return { id: caster.device?.id, name: caster.device?.name };
   },
-  openYouTube: async (video, start) => { await stopTvVideo(); if (tw.view) { tw.close(); emit('twitch-gone'); } await closeStage(); return yt.open(profile().id, video, start, origin + '/', !!profile().kid); },
+  openYouTube: async (video, start) => { await stopTvVideo(); if (tw.view) { tw.close(); emit('twitch-gone'); } await closeStage(); return yt.open(profile().id, video, start, WHO, !!profile().kid); },
   openTwitch: async (what, side) => { const p = profile(); if (p.kid) throw new Error('Twitch is not on for this profile.'); await closeStage(); yt.close(); emit('yt-gone'); tw.wide = p.twitchWide || 360; tw.bubbles = p.twitchBubbles !== false; return tw.open(p.id, what || {}, side); },
   closeTwitch: () => { tw.close(); ui.webContents.focus(); }, twitchSide: on => { tw.setSide(on); api.twitchPrefs({ side: on }); }, twitchWidth: px => { tw.setWidth(px); api.twitchPrefs({ wide: tw.wide }); }, twitchFull: on => tw.setFull(on), twitchBubbles: on => { tw.bubbles = !!on; api.twitchPrefs({ bubbles: on }); },
-  musicPlay: async (id, at) => { if (profile().kid) throw new Error('Music is not on for this profile.'); return song.open(profile().id, String(id), origin + '/', Number(at) || 0); },
+  musicPlay: async (id, at) => { if (profile().kid) throw new Error('Music is not on for this profile.'); return song.open(profile().id, String(id), WHO, Number(at) || 0); },
   musicPlace: r => { song.place(r); },
   musicStill(on) { song.still(!!on); const c = screen.getCursorScreenPoint(), b = win.getContentBounds(), a = frame.area(), x = c.x - b.x, y = c.y - b.y - a.y; if (on && win.isFocused() && x >= 0 && y >= 0 && x < a.width && y < a.height) ui.webContents.sendInputEvent({ type: 'mouseMove', x, y }); }, musicStop: () => { song.close(); },
   musicControl: (op, v) => { if (op === 'volume') { const m = profile().music; if (m) { m.volume = Math.min(1, Math.max(0, Number(v) || 0)); store.soon(); } } return song.control(String(op), v); },
