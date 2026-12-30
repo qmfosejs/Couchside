@@ -344,8 +344,8 @@ const buildApi = () => ({
     for (let n = i; n < p.list.length && n < i + 5; n++) { if (n > i && p.list[n].ep === -1) continue; let x = null; try { x = await ready(n); } catch (e) { if (n === i) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
     if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
     const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = info.subs !== undefined ? info.subs : foreign ? 'en' : null;
-    const words = lang && !info.live ? await api.tvSubs(token, use.n, lang, { pick: info.pick }).catch(() => null) : null;
-    return { ...await caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }), subs: !!words, from: words?.from || null, i: use.n, heard, stray: sounds.stray(heard, want, p.original), sounds: use.sounds.map(t => ({ lang: t.lang, label: t.name, on: t === use.sound, fixed: !!t.fixed })) };
+    const words = lang && !info.live ? await api.tvSubs(token, use.n, lang, { pick: info.pick, from: info.time || 0 }).catch(() => null) : null;
+    return { ...await caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }), subs: !!words, from: words?.from || null, until: words?.until ?? null, since: info.time || 0, i: use.n, heard, stray: sounds.stray(heard, want, p.original), sounds: use.sounds.map(t => ({ lang: t.lang, label: t.name, on: t === use.sound, fixed: !!t.fixed })) };
   },
   castCommand: (what, v) => caster.command(what, v),
   castStop: () => handover ? null : caster.stop(),

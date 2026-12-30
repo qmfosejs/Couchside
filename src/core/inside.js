@@ -20,7 +20,7 @@ class File {
   async ask(from, n, wait) {
     for (let i = 0; ; i++) {
       if (!this.to && File.way) this.to = await File.way(this.url, this.headers).catch(() => null); // the app itself cannot see it in an answer
-      const to = this.to || this.url, r = await this.get(to, { headers: { ...this.headers, range: `bytes=${from}-${from + n - 1}` }, signal: AbortSignal.timeout(wait) });
+      const to = this.to || this.url, r = await this.get(to, { headers: { ...this.headers, range: `bytes=${from}-${from + n - 1}` }, cache: 'no-store' /* through the cache, pieces of one file wait for each other */, signal: AbortSignal.timeout(wait) });
       if (r.status !== 206) { // never the whole file
         r.body?.cancel?.().catch(() => { }); if (i < 2 && this.to && to === this.to) { this.to = null; if (i) await new Promise(ok => setTimeout(ok, this.pause)); continue; } if (i < 2 && [429, 500, 502, 503].includes(r.status)) { await new Promise(ok => setTimeout(ok, this.pause * (i + 1))); continue; } throw new Error('No pieces');
       }
@@ -72,16 +72,31 @@ async function fonts(file, m, most = 45e6) {
   if (!m?.files) return []; const h = head(await file.part(m.files, 16), 0); if (h?.id !== ID.FILES || h.size < 1 || h.size > most) return []; const b = await file.part(m.files + h.n, h.size, 60000), out = [];
   for (const k of kids(b)) { if (k.id !== 0x61A7 || !k.whole) continue; const name = str(pick(k.b, 0x466E) || []), d = pick(k.b, 0x465C); if (d && /\.(ttf|otf|ttc|otc)$/i.test(name) && out.length < 80) out.push(new Uint8Array(d)); } return out;
 }
+// The places in the file where these lines are, near ones taken together
+function runsOf(l) { const runs = []; for (const c of [...l].sort((a, b) => a.pos - b.pos)) { const r = runs.at(-1); if (r && c.pos - r.end < NEAR && c.pos - r.from < 2e6) { r.end = c.pos + LINE; r.l.push(c); } else runs.push({ from: c.pos, end: c.pos + LINE, l: [c] }); } return runs; }
+function lineOf(tr, x, t, long) { const a = tr.ass ? assText(x.raw) : { text: x.raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim() }, len = long ?? x.len ?? 4; return a?.text && len > .005 ? { start: t, end: t + len, text: a.text.slice(0, 600), top: !!a.top, sign: !!a.sign } : null; }
+function inRun(b, r, m, tr, add) { for (const c of r.l) { let x = null; for (const k of [tr.k, 8, 1, 2, 3, 4, 5, 6, 7]) if (k && (x = block(b, c.pos - r.from + 4 + k, tr, m.scale))) { tr.k = k; break; } /* the index counts from inside the group, whose own start is 5 to 12 bytes long */ if (x) add(x, c.t, c.len); } }
+// Moving signs are written as many short pieces with the same words: joined to one
+function joined(out) { const kept = [], last = new Map(); for (const x of [...out].sort((a, b) => a.start - b.start || a.end - b.end)) { const p = last.get(x.text); if (p && x.start - p.end < .15) { p.end = Math.max(p.end, x.end); continue; } const y = { ...x }; last.set(x.text, y); kept.push(y); } return kept.filter(x => !x.sign || x.end - x.start > .4).map(({ sign, ...x }) => x); }
 async function lines(file, m, tr, from, to, raw = false, most = 700, at = 4) {
-  const l = tr.at.filter(c => c.t < to && c.t + (c.len ?? 5) > from).slice(0, raw ? 5000 : most).sort((a, b) => a.pos - b.pos), runs = [], out = []; let read = 0;
-  for (const c of l) { const r = runs.at(-1); if (r && c.pos - r.end < NEAR && c.pos - r.from < 2e6) { r.end = c.pos + LINE; r.l.push(c); } else runs.push({ from: c.pos, end: c.pos + LINE, l: [c] }); }
-  const add = (x, t, long) => { read++; if (raw) { const len = long ?? x.len ?? 4; if (len > .005 && x.raw.length < 20000) out.push({ start: t, end: t + len, raw: x.raw.replace(/[\r\n]+/g, '') }); return; } const a = tr.ass ? assText(x.raw) : { text: x.raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim() }, len = long ?? x.len ?? 4; if (a?.text && len > .005) out.push({ start: t, end: t + len, text: a.text.slice(0, 600), top: !!a.top, sign: !!a.sign }); };
+  const l = tr.at.filter(c => c.t < to && c.t + (c.len ?? 5) > from).slice(0, raw ? 5000 : most), runs = runsOf(l), out = []; let read = 0;
+  const add = (x, t, long) => { read++; if (raw) { const len = long ?? x.len ?? 4; if (len > .005 && x.raw.length < 20000) out.push({ start: t, end: t + len, raw: x.raw.replace(/[\r\n]+/g, '') }); return; } const y = lineOf(tr, x, t, long); if (y) out.push(y); };
   if (!tr.at.length) for (const { x, t } of await walk(file, m, tr, from, to)) if (t < to && t + (x.len ?? 4) > from) add(x, t);
-  let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < runs.length) { const r = runs[i++], n = r.end - r.from, b = await file.part(r.from, n).catch(() => file.part(r.from, n)); for (const c of r.l) { let x = null; for (const k of [tr.k, 8, 1, 2, 3, 4, 5, 6, 7]) if (k && (x = block(b, c.pos - r.from + 4 + k, tr, m.scale))) { tr.k = k; break; } // the index counts from inside the group, whose own start is 5 to 12 bytes long
-    if (x) add(x, c.t, c.len); } } }));
+  let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < runs.length) { const r = runs[i++], n = r.end - r.from; inRun(await file.part(r.from, n).catch(() => file.part(r.from, n)), r, m, tr, add); } }));
   if (l.length > 2 && !read) throw new Error('These lines cannot be read'); // the index says they are there
-  if (raw) return out.sort((a, b) => a.start - b.start);
-  // Moving signs are written as many short pieces with the same words: joined to one
-  out.sort((a, b) => a.start - b.start || a.end - b.end); const kept = [], last = new Map(); for (const x of out) { const p = last.get(x.text); if (p && x.start - p.end < .15) { p.end = Math.max(p.end, x.end); continue; } last.set(x.text, x); kept.push(x); } return kept.filter(x => !x.sign || x.end - x.start > .4).map(({ sign, ...x }) => x);
+  return raw ? out.sort((a, b) => a.start - b.start) : joined(out);
 }
-module.exports = { File, hashOf, open, lines, clock, fonts, assText, STEP };
+// Every line of the video, for a TV, which wants them in one piece. A long movie has thousands of them all over a large file, and reading them takes a minute or more.
+// So it begins at the spot being watched, and what is there can be used at any time. from: that spot, in seconds
+// → { lines(), done: a promise of true when it went well, state: 'reading' | 'done' | 'failed', share: how far along, reach(t): until when everything from t on is here }
+function whole(file, m, tr, from = 0, at = 8) {
+  const runs = runsOf(tr.at.slice(0, 40000)).map(r => ({ ...r, a: Math.min(...r.l.map(c => c.t)), b: Math.max(...r.l.map(c => c.t)) })), near = runs.filter(r => r.b >= from - 5), again = [], order = [...near.sort((x, y) => x.a - y.a), ...runs.filter(r => r.b < from - 5).sort((x, y) => y.a - x.a)], missing = [], out = []; let i = 0, read = 0, bad = 0, ready = 0;
+  const w = { state: 'reading', lines: () => joined(out), get share() { return runs.length ? ready / runs.length : 1; }, reach(t) { let end = Infinity; for (const r of runs) if (!r.here && r.b >= t - 5) end = Math.min(end, Math.max(r.a, t)); return end; } };
+  const one = async r => { const n = r.end - r.from; inRun(await file.part(r.from, n), r, m, tr, (x, t, long) => { read++; const y = lineOf(tr, x, t, long); if (y) out.push(y); }); r.here = true; ready++; bad = 0; };
+  w.done = (async () => {
+    await Promise.all(Array.from({ length: at }, async () => { while ((again.length || i < order.length) && bad < 12) { const r = again.shift() || order[i++]; try { await one(r); } catch { bad++; r.tries = (r.tries || 0) + 1; await new Promise(ok => setTimeout(ok, file.pause ? 400 * r.tries : 0)); if (r.tries < 3) again.push(r); /* next in line, so there is no hole where somebody is watching */ else missing.push(r); } } }));
+    if (bad >= 12) throw new Error('The file stopped answering'); for (const r of missing) await one(r).catch(() => { r.lost = true; }); // one piece that does not come is a line or two, not a reason to give up on all of them
+    const lost = missing.filter(r => r.lost).length; if (tr.at.length > 2 && !read || lost > Math.max(3, runs.length * .1)) throw new Error('These lines cannot be read'); for (const r of missing) r.here = true; w.state = 'done'; return true;
+  })().catch(() => { w.state = 'failed'; return false; }); return w;
+}
+module.exports = { File, hashOf, open, lines, whole, clock, fonts, assText, STEP };

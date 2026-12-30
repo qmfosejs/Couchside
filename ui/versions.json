@@ -1,14 +1,16 @@
 [
  {
-  "v": "1.56.4",
-  "on": "2026-12-30T05:24:22Z",
+  "v": "1.56.5",
+  "on": "2026-12-30T06:42:50Z",
   "notes": [
-   "# Patch",
-   "- Add-ons",
-   "-- Links with your own settings in them, such as a TorBox key, are locked with Windows in every file Couchside keeps, also in the copies it makes before an update",
-   "-- Nothing changes in how add-ons work, and going back to the version before still works for 30 days",
-   "- Problem reports",
-   "-- Reports, logs and error messages all go through one cleaner that takes out links, keys and folders; messages, friend codes and invites are never touched"
+   "# Improved",
+   "- Player",
+   "-- Subtitles inside a video are read faster, on the PC and on the TV",
+   "# Fix",
+   "- Casting to a TV",
+   "-- Long movies, such as Demon Slayer: Infinity Castle, keep their own subtitles on the TV, in time; before, the TV could end up with subtitles made for another version",
+   "-- The words from the spot you are watching come first, and the rest follows while it plays",
+   "-- One piece of the file that does not arrive no longer throws away all the subtitles inside it"
   ]
  },
  {
