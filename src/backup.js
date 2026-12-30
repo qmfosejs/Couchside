@@ -1,6 +1,6 @@
 'use strict';
 // Making, keeping and bringing back backups on this PC. What is inside and how it is locked: core/backup.js
-const fs = require('fs'), path = require('path'), B = require('./core/backup'), { writeWhole, parse } = require('./core/migrations');
+const fs = require('fs'), path = require('path'), B = require('./core/backup'), { writeWhole, parse } = require('./core/migrations'), vault = require('./core/vault');
 const WEEK = 7 * 864e5, KEEP = 4, UNDO = 30 * 864e5, two = n => String(n).padStart(2, '0'), day = t => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const why = e => ({ ENOSPC: 'The disk is full.', ENOENT: 'The folder is not there. Is the drive plugged in?', EACCES: 'Windows does not allow saving there.', EPERM: 'Windows does not allow saving there.', EROFS: 'That drive cannot be written to.' })[e.code] || 'The file could not be saved there.';
 
@@ -39,7 +39,7 @@ class Backups {
     const h = this.held; if (!h || this.d.now() - h.at > 15 * 60e3) throw new Error('Choose the backup file again.'); const s = this.d.store, saved = this.d.saved();
     const got = B.bring(s.data, h.x, { mode: mode === 'combine' && s.data.profiles.length ? 'combine' : 'replace', twin: !!twin, seal: v => this.d.encrypt(v) }), lists = saved && !saved.newer ? B.lists(saved.data, h.x.saved, mode) : null;
     // What is here now goes into a file first. Without that nothing is changed
-    const entry = this.entryFile(); if (s.data.profiles.length) try { writeWhole(this.back, JSON.stringify({ at: this.d.now(), data: s.data, entry, saved: saved?.data || null })); } catch (e) { throw new Error(`Nothing was changed, because what is here now could not be kept first. ${why(e)}`); }
+    const entry = this.entryFile(); if (s.data.profiles.length) try { writeWhole(this.back, vault.text(s.data, x => ({ at: this.d.now(), data: x, entry, saved: saved?.data ? JSON.parse(vault.text(saved.data)) : null }))); } catch (e) { throw new Error(`Nothing was changed, because what is here now could not be kept first. ${why(e)}`); }
     this.put(got.data, got.entry ? { ...entry || { v: 1, first: this.d.now() }, code: got.entry } : null, lists); this.held = null; this.d.restart(); return { lost: got.lost };
   }
   put(data, entry, lists) {
@@ -47,7 +47,7 @@ class Backups {
     if (entry) try { writeWhole(this.d.entry, JSON.stringify(entry)); } catch { /* an invite can be pasted again */ } const l = this.d.saved(); if (lists && l) try { l.data = lists; l.save(); } catch { /* only a list of titles */ }
   }
   undoable() { if (this.undoing !== undefined) return this.undoing; try { const u = JSON.parse(fs.readFileSync(this.back, 'utf8')); return this.undoing = u?.at && this.d.now() - u.at < UNDO && parse(JSON.stringify(u.data)) ? { at: u.at } : null; } catch { return this.undoing = null; } }
-  undo() { if (!this.undoable()) throw new Error('There is nothing to go back to any more.'); const u = JSON.parse(fs.readFileSync(this.back, 'utf8')); this.put(u.data, u.entry, u.saved); fs.rmSync(this.back, { force: true }); this.undoing = null; this.d.restart(); return true; }
+  undo() { if (!this.undoable()) throw new Error('There is nothing to go back to any more.'); const u = JSON.parse(fs.readFileSync(this.back, 'utf8')); this.put(vault.read(u.data), u.entry, vault.read(u.saved)); fs.rmSync(this.back, { force: true }); this.undoing = null; this.d.restart(); return true; }
   tidy() { if (!this.undoable()) try { fs.rmSync(this.back, { force: true }); } catch { /* the next start */ } }
 }
 module.exports = { Backups, WEEK, UNDO, KEEP };

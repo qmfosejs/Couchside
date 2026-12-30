@@ -1,7 +1,7 @@
 'use strict';
 // The rules for saving episodes and movies: which links may be used, what is kept about a file, and who may see it.
 // Nothing here touches the network or the disk by itself, apart from the list, which is one small file of its own.
-const fs = require('fs'), path = require('path'), crypto = require('crypto'), net = require('net');
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), net = require('net'), vault = require('./vault');
 const { inside, hostOf } = require('./safe');
 const GB = 1e9, FREE = 10 * GB, V = 1, SLICE = 256 * 1024, BIG = 8 * GB;
 const NO = 'This one can’t be downloaded privately. You can still stream it.';
@@ -66,10 +66,10 @@ const HELPED = new Set(['h264', 'hevc', 'vp8', 'vp9', 'av1', 'aac', 'mp3', 'opus
 class List {
   constructor(file) {
     this.file = file; this.data = { v: V, blobs: {}, lists: {}, prefs: {} };
-    for (const f of [file, file + '.bak']) try { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (d?.v > V) { this.newer = true; return; } if (d?.v && d.blobs && d.lists) { Object.assign(this.data, d); this.data.prefs ||= {}; break; } } catch { /* the copy, or a new one */ }
+    for (const f of [file, file + '.bak']) try { const d = vault.read(JSON.parse(fs.readFileSync(f, 'utf8'))); if (d?.v > V) { this.newer = true; return; } if (d?.v && d.blobs && d.lists) { Object.assign(this.data, d); this.data.prefs ||= {}; break; } } catch { /* the copy, or a new one */ }
   }
   // Written by a newer Couchside: it is left alone
-  save() { if (this.newer) return; fs.mkdirSync(path.dirname(this.file), { recursive: true }); const t = JSON.stringify(this.data), h = fs.openSync(this.file + '.tmp', 'w', 0o600); try { fs.writeFileSync(h, t); fs.fsyncSync(h); } finally { fs.closeSync(h); } if (fs.existsSync(this.file)) try { fs.copyFileSync(this.file, this.file + '.bak'); } catch { /* only a spare */ } fs.renameSync(this.file + '.tmp', this.file); }
+  save() { if (this.newer) return; fs.mkdirSync(path.dirname(this.file), { recursive: true }); const t = vault.text(this.data), h = fs.openSync(this.file + '.tmp', 'w', 0o600); try { fs.writeFileSync(h, t); fs.fsyncSync(h); } finally { fs.closeSync(h); } if (fs.existsSync(this.file)) try { fs.copyFileSync(this.file, this.file + '.bak'); } catch { /* only a spare */ } fs.renameSync(this.file + '.tmp', this.file); }
   of(profile) { return this.data.lists[profile] ||= []; }
   all() { return Object.entries(this.data.lists).flatMap(([profile, l]) => l.map(e => ({ profile, e }))); }
   find(id) { return this.all().find(x => x.e.id === id) || null; }

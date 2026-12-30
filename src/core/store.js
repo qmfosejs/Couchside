@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { open, expire, tidyRows, writeWhole, LATEST } = require('./migrations');
-const COLORS = ['#ffb52e', '#ff6f91', '#4fd1c5', '#7aa2ff', '#c792ff', '#9be15d'];
+const vault = require('./vault'), COLORS = ['#ffb52e', '#ff6f91', '#4fd1c5', '#7aa2ff', '#c792ff', '#9be15d'];
 
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const weekKey = d => { const s = new Date(d); s.setDate(s.getDate() - s.getDay()); return dayKey(s); };
@@ -25,7 +25,7 @@ class Store {
     clearTimeout(this.t); this.t = null;
     // Once a day the file as it was is set aside, if it is whole
     if (Date.now() - (this.backed || 0) > 864e5) { this.backed = Date.now(); try { const b = this.file + '.bak', old = fs.statSync(b, { throwIfNoEntry: false }); if (!old || Date.now() - old.mtimeMs > 864e5) { const t = fs.readFileSync(this.file, 'utf8'); if (JSON.parse(t).profiles?.length) writeWhole(b, t); } } catch { } }
-    writeWhole(this.file, JSON.stringify(this.data)); // on the disk for certain before it takes the old one's place, so a power failure never leaves half a file
+    writeWhole(this.file, vault.text(this.data)); // on the disk for certain before it takes the old one's place, so a power failure never leaves half a file
   }
   // A full disk or a busy file: what is there stays whole, and saving is tried again
   soon(after = 1500) { this.t ||= setTimeout(() => { try { this.save(); } catch { this.soon(20000); } }, after); }

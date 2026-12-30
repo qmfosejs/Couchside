@@ -7,6 +7,7 @@ require('./core/inside').File.way = async (url, headers) => {
   for (let i = 0; i < 6; i++) { const next = await new Promise((ok, no) => { const q = net.request({ url, redirect: 'manual', credentials: 'omit' }), t = setTimeout(() => { q.abort(); no(new Error('slow')); }, 12000), end = x => { clearTimeout(t); try { q.abort(); } catch { } ok(x); }; for (const [k, v] of Object.entries(headers || {})) q.setHeader(k, v); q.setHeader('range', 'bytes=0-0'); q.on('redirect', (_s, _m, to) => end(to)); q.on('response', () => end(null)); q.on('error', e => { clearTimeout(t); no(e); }); q.end(); }); if (!next) return url; url = new URL(next, url).href; if (!/^https?:/.test(url)) return null; headers = null; }
   return url;
 }; // follows Windows proxy and certificate settings
+const vault = require('./core/vault'), { tell, plain } = require('./core/clean'); for (const k of ['error', 'warn', 'log']) { const say = console[k].bind(console); console[k] = (...a) => say(...a.map(plain)); } // nothing private in what Couchside prints either
 const createShared = require('./core/shared');
 const { Entry } = require('./core/entry'), { Owner } = require('./entry-owner');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), sounds = require('./core/sounds'), { Remote } = require('./remote'), sync = require('./core/sync');
@@ -406,7 +407,7 @@ const buildApi = () => ({
 ipcMain.handle('api', async (e, method, args) => {
   if (e.senderFrame?.origin !== origin || (e.sender !== ui?.webContents && e.sender !== stage?.webContents) || !api || !Object.hasOwn(api, method)) return { error: 'Not allowed' };
   try { return { value: await shared.kids.guard(method, args, () => api[method](...args)) }; }
-  catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : err.message }; }
+  catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : tell(err.message) }; }
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); win.setFullScreen(on); } });
@@ -439,6 +440,7 @@ function devJoin() {
 }
 app.whenReady().then(async () => {
   const came = devJoin(); if (came?.stop) return app.exit(0);
+  vault.use(seals);
   // Data that cannot be opened is never taken for empty data
   for (;;) try { store = new Store(path.join(app.getPath('userData'), 'couchside.json'), { numbered: true }); break; } catch (e) { if (e.code !== 'LOCKED') throw e; if (dialog.showMessageBoxSync({ type: 'info', title: 'Couchside', message: 'Couchside cannot open its saved data right now', detail: 'Another program is using it, such as a virus scanner or a backup. Nothing is lost. Wait a moment, then try again.', buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return app.exit(0); }
   let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
@@ -465,6 +467,7 @@ app.whenReady().then(async () => {
   startEntry(app.getPath('userData')); api = buildApi(); origin = await serve();
   const fake = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_FAKE_NET ? require(process.env.COUCHSIDE_FAKE_NET) : {}; // tests only: a made-up internet
   try { downloads = new Downloader({ dir: path.join(app.getPath('userData'), 'downloads'), find: (who, item, video) => shared.copies(who, item, video), subs: (item, video, about) => shared.englishFor(item, video, about), test: (u, b) => b.help ? tryHelped(origin + u) : tryFile(origin + u), help: () => player.installed(), caps: () => canPlay, emit: () => emit('downloads'), awake: holdSleep, ...fake }); setTimeout(() => downloads.next(), 8000); app.on('will-quit', () => downloads.close()); } catch { downloads = null; }
+  const shut = store.data.addonsHeld?.length; if (shut) setTimeout(() => emit('app-note', `Windows could not open the link of ${shut === 1 ? store.data.addonsHeld[0].manifest?.name || 'one add-on' : `${shut} add-ons`}. Add ${shut === 1 ? 'it' : 'them'} again under Settings, Add-ons. Nothing else is missing.`), 9000);
   if (came) setTimeout(() => emit('app-note', `Everything from your normal Couchside is here now${came.episodes ? `, and ${came.episodes} episodes that were only in this one` : ''}.`), 9000);
   if (putBack) setTimeout(() => emit('app-note', 'Something was missing after the update. Couchside put it back.'), 9000);
   backups = new Backups({ store, dir: app.getPath('userData'), entry: path.join(app.getPath('userData'), 'entry.json'), saved: () => downloads?.list || null, encrypt: seals.encrypt, decrypt: seals.decrypt, app: app.getVersion(), tell: what => emit('backup', what),

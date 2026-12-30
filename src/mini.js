@@ -2,7 +2,7 @@
 // The small floating player. The view that is playing moves into a little always-on-top window and back again,
 // so nothing reloads, and a transparent layer above it holds the buttons.
 const path = require('path'), fs = require('fs');
-const { BrowserWindow, WebContentsView, ipcMain, screen, app } = require('electron');
+const { BrowserWindow, WebContentsView, ipcMain, screen, app } = require('electron'), { tell } = require('./core/clean');
 const VIDEO = `(document.querySelector('.player > video')||document.querySelector('video.html5-main-video')||document.querySelector('video'))`;
 // The full YouTube page is mostly not video, so stretch its player over everything while small
 const FILL = `#movie_player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000}#movie_player .html5-video-container,#movie_player video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}`;
@@ -14,7 +14,7 @@ class Mini {
     ipcMain.on('mini', (e, cmd, arg) => { if (e.sender === this.controls?.webContents) this.command(cmd, arg); else if (this.dot && !this.dot.isDestroyed() && e.sender === this.dot.webContents) this.dotCommand(cmd); });
     this.build();
   }
-  log(...a) { try { fs.appendFileSync(this.logFile, `${new Date().toISOString()} ${app.getVersion()} ${a.join(' ')}\n`); } catch { /* ignore */ } }
+  log(...a) { try { fs.appendFileSync(this.logFile, `${new Date().toISOString()} ${app.getVersion()} ${a.map(tell).join(' ')}\n`); } catch { /* ignore */ } }
   build() {
     const s = this.store.data.mini || {};
     const w = this.box = new BrowserWindow({ width: s.width || 480, height: s.height || 270, minWidth: 320, minHeight: 180, show: false, frame: false, resizable: true, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#000000', title: 'Couchside player' });

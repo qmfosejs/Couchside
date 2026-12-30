@@ -1,10 +1,8 @@
-Couchside 1.56.3
+Couchside 1.56.4
 
-Improved
-- Player
-  - "Try another version" now opens a list of every version with its file name, picture quality, size and source, so you can pick the right one yourself; Couchside remembers your choice
-
-Fix
-- Player
-  - Shows whose seasons are numbered in more than one way, such as Naruto, no longer start an episode from another season when the file name gives it away; Couchside now compares the name with the episode's title and number before it starts one
-  - "This is the wrong episode" in that list moves on to a better match and never starts that copy for this episode again
+Patch
+- Add-ons
+  - Links with your own settings in them, such as a TorBox key, are locked with Windows in every file Couchside keeps, also in the copies it makes before an update
+  - Nothing changes in how add-ons work, and going back to the version before still works for 30 days
+- Problem reports
+  - Reports, logs and error messages all go through one cleaner that takes out links, keys and folders; messages, friend codes and invites are never touched
