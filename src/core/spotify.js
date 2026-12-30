@@ -2,8 +2,9 @@
 // Spotify, read only: the playlists a person chose, and which YouTube video each song is. Spotify never plays anything here.
 // Everyone uses a Client ID of their own, which is not a secret. The sign-in goes through their own web browser, so Couchside never sees a password.
 const http = require('http'), crypto = require('crypto'), { json } = require('./safe'), M = require('./music');
-const ACCOUNTS = 'https://accounts.spotify.com', API = 'https://api.spotify.com/v1/', SCOPE = 'playlist-read-private playlist-read-collaborative', PORT = 8000, BACK = '/callback', REDIRECT = `http://127.0.0.1:${PORT}${BACK}`;
-const ID = /^[0-9a-f]{32}$/, LIST = /^[A-Za-z0-9]{10,40}$/, b64 = b => b.toString('base64url'), str = (s, n) => String(s || '').slice(0, n), nap = ms => new Promise(r => setTimeout(r, ms));
+const ACCOUNTS = 'https://accounts.spotify.com', API = 'https://api.spotify.com/v1/', SCOPE = 'playlist-read-private playlist-read-collaborative user-library-read', PORT = 8000, BACK = '/callback', REDIRECT = `http://127.0.0.1:${PORT}${BACK}`;
+// Liked Songs is no playlist to Spotify: it has an address and a permission of its own. Here it gets a name like the others
+const LIKED = 'likedsongs', ID = /^[0-9a-f]{32}$/, LIST = /^[A-Za-z0-9]{10,40}$/, b64 = b => b.toString('base64url'), str = (s, n) => String(s || '').slice(0, n), nap = ms => new Promise(r => setTimeout(r, ms));
 class SpotifyError extends Error { constructor(message, code, wait) { super(message); this.code = code; if (wait) this.wait = wait; } }
 const AWAY = 'Couchside could not reach Spotify. Check your internet connection and try again.', OUT = 'Spotify signed Couchside out. Connect again to get your playlists back.';
 const later = s => s < 90 ? 'in a minute' : s < 5400 ? `in about ${Math.round(s / 60)} minutes` : `in about ${Math.round(s / 3600)} hours`;
@@ -23,7 +24,7 @@ function connect(client, openBrowser, { fetch: get = fetch, port = PORT } = {}) 
       const u = new URL(req.url, 'http://127.0.0.1'), say = (h, b) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', connection: 'close', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(PAGE(h, b));
       if (req.method !== 'GET' || u.pathname !== BACK || u.searchParams.get('state') !== state || busy) { res.writeHead(404).end(); return; } busy = true;
       if (!u.searchParams.get('code')) { say('Not connected', 'You can close this tab and go back to Couchside.'); return finish(null); }
-      try { const t = await token(get, { client_id: client, grant_type: 'authorization_code', code: u.searchParams.get('code'), redirect_uri: redirect, code_verifier: verifier }); if (!t.refresh_token) throw new SpotifyError('Spotify did not finish the connection. Try again.', 'refused'); say('Connected', 'You can close this tab and go back to Couchside.'); finish({ refresh: t.refresh_token, access: t.access_token, until: Date.now() + ((t.expires_in || 3600) - 90) * 1000 }); }
+      try { const t = await token(get, { client_id: client, grant_type: 'authorization_code', code: u.searchParams.get('code'), redirect_uri: redirect, code_verifier: verifier }); if (!t.refresh_token) throw new SpotifyError('Spotify did not finish the connection. Try again.', 'refused'); say('Connected', 'You can close this tab and go back to Couchside.'); finish({ liked: !t.scope || String(t.scope).split(' ').includes('user-library-read'), refresh: t.refresh_token, access: t.access_token, until: Date.now() + ((t.expires_in || 3600) - 90) * 1000 }); }
       catch (e) { say('Not connected', 'Go back to Couchside to see what happened.'); finish(null, e); }
     });
     const finish = (v, err) => { if (done) return; done = true; clearTimeout(timer); if (cancelCurrent === stop) cancelCurrent = null; server.close(); err ? reject(err) : resolve(v); }, stop = () => finish(null); cancelCurrent = stop; timer = setTimeout(stop, 10 * 60e3);
@@ -62,6 +63,12 @@ class Account {
   }
   async me() { return str((await this.ask('me')).display_name, 80) || 'your account'; }
   async playlists() { const out = [], had = new Set(); for (let offset = 0; offset < 1000; offset += 50) { const j = await this.ask('me/playlists', { limit: '50', offset: String(offset) }); for (const p of j.items || []) { const l = listOf(p); if (l && !had.has(l.id)) { had.add(l.id); out.push(l); } } if (!j.next || !j.items?.length) break; } return out; }
+  // Newest first. A change shows in how many there are or in which one is on top
+  async liked() { try { const j = await this.ask('me/tracks', { limit: '1', offset: '0' }), n = Number(j.total) || 0, top = j.items?.[0]; return { id: LIKED, name: 'Liked Songs', by: '', count: n, art: null, snap: `${n}|${top?.added_at || ''}|${top?.track?.id || ''}` }; } catch (e) { if (e.code !== 'user') throw e; return { id: LIKED, name: 'Liked Songs', by: '', count: 0, art: null, snap: 'closed', closed: 'Spotify does not open your Liked Songs to other apps right now.' }; } }
+  // old: the songs known already. When only new ones were added on top, only those are read
+  async likedTracks(old) {
+    const out = [], had = new Set(), known = new Map((old || []).map((t, i) => [t.id, i])); for (let offset = 0; offset < 5000; offset += 50) { const j = await this.ask('me/tracks', { limit: '50', offset: String(offset) }); for (const e of j.items || []) { const t = trackOf(e); if (!t || had.has(t.id)) continue; if (known.get(t.id) === 0 && out.length + old.length === Number(j.total)) return [...out, ...old]; had.add(t.id); out.push(t); } if (!j.next || !j.items?.length) break; } return out;
+  }
   async tracks(id) { if (!LIST.test(id)) throw new SpotifyError('This playlist was not found.', 'closed'); const out = [], had = new Set(); for (let offset = 0; offset < 3000; offset += 50) { const j = await this.ask(`playlists/${id}/items`, { limit: '50', offset: String(offset) }); for (const e of j.items || []) { const t = trackOf(e); if (t && !had.has(t.id)) { had.add(t.id); out.push(t); } } if (!j.next || !j.items?.length) break; } return out; }
 }
 
@@ -79,4 +86,4 @@ function score(v, t) {
 // YouTube's note on what is music only says something on a page where at least one video has it
 const best = (videos, t) => { let top = null, most = 1; const noted = (videos || []).some(v => v?.music); for (const v of videos || []) { if (noted && v?.music === false) continue; const n = score(v, t); if (n > most) { most = n; top = v; } } return top && { v: top, sure: most >= 6 }; };
 async function match(t, search) { const a = best(await search(`${t.artists[0]} ${t.title}`.slice(0, 150)), t); if (a?.sure) return a.v; const b = best(await search(`${t.artists[0]} ${plainName(t.title)} official audio`.slice(0, 150)), t); return b?.sure || !a ? b?.v || null : a.v; }
-module.exports = { connect, cancel, Account, SpotifyError, match, best, score, trackOf, listOf, plainName, ID, LIST, REDIRECT, SCOPE };
+module.exports = { connect, cancel, Account, SpotifyError, match, best, score, trackOf, listOf, plainName, ID, LIST, LIKED, REDIRECT, SCOPE };

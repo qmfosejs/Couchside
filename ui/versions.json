@@ -1,5 +1,15 @@
 [
  {
+  "v": "1.58.1",
+  "on": "2026-12-30T18:37:17Z",
+  "notes": [
+   "# New",
+   "- Music",
+   "-- Liked Songs from Spotify, first among your playlists. Press \"Add Liked Songs\" and approve it once more in your browser; the playlists you chose stay as they are",
+   "-- Songs you like in Spotify appear by themselves"
+  ]
+ },
+ {
   "v": "1.58",
   "on": "2026-12-30T09:18:58Z",
   "notes": [

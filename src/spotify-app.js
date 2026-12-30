@@ -17,12 +17,12 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
   const songOf = (t, f) => ({ track: t.id, title: t.title, artist: t.artists.join(', '), duration: t.duration, album: t.album, art: t.art, ...(f && (f.id ? { id: f.id } : { missing: true })) });
   async function lists(id, fresh) {
     const w = of(id); if (!fresh && w.all && now() - w.at < FRESH) return w.all; if (reading.has(id)) return reading.get(id);
-    const p = watch(id, () => need(id).playlists()).then(all => { if (!load().who[id]) return all; const was = new Map((w.all || []).map(l => [l.id, l])); w.all = all.map(l => ({ ...l, ...(was.get(l.id)?.closed && was.get(l.id).snap === l.snap && { closed: was.get(l.id).closed }) })); w.at = now(); w.chosen = (w.chosen || []).filter(x => all.some(l => l.id === x)); for (const k of Object.keys(w.songs || {})) if (!w.chosen.includes(k)) delete w.songs[k]; save(); return w.all; }).finally(() => reading.delete(id)); reading.set(id, p); return p;
+    const p = watch(id, async () => { const a = need(id), l = w.liked ? [await a.liked()] : []; return [...l, ...await a.playlists()]; }).then(all => { if (!load().who[id]) return all; const was = new Map((w.all || []).map(l => [l.id, l])); w.all = all.map(l => ({ ...l, ...(was.get(l.id)?.closed && was.get(l.id).snap === l.snap && { closed: was.get(l.id).closed }) })); w.at = now(); w.chosen = (w.chosen || []).filter(x => all.some(l => l.id === x)); for (const k of Object.keys(w.songs || {})) if (!w.chosen.includes(k)) delete w.songs[k]; save(); return w.all; }).finally(() => reading.delete(id)); reading.set(id, p); return p;
   }
   // The songs of one list. Read again only when Spotify says the list changed
   async function tracks(id, list) {
     const w = of(id), l = (await lists(id).catch(e => { if (w.songs?.[list]) return w.all || []; throw e; })).find(x => x.id === list); if (!l || !(w.chosen || []).includes(list)) throw new Error('This playlist is not on your shelf.'); const k = (w.songs ||= {})[list]; if (k && k.snap === l.snap && l.snap) return k.tracks;
-    try { const t = await watch(id, () => need(id).tracks(list)); if ((w.chosen || []).includes(list)) { w.songs[list] = { snap: l.snap, tracks: t }; delete l.closed; save(); } return t; } catch (e) { if (k) return k.tracks; if (e.code === 'closed') { l.closed = e.message; save(); } throw e; }
+    try { const t = await watch(id, () => list === S.LIKED ? need(id).likedTracks(k?.tracks) : need(id).tracks(list)); if ((w.chosen || []).includes(list)) { w.songs[list] = { snap: l.snap, tracks: t }; delete l.closed; save(); } return t; } catch (e) { if (k) return k.tracks; if (e.code === 'closed') { l.closed = e.message; save(); } throw e; }
   }
   // The video of a song, remembered once found. What was not found is looked for again after two weeks
   function find(id, t) {
@@ -30,10 +30,10 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
     const p = S.match(t, search).then(v => { const x = v ? { id: v.id, channel: String(v.channel || '').slice(0, 100), channelId: v.channelId || null, duration: v.duration || 0, at: now() } : { at: now() }; w.found[t.id] = x; const all = Object.keys(w.found); if (all.length > 6000) delete w.found[all[0]]; slow(); return x; }).finally(() => looking.delete(t.id)); looking.set(t.id, p); return p;
   }
   const api = {
-    spotifyState() { const w = of(me()), a = !!account(me()); return { client: w.client || null, redirect: S.REDIRECT, connected: a && w.problem !== 'expired', again: !!w.key && (!a || w.problem === 'expired'), name: w.name || null, chosen: (w.chosen || []).length }; },
+    spotifyState() { const w = of(me()), a = !!account(me()); return { client: w.client || null, redirect: S.REDIRECT, connected: a && w.problem !== 'expired', again: !!w.key && (!a || w.problem === 'expired'), more: a && w.problem !== 'expired' && !w.liked, name: w.name || null, chosen: (w.chosen || []).length }; },
     async spotifyConnect(client) {
       const id = me(), w = of(id); client = String(client || w.client || '').trim(); const got = await S.connect(client, openBrowser, { fetch: get, ...(port !== undefined && { port }) }); front(); if (!got) return false; if (!load().who[id] || person()?.id !== id) throw new Error('The profile changed while you were connecting. Try again.');
-      const a = new S.Account({ client, refresh: got.refresh, fetch: get, now, save: r => { if (live.get(id) === a) seal(id, r); } }); a.access = got.access; a.until = got.until; const name = await a.me(); if (w.name && w.name !== name) { delete w.chosen; delete w.songs; } seal(id, a.refresh); Object.assign(w, { client, name }); delete w.problem; delete w.all; live.set(id, a); save(); return true;
+      const a = new S.Account({ client, refresh: got.refresh, fetch: get, now, save: r => { if (live.get(id) === a) seal(id, r); } }); a.access = got.access; a.until = got.until; const name = await a.me(); if (w.name && w.name !== name) { delete w.chosen; delete w.songs; } seal(id, a.refresh); if (got.liked && !w.liked && w.chosen?.length) w.chosen = [S.LIKED, ...w.chosen.filter(x => x !== S.LIKED)]; Object.assign(w, { client, name, liked: got.liked }); delete w.problem; delete w.all; live.set(id, a); save(); return true;
     },
     spotifyCancel: () => S.cancel(),
     // The key is thrown away here. Spotify has no address where an app can end it, so the page says where the person can
@@ -48,6 +48,6 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
     spotifyDashboard: () => openBrowser('https://developer.spotify.com/dashboard'), spotifyCopy: () => { copy(S.REDIRECT); return true; },
     spotifyOpen(list) { const u = LISTS(list); return openBrowser(u); },
   };
-  const LISTS = l => l && S.LIST.test(l) ? `https://open.spotify.com/playlist/${l}` : 'https://open.spotify.com/';
+  const LISTS = l => l === S.LIKED ? 'https://open.spotify.com/collection/tracks' : l && S.LIST.test(l) ? `https://open.spotify.com/playlist/${l}` : 'https://open.spotify.com/';
   return { api, forget(id) { live.delete(id); if (load().who[id]) { delete data.who[id]; save(); } }, flush: () => { if (soon) save(); }, file };
 };
