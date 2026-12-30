@@ -1,9 +1,12 @@
 [
  {
-  "v": "1.56.5",
-  "on": "2026-12-30T06:42:50Z",
+  "v": "1.56.6",
+  "on": "2026-12-30T07:34:14Z",
   "notes": [
    "# Improved",
+   "- Campsite",
+   "-- Fireflies are now small lights deep between the trees and in the brush: they swell, drift up a little and fade slowly, and the leaves around them light up a bit",
+   "-- They no longer turn over like little pictures",
    "- Player",
    "-- Subtitles inside a video are read faster, on the PC and on the TV",
    "# Fix",
