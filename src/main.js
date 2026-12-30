@@ -25,7 +25,7 @@ Menu.setApplicationMenu(null);
 let win, frame, ui, stage = null, stageParams = null, mini, origin, store, yt, shared, api, remote, blocker = null;
 const emit = (name, data) => { for (const v of [ui, stage]) if (v && !v.webContents.isDestroyed()) v.webContents.send('event', name, data); };
 let tvVideo = null; // the YouTube video a TV is playing
-const caster = new cast.Caster(s => { if (!tvVideo) return emit('cast-status', s); // while a YouTube video plays there, what this PC knows about it counts
+const caster = new cast.Caster(s => { if (!tvVideo) { if (s.gone) shared?.api.tvSubsStop(); return emit('cast-status', s); } // while a YouTube video plays there, what this PC knows about it counts
   if (s.gone) lostTube('', true); else if (s.state === 'IDLE' && s.why === 'ERROR') lostTube('The TV could not play the video.'); else tube?.tvSays(s); }); let tube = null;
 // The TV or the video is gone. The page that is the remote says so, and offers to go on here
 function lostTube(why, gone) { if (!tvVideo) return; tvVideo = null; tube?.stop(); yt?.close(); if (!gone) caster.stop().catch(() => { }); emit('cast-status', { gone: true }); if (why) emit('app-note', why); }
@@ -337,11 +337,12 @@ const buildApi = () => ({
   castConnect: id => caster.connect(id),
   // info: { ref, title, line, poster, time, lang, live, subs, pick: subtitles chosen by hand, sound: a track chosen by hand }
   async castLoad(token, i, info) {
-    const p = shared.plays.get(token); if (!p?.list[i] || !caster.device) throw new Error('Nothing to send.'); const caps = caster.caps(), want = info.lang || null, tried = new Set(); p.ref = info.ref || ''; let first = null, use = null;
+    const p = shared.plays.get(token); if (!p?.list[i] || !caster.device) throw new Error('Nothing to send.'); let plain = !!info.plain; const want = info.lang || null, tried = new Set(); p.ref = info.ref || ''; let first = null, use = null;
     const ready = async n => {
-      let s = p.list[n]; if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
-      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const out = await player.prepare(s, { episode: p.episode, caps, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
-      if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
+      let s = p.list[n]; if (s.resolution > 1080 && (plain || !cast.sharp(caster.device))) s = p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
+      if (!plain && !info.byHand && !info.live && cast.rare(s)) s = p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && x.resolution === s.resolution && !x.poor && !x.waiting && !cast.rare(x)) || s; // as sharp, in a kind more TVs know
+      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+      if (!out.media || p.now?.media.url !== out.media.url) shared.api.tvSubsStop(); if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
       const x = { n, s, out, sounds: out.mode === 'hls' ? sounds.offered(await caster.peek(out, s.headers)) : [] };
       if (!info.live && (!x.sounds.length || x.sounds.some(t => !t.lang))) { const own = await api.fileSounds(token).catch(() => []); if (!x.sounds.length) x.sounds = own.map((t, k) => ({ ...t, on: !k, fixed: true })); else if (own.length === x.sounds.length) x.sounds.forEach((t, k) => { t.lang ||= own[k].lang; }); }
       x.sound = x.sounds[info.sound] || sounds.choose(x.sounds, want, p.original); return x;
@@ -350,11 +351,17 @@ const buildApi = () => ({
     for (let n = i; n < p.list.length && n < i + 5; n++) { if (n > i && p.list[n].ep === -1) continue; let x = null; try { x = await ready(n); } catch (e) { if (n === i) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
     if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
     const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = info.subs !== undefined ? info.subs : foreign ? 'en' : null;
-    const words = lang && !info.live ? await api.tvSubs(token, use.n, lang, { pick: info.pick, from: info.time || 0 }).catch(() => null) : null;
-    return { ...await caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }), subs: !!words, from: words?.from || null, until: words?.until ?? null, since: info.time || 0, i: use.n, heard, stray: sounds.stray(heard, want, p.original), sounds: use.sounds.map(t => ({ lang: t.lang, label: t.name, on: t === use.sound, fixed: !!t.fixed })) };
+    // The movie never waits long for them: what is not here by then follows later
+    const words = lang && !info.live ? await Promise.race([api.tvSubs(token, use.n, lang, { pick: info.pick, from: info.time || 0 }).catch(() => null), new Promise(ok => setTimeout(ok, 14000, null))]) : null;
+    const send = () => caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }); let played;
+    try { played = await send(); } catch (e) { // a TV that cannot play the video as it is gets it converted
+      const d = caster.device; if (!d || plain || info.live || !cast.sharp(d) || !/LOAD_FAILED|stopped answering/.test(e.message)) throw e; plain = true; tried.clear(); const same = use.s, next = await ready(use.n); if (!next) throw e; use = next; played = await send(); if (use.s === same) cast.refused(d);
+    }
+    if (info.plain && caster.device) cast.refused(caster.device);
+    return { ...played, subs: !!words, asked: !!lang, from: words?.from || null, until: words?.until ?? null, since: info.time || 0, i: use.n, heard, stray: sounds.stray(heard, want, p.original), sounds: use.sounds.map(t => ({ lang: t.lang, label: t.name, on: t === use.sound, fixed: !!t.fixed })) };
   },
   castCommand: (what, v) => tvVideo && tube ? tube.command(what, v) : caster.command(what, v),
-  castStop: () => handover ? null : tvVideo ? stopTvVideo() : caster.stop(),
+  castStop: () => handover ? null : (shared.api.tvSubsStop(), tvVideo) ? stopTvVideo() : caster.stop(),
   castShow() { if (!stage) { if (tvVideo) emit('yt-tv-show'); return; } stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
   async browseWhilePlaying(where) {
     if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); return true; }
@@ -457,7 +464,7 @@ app.whenReady().then(async () => {
   let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
   const kept = n => path.join(app.getPath('userData'), n);
   startHome();
-  shared = createShared({ home, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  shared = createShared({ home, tvState: () => caster.session?.media?.playerState || null, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { for (const f of ['./keys.json', path.join(app.getPath('userData'), 'keys.json')]) try { return require(f).tmdb || null; } catch { /* the next place */ } return null; }, toVtt: player.toVtt,
     ...seals,
     async youtubePage(id, url) {

@@ -97,7 +97,12 @@ async function byAddress(text) {
   if (!await knock(m[1], Number(m[2]) || 8009, 5000)) throw new Error('Nothing at that address answers to Google Cast. Check the number, and that the TV is on.'); if (!await identify(m[1], Number(m[2]) || 8009)) throw new Error('That is a speaker or display without video. Try the address of the TV.'); const d = [...devices.values()].find(d => d.host === m[1]); if (!d) throw new Error('The TV answered, but did not say who it is. Try again.'); d.seen = Date.now(); return d.id;
 }
 const list = () => [...devices.values()].filter(d => Date.now() - d.seen < 10 * 60e3).sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, model }) => ({ id, name, model }));
-const sharp = d => /ultra|google tv|streamer|shield|bravia|4k|uhd|android/i.test(d.model); // can show 4K and newer formats
+// Can show 4K and the newer formats, as they are. Only the older sticks, smart displays and speakers cannot, and a device that does not say what it is counts as one.
+// Every TV with Google Cast inside it can, whatever its maker calls it. One that turns out not to gets the converted video instead (see castLoad)
+const OLD = /^(google )?chromecast( hd| audio)?$|\b(hub|home|mini|speaker|soundbar|display|clock)\b/i, dull = new Map(), sharp = d => !!d?.model?.trim() && !OLD.test(d.model.trim()) && !(dull.get(d.id) > 1);
+// Copies that many TVs cannot show: AV1, and Dolby Vision without ordinary HDR beside it. HEVC is what nearly every 4K TV plays
+const rare = s => { const t = `${s.file || ''} ${s.title || ''}`.replace(/[._]/g, ' '); return /\bav1\b/i.test(t) || /\b(dv|dovi|dolby ?vision)\b/i.test(t) && !/\bhdr(10)?(\+|p|plus)?\b/i.test(t); };
+const refused = d => { dull.set(d.id, (dull.get(d.id) || 0) + 1); }; // the converted video played where the video as it is did not. Twice: not tried again until Couchside starts anew
 
 // ---- the Cast message format: six small protobuf fields ----
 const varint = n => { const o = []; do { o.push(n > 127 ? n & 127 | 128 : n); n >>>= 7; } while (n); return Buffer.from(o); };
@@ -187,12 +192,12 @@ class Caster {
     await s.load(media, undefined, null); return s.state();
   }
   get volume() { return this.session?.volume; }
-  caps() { const s = sharp(this.device); return { video: s ? ['h264', 'vp8', 'vp9', 'h265', 'hevc'] : ['h264', 'vp8'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], channels: 2, cast: true }; }
+  caps(plain) { const s = !plain && sharp(this.device); return { video: s ? ['h264', 'vp8', 'vp9', 'h265', 'hevc', ...(/chromecast|google|streamer/i.test(this.device.model) ? [] : ['av1'])] : ['h264', 'vp8'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], channels: 2, cast: true }; }
   // The playlist as it is, to see which languages it offers
   async peek(out, headers) { try { const r = await fetch(out.url, { headers: headers || {}, signal: AbortSignal.timeout(30e3) }); return r.ok ? await r.text() : ''; } catch { return ''; } }
   // out: what the player module prepared; info: { title, line, poster, time, vtt, lang, live }
   async play(out, headers, info) {
-    const { session: s, door } = this; door.headers = headers || {}; door.texts.clear(); door.sound = info.sound || null; const media = { contentId: door.link(out.url), streamType: info.live ? 'LIVE' : 'BUFFERED', contentType: 'video/mp4', metadata: { metadataType: 0, title: info.title, subtitle: info.line || undefined, images: /^https:/.test(info.poster || '') ? [{ url: info.poster }] : [] } };
+    const { session: s, door } = this; if (!s || !door) throw new Error('The TV is no longer connected.'); door.headers = headers || {}; door.texts.clear(); door.sound = info.sound || null; const media = { contentId: door.link(out.url), streamType: info.live ? 'LIVE' : 'BUFFERED', contentType: 'video/mp4', metadata: { metadataType: 0, title: info.title, subtitle: info.line || undefined, images: /^https:/.test(info.poster || '') ? [{ url: info.poster }] : [] } };
     if (out.mode === 'hls') {
       media.contentType = 'application/x-mpegurl'; let text = await (await fetch(out.url, { headers: door.headers, signal: AbortSignal.timeout(30e3) })).text(), child = text.split(/\r?\n/).find(l => l.trim() && !l.startsWith('#'));
       if (child && /#EXT-X-STREAM-INF/.test(text)) text = await (await fetch(new URL(child.trim(), out.url), { headers: door.headers, signal: AbortSignal.timeout(30e3) })).text();
@@ -207,4 +212,4 @@ class Caster {
   end() { clearInterval(this.poll); this.door?.close(); this.door = null; this.session = null; }
   async stop() { const s = this.session; if (!s) return; this.end(); await s.stop(); }
 }
-module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, Caster, pack, unpack, Door, devices };
+module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, Caster, pack, unpack, Door, devices };

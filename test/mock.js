@@ -165,7 +165,7 @@ function handle(q, r) {
 }
 function file(q, r, name) {
   if (exports.slow && name === 'long.mkv' && !q.slow) { const m = /bytes=(\d+)-(\d+)/.exec(q.headers.range || ''); if (m && m[2] - m[1] < 60000) { q.slow = true; exports.pieces = (exports.pieces || 0) + 1; return setTimeout(() => file(q, r, name), exports.slow); } }
-  (exports.served ||= new Set()).add(name); const b = fs.readFileSync(/^(inside|styled|ref|only-\w+)\.mkv$|^two\//.test(name) ? require('path').join(__dirname, 'files', name) : D + name), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), type = { webm: 'video/webm', mkv: 'video/x-matroska', m3u8: 'application/vnd.apple.mpegurl', ts: 'video/mp2t' }[name.split('.').pop()] || 'video/mp4';
+  (exports.served ||= new Set()).add(name); const b = fs.readFileSync(/^(inside|styled|ref|only-\w+)\.mkv$|^two\//.test(name) ? require('path').join(__dirname, 'files', name) : D + name), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), type = { webm: 'video/webm', mkv: 'video/x-matroska', vtt: 'text/vtt', m3u8: 'application/vnd.apple.mpegurl', ts: 'video/mp2t' }[name.split('.').pop()] || 'video/mp4';
   if (!m) { r.writeHead(200, { 'content-type': type, 'access-control-allow-origin': '*', 'content-length': b.length, 'accept-ranges': 'bytes' }); return r.end(b); }
   const s = +m[1], e = Math.min(m[2] ? +m[2] : b.length - 1, b.length - 1); r.writeHead(206, { 'content-type': type, 'content-range': `bytes ${s}-${e}/${b.length}`, 'content-length': e - s + 1, 'accept-ranges': 'bytes' }); r.end(b.subarray(s, e + 1));
 }

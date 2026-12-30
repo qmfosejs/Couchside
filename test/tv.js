@@ -27,9 +27,10 @@ exports.start = (name = 'Living Room', model = 'Chromecast', port = 18009) => {
   s.listen(port, '0.0.0.0');
   tv.tube = (id, t) => { tv.media = { contentId: id, streamType: 'BUFFERED', long: 860 }; tv.t = t; tv.at = Date.now(); tv.playing = true; tv.tubes = [...tv.tubes || [], [id, t]]; if (last) send(last[0], 'T1', '*', 'media', status(0)); };
   tv.wait = on => send(last[0], 'T1', '*', 'media', status(0, on ? { playerState: 'BUFFERING' } : {}));
+  tv.fail = () => { tv.playing = false; send(last[0], 'T1', '*', 'media', status(0, { playerState: 'IDLE', idleReason: 'ERROR' })); };
   tv.now = now; tv.finish = () => { tv.playing = false; send(last[0], 'T1', '*', 'media', status(0, { playerState: 'IDLE', idleReason: 'FINISHED' })); };
   tv.off = () => { for (const c of Object.values(s.clients)) c.socket.destroy(); };
   const mdns = tv.mdns = require('multicast-dns')(), ip = Object.values(require('os').networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1'; tv.ip = ip;
-  mdns.on('error', () => { }); mdns.on('query', q => { if (q.questions.some(x => x.name === '_googlecast._tcp.local')) mdns.respond({ answers: [{ name: '_googlecast._tcp.local', type: 'PTR', data: `${name}._googlecast._tcp.local` }], additionals: [{ name: `${name}._googlecast._tcp.local`, type: 'SRV', data: { port, target: 'tv.local' } }, { name: `${name}._googlecast._tcp.local`, type: 'TXT', data: ['id=tv1', `fn=${name}`, `md=${model}`, 'ca=201221'] }, { name: 'tv.local', type: 'A', data: ip }] }); });
+  mdns.on('error', () => { }); mdns.on('query', q => { if (q.questions.some(x => x.name === '_googlecast._tcp.local')) mdns.respond({ answers: [{ name: '_googlecast._tcp.local', type: 'PTR', data: `${name}._googlecast._tcp.local` }], additionals: [{ name: `${name}._googlecast._tcp.local`, type: 'SRV', data: { port, target: 'tv.local' } }, { name: `${name}._googlecast._tcp.local`, type: 'TXT', data: ['id=tv1', `fn=${name}`, `md=${tv.model || model}`, 'ca=201221'] }, { name: 'tv.local', type: 'A', data: ip }] }); });
   return tv;
 };

@@ -89,13 +89,15 @@ async function lines(file, m, tr, from, to, raw = false, most = 700, at = 4) {
 // Every line of the video, for a TV, which wants them in one piece. A long movie has thousands of them all over a large file, and reading them takes a minute or more.
 // So it begins at the spot being watched, and what is there can be used at any time. from: that spot, in seconds
 // → { lines(), done: a promise of true when it went well, state: 'reading' | 'done' | 'failed', share: how far along, reach(t): until when everything from t on is here }
-function whole(file, m, tr, from = 0, at = 8) {
+// pace(): how many pieces may be on their way at once right now. The video itself always goes first: 0 while it is loading. stop(): nobody needs them anymore
+function whole(file, m, tr, from = 0, at = 8, pace = null) {
+  let gone = false;
   const runs = runsOf(tr.at.slice(0, 40000)).map(r => ({ ...r, a: Math.min(...r.l.map(c => c.t)), b: Math.max(...r.l.map(c => c.t)) })), near = runs.filter(r => r.b >= from - 5), again = [], order = [...near.sort((x, y) => x.a - y.a), ...runs.filter(r => r.b < from - 5).sort((x, y) => y.a - x.a)], missing = [], out = []; let i = 0, read = 0, bad = 0, ready = 0;
-  const w = { state: 'reading', lines: () => joined(out), get share() { return runs.length ? ready / runs.length : 1; }, reach(t) { let end = Infinity; for (const r of runs) if (!r.here && r.b >= t - 5) end = Math.min(end, Math.max(r.a, t)); return end; } };
+  const w = { state: 'reading', stop() { gone = true; if (w.state === 'reading') w.state = 'failed'; }, lines: () => joined(out), get share() { return runs.length ? ready / runs.length : 1; }, reach(t) { let end = Infinity; for (const r of runs) if (!r.here && r.b >= t - 5) end = Math.min(end, Math.max(r.a, t)); return end; } };
   const one = async r => { const n = r.end - r.from; inRun(await file.part(r.from, n), r, m, tr, (x, t, long) => { read++; const y = lineOf(tr, x, t, long); if (y) out.push(y); }); r.here = true; ready++; bad = 0; };
   w.done = (async () => {
-    await Promise.all(Array.from({ length: at }, async () => { while ((again.length || i < order.length) && bad < 12) { const r = again.shift() || order[i++]; try { await one(r); } catch { bad++; r.tries = (r.tries || 0) + 1; await new Promise(ok => setTimeout(ok, file.pause ? 400 * r.tries : 0)); if (r.tries < 3) again.push(r); /* next in line, so there is no hole where somebody is watching */ else missing.push(r); } } }));
-    if (bad >= 12) throw new Error('The file stopped answering'); for (const r of missing) await one(r).catch(() => { r.lost = true; }); // one piece that does not come is a line or two, not a reason to give up on all of them
+    await Promise.all(Array.from({ length: at }, async (_, k) => { while ((again.length || i < order.length) && bad < 12) { while (!gone && pace && k >= pace() && (again.length || i < order.length)) await new Promise(ok => setTimeout(ok, 250)); if (gone) return; if (!again.length && i >= order.length) return; const r = again.shift() || order[i++]; try { await one(r); } catch { bad++; r.tries = (r.tries || 0) + 1; await new Promise(ok => setTimeout(ok, file.pause ? 400 * r.tries : 0)); if (r.tries < 3) again.push(r); /* next in line, so there is no hole where somebody is watching */ else missing.push(r); } } }));
+    if (gone) throw new Error('Stopped'); if (bad >= 12) throw new Error('The file stopped answering'); for (const r of missing) await one(r).catch(() => { r.lost = true; }); // one piece that does not come is a line or two, not a reason to give up on all of them
     const lost = missing.filter(r => r.lost).length; if (tr.at.length > 2 && !read || lost > Math.max(3, runs.length * .1)) throw new Error('These lines cannot be read'); for (const r of missing) r.here = true; w.state = 'done'; return true;
   })().catch(() => { w.state = 'failed'; return false; }); return w;
 }
