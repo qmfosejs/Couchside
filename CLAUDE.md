@@ -13,7 +13,7 @@
   Sorted under these headings, only the ones that apply, in this order: **New** (something that was not there), **Improved** (works or looks better), **Fix** (was broken), **Patch** (security), **Removed**. Under a heading each place is named once, as a title (`- Campsite`), with its changes as indented bullets under it (`  - The moon stays behind the far trees`).
 
 ## Workflow & Scope Rules
-- **Feed Project Bar:** While Brandon is on his desktop and a project is being worked on, keep the progress bar's status current: at the start, at every new step, when something is needed from him, and when it is done.
+- **Feed Project Bar:** While Brandon is on his desktop and a project is being worked on, keep the progress bar's status current: at the start, at every new step, when something is needed from him, and when it is done. An update only counts once the status file is on his PC: write it, send it, and copy it there, every time.
 - **Active Task Lock:** Work on one task/branch at a time. If Brandon mentions a new feature, tweak, or unrelated bug while a task is active, DO NOT plan or edit code for it. Append a 1-line summary to `IDEAS.md`, reply `"Logged to IDEAS.md — continuing [Current Task]"`, and resume work. Only switch if he explicitly says `"abort current task"` or `"amend current task:"`.
 - **Two builds:** Brandon's PC runs only Couchside Dev (`/home/claude/tools/devbuild.py`), the everyday app of his household. Every change goes there first. Friends get the public build from GitHub only after he says yes. The Dev build must never delete or reset saved data.
 - **Release Gate:** Before cutting a release, run `npm run test:smoke` (~3 min). Only run the full 40-minute suite when he says `"run full suite"` or before major version bumps.

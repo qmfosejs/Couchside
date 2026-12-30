@@ -6,7 +6,7 @@ exports.start = (name = 'Living Room', model = 'Chromecast', port = 18009) => {
   const tv = { log: [], loads: [], t: 0, at: 0, playing: false, app: null, media: null, volume: 0.5, refuse: 0 }, s = new Server({ key: fs.readFileSync('/tmp/e2e/k.pem'), cert: fs.readFileSync('/tmp/e2e/c.pem') }); let last = null;
   const now = () => tv.t + (tv.playing ? (Date.now() - tv.at) / 1000 : 0), send = (c, src, dst, ns, d) => s.send(c, src, dst, NS + ns, JSON.stringify(d));
   const recv = () => ({ applications: tv.app ? [{ appId: tv.app, sessionId: 'S1', transportId: 'T1' }] : [], volume: { level: tv.volume } });
-  const status = (id, extra) => ({ type: 'MEDIA_STATUS', requestId: id || 0, status: [{ mediaSessionId: tv.loads.length + 1, playerState: tv.playing ? 'PLAYING' : 'PAUSED', currentTime: now(), media: { ...tv.media, duration: tv.media?.long || (tv.media?.streamType === 'LIVE' ? -1 : 90) }, ...extra }] });
+  const status = (id, extra) => ({ type: 'MEDIA_STATUS', requestId: id || 0, status: [{ mediaSessionId: tv.loads.length + 1, playerState: tv.playing ? 'PLAYING' : 'PAUSED', currentTime: now(), media: { ...tv.media, duration: tv.media?.long || tv.long || (tv.media?.streamType === 'LIVE' ? -1 : 90) }, ...extra }] });
   s.on('message', async (c, src, dst, ns, raw) => {
     const m = JSON.parse(raw); if (m.type === 'PING') return send(c, dst, src, 'tp.heartbeat', { type: 'PONG' }); if (m.type !== 'GET_STATUS') tv.log.push(m.type); last = [c, src];
     if (m.type === 'LAUNCH') { tv.app = m.appId; tv.media = null; tv.playing = false; return send(c, 'receiver-0', src, 'receiver', { type: 'RECEIVER_STATUS', requestId: m.requestId, status: recv() }); }

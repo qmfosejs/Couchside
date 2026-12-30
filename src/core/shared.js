@@ -108,6 +108,9 @@ const playingHash = (p, i) => { const f = p.now?.i === i ? playingFile(p) : null
 const sounds = require('./sounds'), stamp = t => { const s = Math.max(0, t); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(Math.floor(s % 60 * 1000) / 1000).toFixed(3).padStart(6, '0')}`; };
 const oneFile = (l, by) => 'WEBVTT\n\n' + l.map(x => `${stamp(x.start + by)} --> ${stamp(Math.max(.05, x.end + by))}${x.top ? ' line:8%' : ''}\n${x.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/-->/g, '→').replace(/\n+/g, '\n')}\n`).join('\n');
 const shifted = (vtt, by, speed = 1) => !by && speed === 1 || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => stamp(t.split(':').reduce((n, x) => n * 60 + Number(x), 0) * speed + by); return f(a) + m + f(b); });
+// The subtitles inside the file that fit this language, or the ones chosen by hand
+async function tvTrack(p, lang, pick) { const m = await within(Promise.resolve(playingInside(p)), 9000), full = (m?.list || []).filter(t => pick?.inside === t.n || !t.partial && t.at.length), is = t => sounds.langOf(t.lang === 'eng' && /[а-яё]{3,}/i.test(t.name) ? '' : t.lang, t.name) === lang; return full.find(t => t.n === pick?.inside) || full.filter(is).sort((a, b) => !!b.main - !!a.main)[0] || null; }
+async function tvWhole(p, t, from) { const m = await playingInside(p), all = p.now.whole ||= new Map(), had = all.get(t.n); if (had && had.state !== 'failed') return had; const w = inside.whole(p.now.file, m, t, Math.max(0, Number(from) || 0)); all.set(t.n, w); return w; }
 const minute = (p, m, t, k, raw) => { const all = p.now.minutes ||= new Map(), id = `${t.n}|${k}|${raw}`; if (!all.has(id)) { if (all.size > 12) all.delete(all.keys().next().value); all.set(id, inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP, raw, 700, 6).catch(e => { all.delete(id); throw e; })); } return all.get(id); };
 const subsync = require('./subsync'), sha = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 20);
 // Which file is playing, and which subtitles: only a short fingerprint is kept, never an address
@@ -411,13 +414,24 @@ const api = {
     const p = plays.get(token); if (!p?.now || p.live) return; const now = p.now, m = await playingInside(p); if (!m || p.now !== now) return; const k = Math.floor(Math.max(0, Number(from) || 0) / inside.STEP), t = m.list.filter(t => !t.partial && sounds.langOf(t.lang, t.name) === 'en').sort((a, b) => !!b.main - !!a.main)[0]; if (!t || !t.at.length) return; const raw = !!t.head && profile().subStyle !== false; await minute(p, m, t, k, raw).catch(() => { }); if (from % inside.STEP > 25) minute(p, m, t, k + 1, raw).catch(() => { });
   },
   // English subtitles for a TV, as one piece: the ones inside the video first, because they were made for it. Others are put in time as on the PC
-  async tvSubs(token, i, lang, { pick = null, ms = 22000 } = {}) {
+  // from: the spot being watched. A long movie is not read in time, so then the lines from there on come first: until says how far they go
+  async tvSubs(token, i, lang, { pick = null, ms = 22000, from = 0 } = {}) {
     const p = plays.get(token); if (!p) return null; const ref = p.ref || '', key = pick && Number.isInteger(pick.n) ? p.subs?.[pick.n]?.url : null, by = k => ref ? api.subShift(`${ref}|${k}`) : 0, tv = by('tv');
-    if (!key) { const m = await within(Promise.resolve(playingInside(p)), 9000), full = (m?.list || []).filter(t => pick?.inside === t.n || !t.partial && t.at.length), is = t => sounds.langOf(t.lang === 'eng' && /[а-яё]{3,}/i.test(t.name) ? '' : t.lang, t.name) === lang, t = full.find(t => t.n === pick?.inside) || full.filter(is).sort((a, b) => !!b.main - !!a.main)[0];
-      if (t) { p.now.whole ||= new Map(); if (!p.now.whole.has(t.n)) p.now.whole.set(t.n, inside.lines(p.now.file, m, t, 0, 1e6, false, 6000, 8).catch(() => { p.now?.whole?.delete(t.n); return null; })); const l = await within(p.now.whole.get(t.n), ms); if (l?.length) return { vtt: oneFile(l, by('in') + tv), from: 'video' }; } }
+    if (!key) {
+      const t = await tvTrack(p, lang, pick), wait = n => new Promise(r => setTimeout(r, n));
+      if (t && !t.at.length) { const l = await within(inside.lines(p.now.file, await playingInside(p), t, 0, 1e6, false, 6000, 8).catch(() => null), ms); if (l?.length) return { vtt: oneFile(l, by('in') + tv), from: 'video' }; }
+      else if (t) {
+        const now = p.now, w = await tvWhole(p, t, from), ends = Date.now() + ms, late = ends + 15000, enough = () => w.state !== 'reading' || Date.now() >= (w.share > .6 ? late : ends) && (w.reach(from) > from + 180 || Date.now() >= late); while (!enough() && p.now === now) await Promise.race([w.done, wait(250)]);
+        const l = w.lines(), until = w.state === 'done' ? null : w.reach(from); if (l.length && (until === null || until > from + 20)) return { vtt: oneFile(l, by('in') + tv), from: 'video', ...(until !== null && Number.isFinite(until) && { until }) };
+      }
+    }
     await api.subtitles(token, i); const re = lang === 'en' ? /^en/i : new RegExp(`^${lang}`, 'i'), all = p.subs.map((s, n) => ({ s, n })).filter(x => re.test(x.s.lang)), fits = lang === 'en' ? await within(api.subSync(token).catch(() => null), 12000) : null, fit = n => fits?.find(f => f.n === n && f.sure), order = [...all.filter(x => x.s.url === key), ...(fits || []).filter(f => f.sure).map(f => all.find(x => x.n === f.n)), ...all].filter(Boolean);
     for (const { n } of [...new Set(order)].slice(0, 6)) try { const f = fit(n) || (key && (await within(api.subSync(token, n).catch(() => null), 9000))?.[0]), text = await api.subtitleText(token, n); return { vtt: shifted(text, (f?.sure ? f.shift + by('sync') : by('v2')) + tv, f?.sure ? f.speed : 1), from: 'addon', synced: !!f?.sure }; } catch { /* the next one */ } return null;
   },
+  // While somebody still chooses a TV: a head start
+  async tvSubsAhead(token, from) { const p = plays.get(token); if (!p?.now || p.live) return; const t = await tvTrack(p, 'en', null); if (t?.at.length) await tvWhole(p, t, from); },
+  // How far the lines go by now, for a TV that began with only a part of them. null: all of them are here
+  tvSubsUntil(token, at) { const l = [...plays.get(token)?.now?.whole?.values() || []].filter(w => w.state !== 'failed'); if (!l.length) return -1; const r = Math.min(...l.map(w => w.state === 'done' ? Infinity : w.reach(Number(at) || 0))); return Number.isFinite(r) ? r : null; },
   // The sound tracks of the file that is playing, as the file itself names them
   async fileSounds(token) { const m = await within(Promise.resolve(playingInside(plays.get(token))), 9000); return (m?.sound || []).map(t => ({ ...t, lang: sounds.langOf(t.tag, t.name) })); },
   // How much later (or earlier, below zero) the subtitles of a title should come, for this profile
