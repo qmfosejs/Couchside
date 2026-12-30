@@ -52,7 +52,7 @@ function describe(stream, addonName) {
     trackers: [].concat(stream.sources || stream.announce || []),
     headers: hints.proxyHeaders?.request || null,
     subtitles: stream.subtitles || [], file: typeof hints.filename === 'string' ? hints.filename.slice(0, 300) : null, hash: /^[a-f0-9]{16}$/i.test(hints.videoHash || '') ? hints.videoHash.toLowerCase() : null, bytes: Number(hints.videoSize) || 0,
-    resolution: resolutionOf(text), hdr: hdrOf(text), atmos: /\batmos\b/i.test(text), speech: languageHints(text),
+    about: [stream.title, stream.description].filter(x => typeof x === 'string').join('\n').slice(0, 800), resolution: resolutionOf(text), hdr: hdrOf(text), atmos: /\batmos\b/i.test(text), speech: languageHints(text),
     seeds: seeds ? Number(seeds[1]) : null,
     size: hints.videoSize || (size ? Number(size[1]) * (/^g/i.test(size[2]) ? 1e9 : 1e6) : 0),
     poor: /\b(cam|camrip|hdcam|telesync|hdts|telecine|hdtc|screener|dvdscr)\b/i.test(text) || /[\s.\[]TS[\s.\]]/.test(text) || /\b(3d|h-?sbs|half-?ou)\b/i.test(text),
@@ -77,8 +77,13 @@ function rank(streams, maxResolution = 0, mode = 'english', original = null, hdr
   const worth = s => steps(s.resolution) + light(s) + (s.kind === 'torrent' && s.seeds !== null ? Math.min(0, Math.max(-3, Math.log2((s.seeds + 1) / crowd(s.resolution)))) : 0);
   const over = s => maxResolution && s.resolution > maxResolution ? 1 : 0;
   for (const s of list) s.fit = s.speech ? fit(s.speech, mode, original) : 1;
+  // Another episode is never better than this one, however sharp it is. See episode.js
+  const off = s => s.ep === -1 ? 2 : s.ep === 0 ? 1 : 0, proof = s => s.ep === 4 ? 4 : s.strict ? s.ep ?? 1 : 0;
   return list.sort((a, b) =>
-    tier(a) - tier(b)
+    off(a) - off(b)
+    || (tier(a) === 2) - (tier(b) === 2)
+    || proof(b) - proof(a)
+    || tier(a) - tier(b)
     || b.fit - a.fit
     || over(a) - over(b)
     || (over(a) ? a.resolution - b.resolution : Math.abs(worth(b) - worth(a)) > 0.01 ? worth(b) - worth(a) : b.resolution - a.resolution)

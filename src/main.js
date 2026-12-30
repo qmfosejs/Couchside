@@ -330,7 +330,7 @@ const buildApi = () => ({
   async castLoad(token, i, info) {
     const p = shared.plays.get(token); if (!p?.list[i] || !caster.device) throw new Error('Nothing to send.'); const caps = caster.caps(), want = info.lang || null, tried = new Set(); p.ref = info.ref || ''; let first = null, use = null;
     const ready = async n => {
-      let s = p.list[n]; if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
+      let s = p.list[n]; if (s.resolution > 1080 && !cast.sharp(caster.device)) s = p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
       n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const out = await player.prepare(s, { episode: p.episode, caps, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
       if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
       const x = { n, s, out, sounds: out.mode === 'hls' ? sounds.offered(await caster.peek(out, s.headers)) : [] };
@@ -338,7 +338,7 @@ const buildApi = () => ({
       x.sound = x.sounds[info.sound] || sounds.choose(x.sounds, want, p.original); return x;
     };
     // A version that only speaks a language nobody asked for is passed over while there are others
-    for (let n = i; n < p.list.length && n < i + 5; n++) { let x = null; try { x = await ready(n); } catch (e) { if (n === i) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
+    for (let n = i; n < p.list.length && n < i + 5; n++) { if (n > i && p.list[n].ep === -1) continue; let x = null; try { x = await ready(n); } catch (e) { if (n === i) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
     if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
     const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = info.subs !== undefined ? info.subs : foreign ? 'en' : null;
     const words = lang && !info.live ? await api.tvSubs(token, use.n, lang, { pick: info.pick }).catch(() => null) : null;
@@ -414,12 +414,25 @@ app.on('window-all-closed', () => app.quit());
 let bye = false; app.on('before-quit', e => { if (parties?.party.on && !bye) { bye = true; e.preventDefault(); Promise.race([parties.end(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); return; } post?.stop(); reports?.stop(); discord?.stop(); store?.flush(); player.stopQuiet(); caster.stop(); remote?.stop(); doors?.close(); });
 
 const seals = { encrypt: t => safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : null, decrypt: t => t.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(t.slice(4), 'base64')) : null };
+// Links from the internet never reach a device at home. Every request of the pages and of Couchside itself passes here
+let home = null;
+function startHome() {
+  const { Home } = require('./core/inside-home'), ses = session.defaultSession, fake = process.env.COUCHSIDE_DATA ? JSON.parse(process.env.COUCHSIDE_HOMES || '{}') : null /* tests: everything is on this PC, so the addresses are made up */, proxy = new Map();
+  store.data.addonHomes ||= {}; store.data.homeAllowed ||= [];
+  home = new Home({ own: () => origin, addons: () => store.data.addons, kept: { get homes() { return store.data.addonHomes; }, get allowed() { return store.data.homeAllowed; } }, save: () => store.soon(), note: () => problem({ where: 'main', name: 'Home check', message: 'A link from the internet led to a device at home and was stopped', stack: '' }),
+    look: async h => fake ? fake[h] || ['203.0.113.7'] : (await ses.resolveHost(h)).endpoints.map(e => e.address),
+    async proxied(url) { if (fake) return false; const o = new URL(url).origin, had = proxy.get(o); if (had && had.until > Date.now()) return had.on; if (proxy.size > 500) proxy.clear(); const on = !/^\s*DIRECT/.test(await ses.resolveProxy(url).catch(() => 'DIRECT')); proxy.set(o, { on, until: Date.now() + 60e3 }); return on; } });
+  require('./core/addons').onAnswer((url, v) => home.heard(url, v)); if (fake && !process.env.COUCHSIDE_HOMES) home.trusted.add('127.0.0.1'); if (fake) { const came = home.came.bind(home); home.came = async (u, ip, id) => !(fake.turn || []).includes(new URL(u).hostname) || came(u, ip, id); }
+  ses.webRequest.onBeforeRequest((d, cb) => home.may(d.url, d.id).then(ok => cb({ cancel: !ok }), () => cb({})));
+  ses.webRequest.onCompleted(d => home.done(d.id)); ses.webRequest.onErrorOccurred(d => home.done(d.id)); home.learn().catch(() => { });
+}
 app.whenReady().then(async () => {
   // Data that cannot be opened is never taken for empty data
   for (;;) try { store = new Store(path.join(app.getPath('userData'), 'couchside.json'), { numbered: true }); break; } catch (e) { if (e.code !== 'LOCKED') throw e; if (dialog.showMessageBoxSync({ type: 'info', title: 'Couchside', message: 'Couchside cannot open its saved data right now', detail: 'Another program is using it, such as a virus scanner or a backup. Nothing is lost. Wait a moment, then try again.', buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return app.exit(0); }
   let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
   const kept = n => path.join(app.getPath('userData'), n);
-  shared = createShared({ factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  startHome();
+  shared = createShared({ home, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     ...seals,
     async youtubePage(id, url) {
@@ -427,7 +440,7 @@ app.whenReady().then(async () => {
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
     },
     saved: (ref, videoId) => savedCopy(ref, videoId),
-    async prepare(s, o) { streamHeaders = null; if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
+    async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
     onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
@@ -448,7 +461,8 @@ app.whenReady().then(async () => {
     // Asked for with crossorigin, so the sound of an episode can be compared with the one before. The address it goes to sees the same request as ever
   const plain = (d, h) => { if (d.resourceType === 'media') for (const k of Object.keys(h)) if (/^origin$/i.test(k)) delete h[k]; return h; };
   own.webRequest.onBeforeSendHeaders((d, cb) => { const h = headerRules.size && headerRules.get(new URL(d.url).origin) || streamHeaders && stage && d.webContentsId === stage.webContents.id && !d.url.startsWith(origin) && !/^http:\/\/127\.0\.0\.1:11470\//.test(d.url) && streamHeaders; cb({ requestHeaders: plain(d, h ? { ...d.requestHeaders, ...h } : d.requestHeaders) }); });
-  own.webRequest.onHeadersReceived((d, cb) => {
+  own.webRequest.onHeadersReceived(async (d, cb) => {
+    if (d.ip && !d.fromCache && !await home.came(d.url, d.ip, d.id).catch(() => true)) return cb({ cancel: true });
     if (!['xhr', 'media'].includes(d.resourceType) || d.url.startsWith(origin)) return cb({});
     const headers = Object.fromEntries(Object.entries(d.responseHeaders || {}).filter(([k]) => !/^access-control-allow-origin$/i.test(k)));
     cb({ responseHeaders: { ...headers, 'Access-Control-Allow-Origin': ['*'] } });

@@ -25,3 +25,6 @@ One line each. Nothing here is being worked on until it is picked.
   - 402 vs. 429: depleted prepayment credits return HTTP 402 Payment Required (official forum announcement, dated September 2026 by a third-party summary; do not auto-retry 402). Retry transient 429s with backoff, and check live AI Studio quotas rather than paid-tier assumptions.
   - Billing tier: upgrading a project switches it to paid quota rather than stacking on top of free-tier limits.
 - YouTube: a small "AI" label on videos made with AI (YouTube's own disclosure read from the video; asked 29 Dec 13:48)
+- NEXT, own small fix: minimize, maximize and close buttons are white on white in the National park theme by day; their color must contrast with the themed top bar (check EVERY theme, day and night, light and dark)
+- NEXT, same small fix round: when Couchside opens, Firefox (for the YouTube history) opens full screen on top of it; it has to start minimized and Couchside stays in front
+- "Because you watched" picks have to make sense: Anthony Bourdain: Parts Unknown led to My Neighbor Totoro. Only show that line when the two titles really have something in common, otherwise another pick or another reason (asked 29 Dec 15:46)

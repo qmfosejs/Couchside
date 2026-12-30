@@ -25,7 +25,7 @@ const forBackup = () => ({ modal, withParent, confirmBox, faceOf });
 import { couchTime } from './couch.js';
 import * as stopTimer from './timer.js';
 import { titleStars, videoStars } from './stars.js';
-import { h, icon, call, toast, art, clock, stills } from './lib.js';
+import { h, icon, call, toast, art, clock, stills, addAddon, asks } from './lib.js';
 import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
@@ -156,6 +156,9 @@ function profileForm(p, after = whoPage) {
 function confirmBox(head, body, action, fn) {
   const close = modal(h('h2', {}, head), h('p', { class: 'note' }, body), h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-first': '', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn main', onclick: guard(async () => { close(); await fn(); }) }, action)));
 }
+asks.home = () => new Promise(ok => { const done = v => () => { close(); ok(v); }, close = modal(h('h2', {}, 'This add-on is on your home network'), h('p', { class: 'note' }, 'It runs on a device in your home, not on the internet. Add it only if you or someone you trust set it up.'), h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-first': '', onclick: done(false) }, 'Cancel'), h('button', { class: 'btn main', onclick: done(true) }, 'Add it'))); close.via = done(false); });
+// Links from the internet that led into the home and were stopped. Shows only when there are any
+function homeStops() { const box = h('div', { id: 'home-stops' }), draw = l => box.replaceChildren(...l.length ? [h('p', { class: 'note' }, 'A link from the internet led to a device in your home, so Couchside stopped it. If you set this up yourself, allow it.'), ...l.map(x => h('div', { class: 'line' }, h('b', {}, x.host), h('button', { class: 'btn small', onclick: guard(async () => { draw(await call('homeAllow', x.host)); toast('Allowed. Try it again'); }) }, 'Allow')))] : []); if (!phone) call('homeStops').then(draw, () => { }); return box; }
 // Opens a profile, asking for its password or the parent code when it needs one
 async function unlock(p) {
   try { return await call('selectProfile', p.id); } catch (e) {
@@ -892,7 +895,7 @@ function addonBrowser(onAdded) {
       out.replaceChildren(...hits.length ? hits.slice(0, show).map(a => {
         const add = h('button', { class: 'btn', disabled: a.added, onclick: async () => {
           if (a.setup) { await call('openExternal', a.setup); toast('Set it up in your browser, then paste its link below'); return; }
-          add.disabled = true; try { const r = await call('addAddon', a.url); a.added = true; add.textContent = 'Added'; toast(`${a.name} added`); onAdded(r); } catch (e) { add.disabled = false; toast(e.message); }
+          add.disabled = true; try { const r = await addAddon(a.url); a.added = true; add.textContent = 'Added'; toast(`${a.name} added`); onAdded(r); } catch (e) { add.disabled = false; toast(e.message); }
         } }, a.added ? 'Added' : a.setup ? 'Set up' : 'Add');
         const tags = [a.official ? 'Official' : 'Community', a.p2p && 'Uses torrents'].filter(Boolean).join(', ');
         return h('div', { class: 'addon dir' }, a.logo ? h('img', { src: a.logo, alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(h('div', { class: 'ph' })) }) : h('div', { class: 'ph' }), h('div', {}, h('b', {}, a.name), h('small', { class: 'two' }, a.description), h('small', {}, tags)), add);
@@ -964,7 +967,7 @@ async function settingsPage() {
   const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap));
   let state = await call('addons'), ai = await call('reviewState', ''), aiOn = ai.ready, version = await call('version'); const discordOn = !phone && await call('discordReady').catch(() => false);
   const mine = h('div'), directory = addonBrowser(r => { state.addons = r; drawMine(); });
-  const drawMine = () => mine.replaceChildren(...state.addons.map(a => h('div', { class: 'addon' }, a.logo ? h('img', { src: a.logo, alt: '', onerror: e => e.target.replaceWith(h('div', { class: 'ph' })) }) : h('div', { class: 'ph' }), h('div', {}, h('b', {}, a.name), h('small', {}, a.description), a.gives && h('small', { class: 'gives' }, a.gives)),
+  const drawMine = () => mine.replaceChildren(...state.addons.map(a => h('div', { class: 'addon' }, a.logo ? h('img', { src: a.logo, alt: '', onerror: e => e.target.replaceWith(h('div', { class: 'ph' })) }) : h('div', { class: 'ph' }), h('div', {}, h('b', {}, a.name), h('small', {}, a.description), a.gives && h('small', { class: 'gives' }, a.gives), a.home && h('small', { class: 'gives' }, 'On your home network')),
         h('button', { class: 'toggle', role: 'switch', 'aria-checked': String(a.enabled), 'aria-label': `Use ${a.name}`, onclick: guard(async e => { const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true'; state.addons = await call('enableAddon', a.url, on); b.setAttribute('aria-checked', String(on)); a.enabled = on; }) }),
         !phone && !me.kid ? h('button', { class: 'icon', 'aria-label': `Send ${a.name} to a friend`, title: 'Send to a friend', onclick: () => party.sendAddon(a) }, icon('friends')) : h('span'),
         a.fromAccount ? h('span') : h('button', { class: 'icon', 'aria-label': `Remove ${a.name}`, onclick: guard(async () => { state.addons = await call('removeAddon', a.url); draw(); }) }, icon('x')))));
@@ -984,10 +987,10 @@ async function settingsPage() {
       h('section', { id: 'stremio-settings' }, h('h2', {}, 'Stremio'), state.connected
         ? [h('p', { class: 'note' }, state.syncProblem || `Your Stremio account is connected. Add-ons you add or remove in Stremio show up here by themselves when you come back to Couchside.${state.syncedAt ? ` Last checked ${new Date(state.syncedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : ''}`), h('p', { class: 'note' }, 'Missing one? Check that the Stremio app is signed in to ', whose(), '. Add-ons installed while Stremio is signed out, or signed in to a different account, stay there and cannot reach Couchside.'), state.skipped?.length ? h('p', { class: 'note' }, `Not usable here, made for older versions of Stremio: ${state.skipped.join(', ')}.`) : '', err, h('div', { class: 'actions' }, h('button', { class: 'btn main', onclick: run(async () => { const was = new Set(state.addons.map(x => x.url)), r = await call('stremioSync'), fresh = r.filter(x => !was.has(x.url)).map(x => x.name), who = await call('stremioEmail'); found = fresh.length ? `Added ${fresh.join(', ')}` : `Nothing new in ${who || 'this Stremio account'}`; return r; }, err, () => found) }, 'Refresh add-ons'), h('button', { class: 'btn', onclick: run(() => call('stremioLogout'), err, 'Stremio disconnected') }, 'Disconnect'))]
         : [h('p', { class: 'note' }, 'Sign in to bring in every add-on you use in Stremio. Your password goes straight to Stremio and is not saved.'), h('form', { onsubmit: run(() => call('stremioLogin', email.value.trim(), pass.value), err, 'Stremio connected') }, email, pass, err, h('div', { class: 'actions' }, h('button', { class: 'btn main' }, 'Connect Stremio'), h('button', { class: 'btn quiet', type: 'button', onclick: run(() => call('stremioWebLogin'), err, 'Stremio connected') }, 'I sign in with Facebook, Apple or Google')))]),
-      h('section', { id: 'addon-settings' }, h('h2', {}, 'Add-ons'), mine,
+      h('section', { id: 'addon-settings' }, h('h2', {}, 'Add-ons'), mine, homeStops(),
         !phone && !me.kid && h('div', { class: 'ware-bar' }, h('button', { class: 'btn', onclick: guard(() => party.friendAddons()) }, icon('friends'), 'See what your friends use'), h('label', { class: 'ware-share' }, h('span', {}, h('b', {}, 'Let friends see mine'), h('small', {}, 'They see names. Links with your own settings or keys are never shared.')), shareSwitch())),
         directory,
-        h('form', { onsubmit: run(() => call('addAddon', link.value), linkErr, 'Add-on added') }, h('div', { class: 'line' }, link, h('button', { class: 'btn' }, 'Add')), linkErr)),
+        h('form', { onsubmit: run(() => addAddon(link.value), linkErr, 'Add-on added') }, h('div', { class: 'line' }, link, h('button', { class: 'btn' }, 'Add')), linkErr)),
       youtubeSection(),
       h('section', { 'data-g': 'watch' }, h('h2', {}, `Picture quality for ${me.name}`), h('p', { class: 'note' }, 'Couchside picks the highest quality it can find. Set a limit if your internet struggles.'), h('div', { class: 'choices', role: 'group' }, q.map(([v, l]) => h('button', { 'aria-pressed': String(me.maxResolution === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { maxResolution: v }); draw(); }) }, l))), phone ? '' : h('p', { class: 'note', id: 'hdr-note' }, hdrScreen.matches ? 'HDR is on for this screen. When a copy comes in HDR, Couchside picks it, and the player shows an HDR label.' : 'HDR is off for this screen. If your TV or monitor has it, turn on “Use HDR” in Windows, under Settings, System, Display. Couchside notices by itself and then picks HDR copies.')),
       h('section', { id: 'lang-settings', 'data-g': 'watch' }, h('h2', {}, `Language for ${me.name}`), h('p', { class: 'note' }, 'For shows and movies made in another language. If there is no English audio, English subtitles turn on instead. You can change one title while it plays, under Audio and subtitles, and Couchside remembers it.'), h('div', { class: 'choices', role: 'group' }, [['english', 'English audio'], ['original', 'Original audio, English subtitles']].map(([v, l]) => h('button', { 'aria-pressed': String(me.lang === v), onclick: guard(async () => { me = await call('updateProfile', me.id, { lang: v }); draw(); }) }, l)))),

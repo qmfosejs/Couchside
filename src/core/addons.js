@@ -1,9 +1,10 @@
 'use strict';
-const { describe } = require('./streams'), { json: readJson, mayPoint } = require('./safe');
+const { describe } = require('./streams'), { json: readJson, mayPoint, inside, hostOf } = require('./safe');
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 const API = 'https://api.strem.io/api/';
 
-const cache = new Map(), pending = new Map();
+const cache = new Map(), pending = new Map(); let heard = null; // told what every add-on answers, see inside-home.js
+const onAnswer = f => { heard = f; };
 async function getJson(url, { timeout = 9000, ttl = 0, fetchImpl = fetch } = {}) {
   const hit = cache.get(url);
   if (hit && hit.until > Date.now()) return hit.value;
@@ -12,7 +13,7 @@ async function getJson(url, { timeout = 9000, ttl = 0, fetchImpl = fetch } = {})
   async function load() {
   const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeout), headers: { accept: 'application/json' } });
   if (!res.ok) throw Object.assign(new Error(`The add-on answered with error ${res.status}`), { status: res.status });
-  const value = await readJson(res);
+  const value = await readJson(res); if (heard) await heard(url, value).catch(() => { });
   if (ttl) { if (cache.size > 800) cache.clear(); cache.set(url, { value, until: Date.now() + ttl }); }
   return value;
   }
@@ -55,8 +56,10 @@ function normaliseUrl(input) {
 }
 
 async function loadManifest(input) {
-  const url = normaliseUrl(input);
-  const manifest = await getJson(url);
+  let url = normaliseUrl(input), manifest = null; const plain = /^http:/i.test(url), loose = /^stremio:/i.test(String(input).trim());
+  // The locked way first. Devices at home rarely have it, so there the link is taken as it is
+  if (plain && !inside(hostOf(url))) { const safe = url.replace(/^http:/i, 'https:'), m = await getJson(safe, { timeout: 5000 }).catch(() => null); if (m?.id && Array.isArray(m.resources)) { url = safe; manifest = m; } }
+  try { manifest ||= await getJson(url); } catch (e) { if (!loose || e.status) throw e; url = url.replace(/^https:/i, 'http:'); manifest = await getJson(url).catch(() => { throw e; }); }
   if (!manifest?.id || !Array.isArray(manifest.resources)) throw new Error('That link is not a Stremio add-on.');
   return { url, manifest, enabled: true };
 }
@@ -190,4 +193,4 @@ async function accountAddons(authKey) {
   return list;
 }
 
-module.exports = { CINEMETA, getJson, resourceUrl, supports, catalogRows, fetchRow, searchTitles, fetchMeta, fetchStreams, fetchSubtitles, loadManifest, normaliseUrl, login, accountAddons, accountEmail, isLive, sports, liveGroups, liveCatalogs, active };
+module.exports = { CINEMETA, getJson, resourceUrl, supports, catalogRows, fetchRow, searchTitles, fetchMeta, fetchStreams, fetchSubtitles, loadManifest, normaliseUrl, onAnswer, login, accountAddons, accountEmail, isLive, sports, liveGroups, liveCatalogs, active };

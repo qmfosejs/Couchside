@@ -1,5 +1,5 @@
 import { tidy } from './sdh.js';
-import { h, icon, call, clock, toast } from './lib.js';
+import { h, icon, call, clock, toast, addAddon } from './lib.js';
 import { onAction, focusFirst, move } from './input.js';
 import { episodePanel } from './episodes.js'; import { tvList } from './tvs.js';
 import { styled, atSpeed } from './styled.js'; import { voices, listenVoices } from './voices.js';
@@ -24,7 +24,7 @@ const langName = c => { try { return new Intl.DisplayNames(['en'], { type: 'lang
 // item: title, video: episode or null, episodes: full list for "next episode"
 export function openPlayer({ item, video, episodes = [], start = 0, onClose, openYouTube, leave, register, castTo }) {
   const el = h('video', {}), status = h('div', { class: 'status' });
-  let token = null, count = 0, at = -1, hls = null, run = 0, closed = false, playing = false, resumeAt = start, subs = null, subsUrl = null, needsStremio = false, saved = 0;
+  let token = null, count = 0, sure = 0, /* the first ones, that really look like this episode */ at = -1, hls = null, run = 0, closed = false, playing = false, resumeAt = start, subs = null, subsUrl = null, needsStremio = false, saved = 0;
   const live = !!item.live, phone = !!window.couchside.phone; let hiddenAt = false, needsPc = false;
   // remote: set while a TV is playing. Everything below asks these, so the same buttons work for both.
   let remote = castTo ? { id: castTo.id, name: castTo.name, playing: false, time: 0, at: 0, duration: 0 } : null;
@@ -51,7 +51,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
       h('button', { class: 'icon', 'aria-label': 'Home', title: 'Home', onclick: () => goBack('home') }, icon('home')), h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search', onclick: () => goBack('search') }, icon('search')), h('button', { class: 'icon', 'aria-label': 'Stop watching', title: 'Stop watching', onclick: close }, icon('x'))),
     h('footer', {}, h('div', { class: 'seekwrap' }, peek, seek), h('div', { class: 'controls' },
       playBtn, h('button', { class: 'icon', 'aria-label': 'Back 10 seconds', onclick: () => skip(-10) }, icon('rew')), h('button', { class: 'icon', 'aria-label': 'Forward 10 seconds', onclick: () => skip(10) }, icon('fwd')),
-      time, hdrTag, h('span', { class: 'gap' }), h('button', { class: 'txt', onclick: () => { resumeAt = pos(); attempt(at + 1, true); } }, 'Try another version'), markBtn, epBtn, nextBtn, subBtn, icon('vol'), vol,
+      time, hdrTag, h('span', { class: 'gap' }), h('button', { class: 'txt', onclick: () => showVersions() }, 'Try another version'), markBtn, epBtn, nextBtn, subBtn, icon('vol'), vol,
       castBtn, h('button', { class: 'icon pip', 'aria-label': 'Picture in picture', title: 'Picture in picture', onclick: () => call('popOut') }, icon('pip')),
       h('button', { class: 'icon grown', 'aria-label': 'Watch with friends', title: 'Watch with friends', onclick: () => call('partyMenu') }, icon('friends')), h('button', { class: 'icon', 'aria-label': 'Stop timer', title: 'Stop timer', onclick: () => call('stopTimerMenu') }, icon('timer')),
       h('button', { class: 'icon', 'aria-label': 'Full screen', onclick: () => call('fullscreen') }, icon('full')))));
@@ -77,7 +77,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   // In a friend's party, and it does not play here: says which add-on the host uses, and adds it without leaving the party. The usual words come first and stay when it is something else
   async function partyHelp() {
     const mine = run, a = await call('partyNeeds').catch(() => null); if (!a || a.have || mine !== run || closed || playing) return; const from = a.u ? new URL(a.u).hostname : '';
-    if (a.u && !a.s) { const add = h('button', { class: 'btn main', 'data-first': '', onclick: async () => { add.disabled = true; add.textContent = 'Adding'; try { await call('addAddon', a.u); begin(); } catch (e) { if (/already added/.test(e.message)) return begin(); add.disabled = false; add.textContent = 'Add it and join in'; toast(e.message); } } }, 'Add it and join in'); return say(`${a.host} is watching this with ${a.n}`, `You do not have that add-on yet. It comes from ${from}. Add-ons are made by other people, so only add ones you trust.`, add, h('button', { class: 'btn', onclick: begin }, 'Try again'), backBtn()); }
+    if (a.u && !a.s) { const add = h('button', { class: 'btn main', 'data-first': '', onclick: async () => { add.disabled = true; add.textContent = 'Adding'; try { await addAddon(a.u); begin(); } catch (e) { if (/already added/.test(e.message)) return begin(); add.disabled = false; add.textContent = 'Add it and join in'; toast(e.message); } } }, 'Add it and join in'); return say(`${a.host} is watching this with ${a.n}`, `You do not have that add-on yet. It comes from ${from}. Add-ons are made by other people, so only add ones you trust.`, add, h('button', { class: 'btn', onclick: begin }, 'Try again'), backBtn()); }
     if (a.u) return say(`${a.host} is watching this with ${a.n}`, 'You do not have that add-on yet, and it needs your own settings first. Its page opens in your browser. Copy the link it gives you, add it in Settings under Add-ons, and come back to the party.', h('button', { class: 'btn main', 'data-first': '', onclick: () => call('openExternal', a.u.replace(/manifest\.json$/, 'configure')) }, 'Open its setup page'), h('button', { class: 'btn', onclick: begin }, 'Try again'), backBtn());
     say(`${a.host} is watching this with ${a.n}`, `You do not have that add-on yet. ${a.host}’s copy has private settings in it, so its link is not shared. Ask ${a.host} how to set up your own.`, h('button', { class: 'btn main', 'data-first': '', onclick: begin }, 'Try again'), backBtn());
   }
@@ -88,7 +88,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     try {
       const r = await call('play', item, video && { id: video.id, season: video.season, episode: video.episode });
       if (mine !== run || closed) return;
-      token = r.token; count = r.count; mode = r.mode; original = r.original;
+      token = r.token; count = r.count; sure = r.sure ?? r.count; mode = r.mode; original = r.original;
       if (!count) { sayWhy(r.why, r.kid); return partyHelp(); }
       attempt(0);
     } catch (e) { if (mine === run) say('That did not start', e.message, h('button', { class: 'btn main', 'data-first': '', onclick: begin }, 'Try again'), backBtn()); }
@@ -102,10 +102,11 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     playBtn.replaceChildren(icon(remote.playing ? 'pause' : 'play')); ticker = setInterval(tick, 500); tick();
   }
   let tvSounds = [], tvPick = null, tvSound = null, tvLate = 0, tvTimer = 0; // tvPick: subtitles chosen by hand; tvSound: the sound track chosen by hand, for one version
-  async function castAttempt(i, { sound } = {}) {
+  async function castAttempt(i, { sound, byHand } = {}) {
     if (sound !== undefined) tvSound = { i, sound }; else if (tvSound?.i !== i) tvSound = null;
     clearTimeout(tvTimer); const mine = ++run, tv = remote; stop(); playing = false; clearSubs(); ownList = null; show();
-    if (i >= count || i >= 6) return say(`This would not play on ${tv.name}`, 'None of the versions worked on that TV.', h('button', { class: 'btn main', 'data-first': '', onclick: () => playHere() }, 'Watch on this PC'), backBtn());
+    if (!byHand && i >= sure && sure < count) return tellOther();
+    if (i >= count || !byHand && i >= 6) return say(`This would not play on ${tv.name}`, 'None of the versions worked on that TV.', h('button', { class: 'btn main', 'data-first': '', onclick: () => playHere() }, 'Watch on this PC'), backBtn());
     at = i; say(label(), `Sending it to ${tv.name}`);
     try {
       const s = await call('castLoad', token, i, { ref: item.ref, title: item.name, line: video ? `Season ${video.season}, episode ${video.episode}` : '', poster: item.background || item.poster, time: resumeAt > 5 ? resumeAt : 0, lang: want(), live, subs: subPick !== undefined ? subPick : heard === 'en' && mode === 'english' ? null : undefined, pick: tvPick, sound: tvSound?.sound });
@@ -163,7 +164,8 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (remote) return castAttempt(i);
     const mine = ++run;
     stop(); playing = false; clearSubs(); subs = null; ownList = null; onSub = null;
-    if ((i >= count || i >= 12) && miss !== null && !accept) { accept = true; return attempt(miss); } // nothing matched, so go back to the best one
+    if ((i >= count || i >= 12 || !byHand && i >= sure) && miss !== null && !accept) { accept = true; return attempt(miss); } // nothing matched, so go back to the best one
+    if (!byHand && i >= sure && sure < count) { at = -1; tellOther(); return partyHelp(); }
     if (i >= count || (!byHand && i >= 12)) {
       at = -1;
       if (needsPc) return say('This one needs your PC', 'Phones cannot open this kind of video alone. On your home Wi-Fi, with Couchside open on your PC and this phone connected to it, it plays right here.', h('button', { class: 'btn main', 'data-first': '', onclick: () => { needsPc = false; attempt(0); } }, 'Try again'), backBtn());
@@ -178,7 +180,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     else if (!byHand && i === 0) say(label(), 'Starting the best version'); else say(label(), 'Trying the next best version');
     const tell = (state, more) => call('attemptState', token, i, state, more).catch(() => { });
     const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why.replace('the last one', 'it') : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) { resumeAt = el.currentTime || resumeAt; recheck(); } attempt(i + 1); };
-    const unwatch = live ? () => { } : watchHealth(mine, i, i + 1 < Math.min(count, 12), fail); cleanup = unwatch;
+    const unwatch = live ? () => { } : watchHealth(mine, i, i + 1 < Math.min(sure, 12), fail); cleanup = unwatch;
     let p;
     try { p = await call('attempt', token, i, capabilities()); } catch { p = null; }
     if (mine !== run || closed) return;
@@ -253,11 +255,27 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   }
   async function chooseMode(m) {
     root.querySelector('.subs')?.remove(); subBtn.focus(); mode = m; subPick = undefined; heard = null; clearSubs(); onSub = null;
-    if (remote) { resumeAt = pos(); count = await call('chooseLanguage', token, item.ref, m).catch(() => count) || count; return castAttempt(0); } if (hls) hls.subtitleTrack = -1;
+    if (remote) { resumeAt = pos(); const c = await call('chooseLanguage', token, item.ref, m).catch(() => 0); if (c) ({ count, sure } = c); return castAttempt(0); } if (hls) hls.subtitleTrack = -1;
     const was = spoken(), w = want(), here = w ? was.some(t => t.lang === w) : was.length > 1;
     const n = await call('chooseLanguage', token, item.ref, m).catch(() => 0);
     if (here || !n) { accept = true; return settle({ fit: 1, nextFit: -1 }, at); }
-    if (playing) resumeAt = el.currentTime; count = n; miss = null; tries = 0; accept = false; asked = true; attempt(0);
+    if (playing) resumeAt = el.currentTime; ({ count, sure } = n); miss = null; tries = 0; accept = false; asked = true; attempt(0);
+  }
+  // ---- versions ----
+  // What is left carries the name of another episode, so it does not start by itself
+  const tellOther = () => say('No sure match for this episode', 'The copies that are left look like a different episode, going by their file names. You can still look through them and pick one.', h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'), h('button', { class: 'btn', onclick: begin }, 'Search again'), backBtn());
+  async function showVersions() {
+    const open = root.querySelector('.subs'); if (open) { open.remove(); if (open.dataset.versions) return; } closeEpisodes();
+    const list = await call('versions', token).catch(() => []), was = pos(); if (closed || root.querySelector('.subs')) return; const on = at, shut = () => box.remove();
+    const go = (i, from) => { shut(); resumeAt = from; if (remote) return castAttempt(i, { byHand: true }); attempt(i, true); };
+    const pick = async v => { if (v.i === on) return shut(); await call('versionPick', token, v.i).catch(() => { }); go(v.i, list[on] && v.fit > list[on].fit && list[on].fit < 1 ? 0 : was || resumeAt); };
+    const wrong = async () => { shut(); const r = await call('versionWrong', token, on).catch(() => null); if (!r) return; ({ count, sure } = r); resumeAt = 0; moved = null; recheck(); accept = false; toast('Noted. Couchside will not start that one for this episode again.'); remote ? castAttempt(0) : attempt(0); };
+    const about = v => [v.resolution ? quality(v.resolution) : 'Quality not given', v.size > 0 && (v.size >= 1e9 ? `${(v.size / 1e9).toFixed(1)} GB` : `${Math.round(v.size / 1e6)} MB`), v.hdr && 'HDR', v.seeds !== null && `${v.seeds} sharing`, v.from || v.addon].filter(Boolean).join(', ');
+    const sign = v => v.fit >= 3 ? h('em', { class: 'yes' }, v.fit === 4 ? 'Your choice' : 'This episode') : v.fit !== null && v.fit < 1 ? h('em', { class: 'no' }, v.fit < 0 ? 'Another episode' : 'Maybe another episode') : null;
+    const box = h('div', { class: 'subs versions', 'data-versions': '1' }, h('span', { class: 'sub-head' }, list.length === 1 ? '1 version' : `${list.length} versions`),
+      on >= 0 && list[on]?.fit != null && h('button', { class: 'v-act', onclick: wrong }, 'This is the wrong episode'), on >= 0 && on + 1 < list.length && h('button', { class: 'v-act', onclick: () => go(on + 1, was || resumeAt) }, 'Try the next one'),
+      h('div', {}, list.map(v => h('button', { class: 'v-row', 'aria-pressed': String(v.i === on), title: v.file || null, onclick: () => pick(v) }, h('b', {}, about(v)), sign(v), v.file && h('span', {}, v.file)))));
+    root.append(box); wake(); (box.querySelector('.v-act') || box.querySelector('button'))?.focus();
   }
   // ---- episodes ----
   let undo = null, panel = null;
@@ -490,7 +508,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     for (const picky of [true, false]) for (const s of list.slice(0, 5)) try { await useSub(s, picky); got(); return; } catch { if (mine !== run || closed) return; /* try the next one */ }
     if (mine !== run || closed) return; onSub = null; if (!tell) return;
     if (!noSubs?.over && !remote && !live && el.currentTime < resumeAt + 90 && Date.now() - startedAt < 120000) { // very likely another version has them
-      noSubs ||= { from: at, n: 0, heard }; if (noSubs.n < 4 && at + 1 < count) { noSubs.n++; if (el.currentTime > 5) resumeAt = el.currentTime; toast('This version has no English subtitles. Looking for one that does'); accept = true; return attempt(at + 1); }
+      noSubs ||= { from: at, n: 0, heard }; if (noSubs.n < 4 && at + 1 < sure) { noSubs.n++; if (el.currentTime > 5) resumeAt = el.currentTime; toast('This version has no English subtitles. Looking for one that does'); accept = true; return attempt(at + 1); }
       if (at !== noSubs.from) { noSubs.over = true; accept = true; return attempt(noSubs.from); }
     }
     toast(noEnglish ? 'No version with English audio or subtitles was found' : 'No English subtitles were found for this one');
