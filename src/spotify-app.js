@@ -3,7 +3,7 @@
 // so a sign-in cannot end up in any of them. The sign-in itself is locked to this PC by Windows; without that lock it is not written down at all.
 const fs = require('fs'), path = require('path'), S = require('./core/spotify');
 const FRESH = 10 * 60e3, AGAIN = 14 * 864e5, MOST = 60;
-module.exports = function createSpotify({ dir, encrypt, decrypt, person, search, openBrowser, copy = () => { }, front = () => { }, fetch: get = fetch, now = Date.now, port }) {
+module.exports = function createSpotify({ dir, encrypt, decrypt, person, search, openBrowser, copy = () => { }, hasApp = () => false, front = () => { }, fetch: get = fetch, now = Date.now, port }) {
   const file = path.join(dir, 'spotify.json'); let data = null, soon = null; const live = new Map(), looking = new Map(), reading = new Map();
   const load = () => { if (data) return data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet, or damaged: people connect again */ } if (!data || typeof data !== 'object' || !data.who || typeof data.who !== 'object') data = { v: 1, who: {} }; return data; };
   const save = () => { clearTimeout(soon); soon = null; const t = file + '.new'; try { fs.writeFileSync(t, JSON.stringify(load())); fs.renameSync(t, file); } catch (e) { console.error('spotify file', e.code || ''); } }, slow = () => { soon ||= setTimeout(save, 2500); soon.unref?.(); };
@@ -48,8 +48,10 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
     // A video that does not play anywhere: not used again for this song. → another one, or null
     async spotifyOther(list, track, video) { const f = (of(me()).found ||= {}); f[track] = { at: 0, no: [...new Set([...f[track]?.no || [], String(video)])].slice(-6) }; return api.spotifyFind(list, track); },
     spotifyDashboard: () => openBrowser('https://developer.spotify.com/dashboard'), spotifyCopy: () => { copy(S.REDIRECT); return true; },
-    spotifyOpen(list) { const u = LISTS(list); return openBrowser(u); },
+    // In Spotify's own app when it is on this PC, otherwise on the website
+    async spotifyOpen(list) { if (hasApp()) try { await openBrowser(APP(list)); return 'app'; } catch { /* it was removed */ } await openBrowser(LISTS(list)); return 'web'; },
   };
+  const APP = l => l === S.LIKED ? 'spotify:collection:tracks' : l && S.LIST.test(l) ? `spotify:playlist:${l}` : 'spotify:';
   const LISTS = l => l === S.LIKED ? 'https://open.spotify.com/collection/tracks' : l && S.LIST.test(l) ? `https://open.spotify.com/playlist/${l}` : 'https://open.spotify.com/';
   return { api, forget(id) { live.delete(id); if (load().who[id]) { delete data.who[id]; save(); } }, flush: () => { if (soon) save(); }, file };
 };

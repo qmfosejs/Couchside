@@ -1,5 +1,16 @@
 [
  {
+  "v": "1.58.3",
+  "on": "2026-12-30T18:59:50Z",
+  "notes": [
+   "# Improved",
+   "- Music",
+   "-- \"Open Spotify\" opens the Spotify app on your PC, right at that playlist. The website only opens when the app is not installed",
+   "-- The button is a small icon now",
+   "-- Liked Songs has a heart on its cover"
+  ]
+ },
+ {
   "v": "1.58.2",
   "on": "2026-12-30T18:43:15Z",
   "notes": [
