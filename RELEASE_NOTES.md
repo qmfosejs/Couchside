@@ -1,3 +1,16 @@
+Couchside 1.63
+
+Improved
+- Keyboard on the screen
+  - Going past an edge comes out on the other side, in every direction: right of P is Q
+  - LB is Shift. X still deletes, Y adds a space and Menu is done, and the line under the keys now says so
+
+Fix
+- YouTube videos
+  - With the controller, B in the comments goes back to the video again. One press could count twice, and the second one sent the video to the small window. X could close the sidebar the moment it opened, for the same reason
+- Settings, Controls
+  - A label on the drawing of the controller was cut off at the edge
+
 Couchside 1.62
 
 New

@@ -75,9 +75,10 @@ const really = createMoved(); export const padLately = () => performance.now() -
 addEventListener('mousemove', e => { if (really(e, { hidden: document.body.classList.contains('pad'), pad: padLately() })) document.body.classList.remove('pad'); });
 
 const MAP = { 8: 'view', 10: 'l3', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
-let usedAt = -1e4, askedAt = -1e4; /* a press while Couchside is said to be behind another window: is that still so? */ const held = new Map(); let wanted = false, away = false, suspended = false;
-export const suspendPad = on => { wanted = on; suspended = wanted || away; };
-export const setAway = on => { away = on; suspended = wanted || away; };
+let usedAt = -1e4, askedAt = -1e4; /* a press while Couchside is said to be behind another window: is that still so? */ const held = new Map(); let wanted = false, away = false, suspended = false, since = -1e4; // since: when the controller came back to this page. The press that brought it back is still down then, and is not meant for here too
+const given = () => { const was = suspended; suspended = wanted || away; if (was && !suspended) since = performance.now(); };
+export const suspendPad = on => { wanted = on; given(); };
+export const setAway = on => { away = on; given(); };
 function poll() {
   const now = performance.now(), down = new Set(); padInUse();
   for (const p of navigator.getGamepads()) {
@@ -89,7 +90,7 @@ function poll() {
   }
   for (const a of down) {
     const t = held.get(a);
-    if (t === undefined) { held.set(a, now + 380); if (away && now - askedAt > 1000) { askedAt = now; window.couchside?.call('padAsk').catch(() => { }); } if (!suspended) { document.body.classList.add('pad'); if (now - usedAt > 700) { usedAt = now; window.couchside?.call('padUsed').catch(() => { }); } act(a); } }
+    if (t === undefined) { held.set(a, now + 380); if (away && now - askedAt > 1000) { askedAt = now; window.couchside?.call('padAsk').catch(() => { }); } if (!suspended && now - since > 100) { document.body.classList.add('pad'); if (now - usedAt > 700) { usedAt = now; window.couchside?.call('padUsed').catch(() => { }); } act(a); } }
     else if (now > t && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(a)) { held.set(a, now + 110); if (!suspended) act(a, true); }
   }
   for (const a of held.keys()) if (!down.has(a)) held.delete(a);
@@ -109,11 +110,18 @@ function keyboard(input) {
   const rows = [letters.slice(0, 10), letters.slice(10, 20), letters.slice(20, 29), letters.slice(29)].map(r => h('div', {}, r.map(c => key(c, () => set(input.value + (shift ? c.toUpperCase() : c)), c === 'g' ? { 'data-first': '' } : { 'data-c': c }))));
   const close = () => { off(); osk.remove(); input.focus(); };
   const done = () => { close(); if (input.matches('textarea')) return; input.form ? input.form.requestSubmit() : input.dispatchEvent(new CustomEvent('done')); };
+  const flip = () => { shift = !shift; shiftKey.setAttribute('aria-pressed', String(shift)); for (const b of osk.querySelectorAll('button')) if (b.textContent.length === 1) b.textContent = shift ? b.textContent.toUpperCase() : b.textContent.toLowerCase(); }, shiftKey = key('Shift', flip, { 'aria-pressed': 'false' });
+  // From key to key, and past an edge to the other side: right of P comes Q, and above the numbers the last row
+  const step = dir => {
+    const all = [...osk.children].map(d => [...d.querySelectorAll('button')]).filter(r => r.length), r = all.findIndex(x => x.includes(document.activeElement)); if (r < 0) return focusFirst(osk); const c = all[r].indexOf(document.activeElement);
+    if (dir === 'left' || dir === 'right') return all[r][(c + (dir === 'right' ? 1 : -1) + all[r].length) % all[r].length].focus();
+    const mid = b => { const x = b.getBoundingClientRect(); return (x.left + x.right) / 2; }, at = mid(all[r][c]); all[(r + (dir === 'down' ? 1 : -1) + all.length) % all.length].reduce((a, b) => Math.abs(mid(b) - at) < Math.abs(mid(a) - at) ? b : a).focus();
+  };
   const osk = h('div', { class: document.querySelector('.ytbar') ? 'osk side-osk' : 'osk', role: 'dialog', 'aria-label': 'Keyboard' }, shown, rows,
-    h('div', {}, key('Shift', () => { shift = !shift; for (const b of osk.querySelectorAll('button')) if (b.textContent.length === 1) b.textContent = shift ? b.textContent.toUpperCase() : b.textContent.toLowerCase(); }), ...['@', '.', '-', '_', '/', ':'].map(c => key(c, () => set(input.value + c))), key('Space', () => set(input.value + ' ')), key('Delete', () => set(input.value.slice(0, -1))), key('Done', done)),
-    h('div', { class: 'hint' }, 'X deletes, Y adds a space, B closes'));
+    h('div', {}, shiftKey, ...['@', '.', '-', '_', '/', ':'].map(c => key(c, () => set(input.value + c))), key('Space', () => set(input.value + ' ')), key('Delete', () => set(input.value.slice(0, -1))), key('Done', done)),
+    h('div', { class: 'hint' }, 'X: delete, Y: space, LB: Shift, Menu: done, B: close'));
   const off = onAction(a => {
-    if (a === 'x') set(input.value.slice(0, -1)); else if (a === 'search') set(input.value + ' '); else if (a === 'back') close(); else if (a === 'start') done(); else return ['lb', 'rb', 'lt', 'rt'].includes(a);
+    if (a === 'x') set(input.value.slice(0, -1)); else if (a === 'search') set(input.value + ' '); else if (a === 'back') close(); else if (a === 'start') done(); else if (a === 'lb') flip(); else if (['up', 'down', 'left', 'right'].includes(a)) step(a); else return ['rb', 'lt', 'rt'].includes(a);
     return true;
   });
   document.body.append(osk); show(); focusFirst(osk);
