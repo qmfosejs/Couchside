@@ -163,6 +163,7 @@ async function pickFile(title, name, ext, most = 5e6) {
 // Subtitles for a TV, with every time moved by so many seconds
 // ---- picture in picture ----
 const { WHO } = require('./embed'); let spotify = null; // Spotify playlists, each profile with an account of its own
+const { MediaKeys } = require('./media-keys'); let mediaKeys = null; // play and next that a controller program sends along
 const { PadFull } = require('./pad-full'); let padFull = null; // full screen with the controller
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
@@ -426,7 +427,7 @@ const buildApi = () => ({
   popOut: () => mini.open(true), miniPad: on => mini.byPad(on === true), miniDo: (cmd, arg) => { if (mini.padOn && ['toggle', 'skip', 'expand', 'close'].includes(cmd)) mini.command(cmd, arg); },
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  padUsed: () => { mini.padAt = Date.now(); if (song.view?.webContents.isFocused() && !mini.music && frontView() === ui) ui.webContents.focus(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  padUsed: () => { mini.padAt = Date.now(); mediaKeys.used(); if (song.view?.webContents.isFocused() && !mini.music && frontView() === ui) ui.webContents.focus(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
   fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
@@ -437,7 +438,7 @@ ipcMain.handle('api', async (e, method, args) => {
   catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : tell(err.message) }; }
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
-let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) { mini.padAt = Date.now(); padFull.used(); } });
+let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) { mini.padAt = Date.now(); mediaKeys.used(); padFull.used(); } });
 ipcMain.on('yt-volume', (e, d) => { if (yt?.owns(e.sender)) yt.nudge(d > 0 ? .1 : -.1); });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); on ? win.setFullScreen(true) : padFull.leave(); } });
 
@@ -531,8 +532,11 @@ app.whenReady().then(async () => {
   layoutUi(); win.on('resize', layoutUi);
   // Coming back to Couchside leaves the little video floating, over menus that can be used. Only its own button, a double-click on it, or opening a minimized Couchside makes it big again
   let small = false; const settle = () => { const was = small; small = false; if (!mini.view || mini.stay) return; if (was) return mini.close(); mini.stay = true; emit('mini', { on: true, youtube: mini.isYouTube, stay: true }); updatePads(); };
-  win.on('blur', () => { mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { small = true; mini.log('minimize'); popOutIfAway(); });
-  win.on('focus', () => { shared.autoSync(10e3); mini.log('focus'); updatePads(); settle(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
+  mediaKeys = new MediaKeys(require('electron').globalShortcut, () => win.isFocused(), what => { // a real media key: for what plays here
+    if (song.view) return emit('media-key', what); const v = [yt.view, stage].find(x => x && !(x === stage && stageHidden)); if (v && what === 'toggle') for (const type of ['keyDown', 'keyUp']) v.webContents.sendInputEvent({ type, keyCode: v === stage ? 'Space' : 'k' });
+  });
+  win.on('blur', () => { mediaKeys.free(); mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { small = true; mini.log('minimize'); popOutIfAway(); });
+  win.on('focus', () => { mediaKeys.front(); shared.autoSync(10e3); mini.log('focus'); updatePads(); settle(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
   win.on('restore', () => { if (small && !mini.stay) mini.close(); small = false; });
   // The back and forward buttons of a mouse, wherever the pointer is
   const travel = step => { if (frontView() === ui) emit('travel', step); else if (step < 0) { if (Date.now() - (travel.at || 0) < 250) return; travel.at = Date.now(); if (ytFront()) emit('yt-back'); else stage?.webContents.send('event', 'remote-act', 'back'); } };

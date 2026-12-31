@@ -79,6 +79,7 @@ export function createMusic({ modal, listeners, onAction, openChannel, subButton
   listeners['music-end'] = async s => { if (s.id !== now?.id) return; if (s.bad && now.track && now.list && bad < 4) { bad++; const was = now, x = await call('spotifyOther', was.list, was.track, was.id).catch(() => null); if (now !== was) return; if (x) return play(x); return next(); } if (s.bad && ++bad > 4) { toast('YouTube is not playing these songs right now. Try another record.'); return stop(); } next(); };
   listeners['music-mini'] = s => { popped = s.on; const l = s.on ? 'Put the video back' : 'Picture in picture'; popBtn.classList.toggle('on', s.on); popBtn.title = l; popBtn.setAttribute('aria-label', l); popBtn.setAttribute('aria-pressed', String(s.on)); placed = ''; place(true); };
   listeners['one-volume'] = n => { volume = n; if (home) home.volume = n; vol.value = Math.round(n * 100); fillOf(vol); };
+  listeners['media-key'] = what => { if (now) what === 'toggle' ? call('musicControl', 'toggle') : what === 'next' ? next() : back(); };
   listeners['music-gone'] = () => stop(true); listeners['music-covered'] = () => { };
   // ---- what plays next: the artist alone, the artist among others like them, or only the others ----
   let how = 'both', menu = null, pastBtn = null;

@@ -602,7 +602,10 @@ const api = {
   },
   async youtubeSearch(q) { const p = profile(); return notHidden(p, await youtube(p.id).search(q)); }, songSearch: q => youtube(profile().id).search(q),
   // A whole channel this profile does not want to see. Kept as a dislike, so it goes along to the phone and into backups
-  hideChannel(c, on) { const p = profile(), id = String(c?.id || ''); if (!/^UC[\w-]{22}$/.test(id)) throw new Error('This channel could not be found.'); const name = String(c.name || '').slice(0, 100); if (on) { const i = p.follows.findIndex(x => x.id === id); if (i >= 0) p.follows.splice(i, 1); api.bell(id, name, false); } store.rate(p.id, { key: 'channel|' + id, kind: 'channel', channel: { id, name } }, on ? -1 : 0); return api.hiddenChannels(); },
+  hideChannel(c, on) { const p = profile(), id = String(c?.id || ''); if (!/^UC[\w-]{22}$/.test(id)) throw new Error('This channel could not be found.'); const name = String(c.name || '').slice(0, 100), old = p.ratings?.['channel|' + id]?.channel;
+    if (on) { const i = p.follows.findIndex(x => x.id === id), followed = i >= 0 || !!old?.followed, bell = !!p.bells?.[id] || !!old?.bell; if (i >= 0) p.follows.splice(i, 1); api.bell(id, name, false); store.rate(p.id, { key: 'channel|' + id, kind: 'channel', channel: { id, name, ...(followed && { followed }), ...(bell && { bell }) } }, -1); }
+    else { store.rate(p.id, { key: 'channel|' + id, kind: 'channel', channel: { id, name } }, 0); if (old?.followed && !p.follows.some(x => x.id === id)) p.follows.push({ id, name: old.name || name }); if (old?.bell) api.bell(id, old.name || name, true); } // shown again: followed as before, with its bell
+    store.save(); return api.hiddenChannels(); },
   hiddenChannels: () => Object.values(profile().ratings || {}).filter(r => r.kind === 'channel').sort((a, b) => b.at - a.at).map(r => r.channel),
 
   // This profile's own music: likes and playlists of the YouTube account connected to it, songs it played, and its thumbs. Nobody else's

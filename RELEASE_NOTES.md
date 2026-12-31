@@ -1,3 +1,11 @@
+Couchside 1.60.1
+
+Fix
+- Xbox controller
+  - With Controller Companion running, pressing Y or a shoulder button in Couchside no longer starts or skips music in Spotify. While you use the controller in Couchside, those play and skip presses stop here. A real media key still works for what Couchside plays
+- YouTube
+  - Undo after hiding a channel also follows it again, with its bell, if you did before
+
 Couchside 1.60
 
 Improved
