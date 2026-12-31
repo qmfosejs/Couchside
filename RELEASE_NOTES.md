@@ -1,3 +1,14 @@
+Couchside 1.61.1
+
+Fix
+- Xbox controller
+  - The notes of an update can be read with the controller: the right stick and up and down scroll them, and the buttons come at the end. The box is bigger too
+  - The highlight no longer goes missing until Couchside is closed. When the top bar or a song kept the focus, the next press brings it back
+  - If Couchside wrongly thinks it is behind another window, it notices by itself and listens to the controller again. Before, only Controller Companion was left until Couchside was closed
+  - A stick that is pushed only a little no longer moves the pointer of Controller Companion over Couchside
+- Settings, Look
+  - The Twitch and Music tabs can be turned off. The button changed, but the choice was not kept, so the tab stayed and the button got stuck
+
 Couchside 1.61
 
 Improved

@@ -9,6 +9,9 @@ const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== nul
 const extra = el => { const c = el.closest('.clipcard'); return !!c && el !== c.querySelector('button') && el !== document.activeElement; };
 const targets = root => [...root.querySelectorAll('button,input,textarea,select,a[href]')].filter(usable).filter(el => !extra(el));
 
+// What scrolls in the part that is in front: the page, or the box inside a window that holds its text
+const scrolls = el => el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+function scroller(root = layer()) { if (root.matches('.shell')) return document.querySelector('main'); const side = root.querySelector?.('.side-body'); if (side) return side; return scrolls(root) ? root : [...root.querySelectorAll('*')].find(scrolls) || root; }
 export function focusFirst(root = layer()) { (root.querySelector('[data-first]') || targets(root)[0])?.focus({ preventScroll: true }); }
 
 export function move(dir) {
@@ -31,6 +34,8 @@ export function move(dir) {
     const s = horiz ? gap + side : gap * 6 + side + Math.abs((b.left + b.right) - (a.left + a.right)) / 40;
     if (s < score) { score = s; best = el; }
   }
+  // A long text in a window is read first: up and down scroll it, and the next button comes when its end is reached
+  if (!horiz && root.matches?.('.modal')) { const box = scroller(root), left = sign > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop, r = best?.getBoundingClientRect(), v = box.getBoundingClientRect(); if (scrolls(box) && left > 2 && (!best || getComputedStyle(best).position === 'sticky' || r.top < v.top || r.bottom > v.bottom)) { box.scrollBy({ top: sign * Math.min(left, 150) }); return; } }
   if (!best) return;
   best.focus({ preventScroll: true });
   if (!deck?.contains(best)) best.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: horiz ? 'nearest' : 'center', inline: 'nearest' });
@@ -48,7 +53,9 @@ export function act(name, again) {
 // Programs such as Controller Companion turn a controller into a mouse and a keyboard. Couchside hears the controller itself, so what they make of the same press is left out:
 // whatever arrives while a button or a stick is in use, or a moment after. A real mouse or keyboard works as always the moment the controller rests.
 // A press is only left out while a button is down: a stick that never rests quite in the middle must not take the mouse away. The sticks count for the pointer and the wheel alone, once they are really pushed
-let padAt = -1e4, stickAt = -1e4; const padInUse = pointer => { const now = performance.now(); for (const p of navigator.getGamepads()) if (p) { if (p.buttons.some(b => b.pressed)) padAt = now; if ((p.mapping || 'standard') === 'standard' && p.axes.slice(0, 4).some(a => Math.abs(a) > .45)) stickAt = now; } return now - padAt < 150 || !!pointer && now - stickAt < 150; }, POINTER = new Set(['wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover']);
+let padAt = -1e4, stickAt = -1e4; const rests = new Map(); // where each stick rests: rarely quite in the middle, and it stays there
+const pushed = p => { let on = false; for (let i = 0; i < 4; i++) { const v = p.axes[i] || 0, k = `${p.index}:${i}`, now = performance.now(), r = rests.get(k) || { at: 0, v, since: now }; if (Math.abs(v - r.v) > .04) { r.v = v; r.since = now; } else if (Math.abs(v) < .4 && now - r.since > 1500) r.at = r.v; rests.set(k, r); if (Math.abs(v - r.at) > .12 && Math.abs(v) > .12) on = true; /* back in the middle is no push */ } return on; };
+const padInUse = pointer => { const now = performance.now(); for (const p of navigator.getGamepads()) if (p) { if (p.buttons.some(b => b.pressed)) padAt = now; if ((p.mapping || 'standard') === 'standard' && pushed(p)) stickAt = now; } return now - padAt < 150 || !!pointer && now - stickAt < 150; }, POINTER = new Set(['wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover']);
 for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover', 'keydown', 'keyup', 'keypress'])
   addEventListener(t, e => { if (e.isTrusted && padInUse(POINTER.has(t))) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, { capture: true, passive: false });
 
@@ -68,7 +75,7 @@ const really = createMoved(); export const padLately = () => performance.now() -
 addEventListener('mousemove', e => { if (really(e, { hidden: document.body.classList.contains('pad'), pad: padLately() })) document.body.classList.remove('pad'); });
 
 const MAP = { 8: 'view', 10: 'l3', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
-let usedAt = -1e4; const held = new Map(); let wanted = false, away = false, suspended = false;
+let usedAt = -1e4, askedAt = -1e4; /* a press while Couchside is said to be behind another window: is that still so? */ const held = new Map(); let wanted = false, away = false, suspended = false;
 export const suspendPad = on => { wanted = on; suspended = wanted || away; };
 export const setAway = on => { away = on; suspended = wanted || away; };
 function poll() {
@@ -78,11 +85,11 @@ function poll() {
     p.buttons.forEach((b, i) => { if (b.pressed && MAP[i]) down.add(MAP[i]); });
     const [x = 0, y = 0, , ry = 0] = p.axes;
     if (Math.abs(x) > 0.55 && Math.abs(x) > Math.abs(y)) down.add(x > 0 ? 'right' : 'left'); else if (Math.abs(y) > 0.55) down.add(y > 0 ? 'down' : 'up');
-    if (Math.abs(ry) > 0.2 && !suspended) (layer().matches('.shell') ? document.querySelector('main') : layer().querySelector?.('.side-body') || layer())?.scrollBy(0, ry * 22);
+    if (Math.abs(ry) > 0.2 && !suspended) scroller()?.scrollBy(0, ry * 22);
   }
   for (const a of down) {
     const t = held.get(a);
-    if (t === undefined) { held.set(a, now + 380); if (!suspended) { document.body.classList.add('pad'); if (now - usedAt > 700) { usedAt = now; window.couchside?.call('padUsed').catch(() => { }); } act(a); } }
+    if (t === undefined) { held.set(a, now + 380); if (away && now - askedAt > 1000) { askedAt = now; window.couchside?.call('padAsk').catch(() => { }); } if (!suspended) { document.body.classList.add('pad'); if (now - usedAt > 700) { usedAt = now; window.couchside?.call('padUsed').catch(() => { }); } act(a); } }
     else if (now > t && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(a)) { held.set(a, now + 110); if (!suspended) act(a, true); }
   }
   for (const a of held.keys()) if (!down.has(a)) held.delete(a);

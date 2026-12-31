@@ -10,7 +10,7 @@ const FILL = `#movie_player{position:fixed!important;inset:0!important;width:100
 class Mini {
   constructor({ win, origin, getStage, getYouTube, getMusic, emit, store }) {
     Object.assign(this, { win, origin, getStage, getYouTube, getMusic, emit, store }); this.view = null; this.music = false; // music: a song's video, only ever by its own button
-    this.logFile = path.join(app.getPath('userData'), 'mini-player.log'); try { fs.writeFileSync(this.logFile, ''); } catch { /* only for troubleshooting */ }
+    this.logFile = path.join(app.getPath('userData'), 'mini-player.log'); try { const l = fs.readFileSync(this.logFile, 'utf8').split('\n'); if (l.length > 400) fs.writeFileSync(this.logFile, l.slice(-300).join('\n')); } catch { /* only for troubleshooting */ } this.log('---- start');
     ipcMain.on('mini', (e, cmd, arg) => { if (e.sender === this.controls?.webContents) this.command(cmd, arg); else if (this.dot && !this.dot.isDestroyed() && e.sender === this.dot.webContents) this.dotCommand(cmd); });
     this.build();
   }

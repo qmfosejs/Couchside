@@ -179,8 +179,15 @@ function popOutIfAway() {
   }, 200);
 }
 // A controller used in a game must not also steer Couchside in the background
+let padsWere = ''; const padsNow = () => `${win.isFocused() ? 'here' : 'away'} ${frontView() === ui ? 'menus' : frontView() === stage ? 'player' : 'youtube'}`;
+// Windows does not always say that Couchside is in front again, and a click on the top bar or a song that starts can keep the focus. Looked after here, so the controller and its highlight never stay lost
+function tend(pressed) {
+  if (!win || win.isDestroyed() || !mini) return; const now = padsNow(); if (now !== padsWere) { mini.log('pads were wrong', padsWere, 'now', now); updatePads(); }
+  if (!win.isFocused() || mini.controls?.webContents.isFocused()) return; const has = v => !!v && !v.webContents.isDestroyed() && v.webContents.isFocused(), f = frontView(); if ([ui, stage, yt?.view, tw?.view].some(has)) return;
+  if (pressed || !has(song?.view) && !win.webContents.isFocused()) { mini.log('focus was lost, back to', now.split(' ')[1]); f.webContents.focus(); }
+}
 function updatePads() {
-  const gone = !win.isFocused(), front = v => v && mini.view !== v && !(v === stage && stageHidden);
+  const gone = !win.isFocused(), front = v => v && mini.view !== v && !(v === stage && stageHidden); padsWere = padsNow();
   ui.webContents.send('event', 'away', gone || !!front(stage)); stage?.webContents.send('event', 'away', gone || !front(stage)); yt.view?.webContents.send('away', gone || !front(yt.view));
 }
 function layoutUi() { const b = frame.area(); ui.setBounds(b); if (stage && mini.view !== stage) stage.setBounds(b); }
@@ -432,7 +439,7 @@ const buildApi = () => ({
   popOut: () => mini.open(true), miniPad: on => mini.byPad(on === true), miniDo: (cmd, arg) => { if (mini.padOn && ['toggle', 'skip', 'expand', 'close'].includes(cmd)) mini.command(cmd, arg); },
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  padUsed: () => { mini.padAt = Date.now(); mediaKeys.used(); if (song.view?.webContents.isFocused() && !mini.music && frontView() === ui) ui.webContents.focus(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  padUsed: () => { mini.padAt = Date.now(); mediaKeys.used(); tend(true); return padFull.used(); }, padAsk: () => { updatePads(); tend(true); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
   fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
@@ -534,7 +541,7 @@ app.whenReady().then(async () => {
   tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = song.evened = () => profile()?.even !== false; yt.volume = { get: () => profile()?.music?.volume ?? null, set: n => { shared.api.musicHome(); profile().music.volume = n; store.soon(); song.volume = n; emit('one-volume', n); } }; tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
-  layoutUi(); win.on('resize', layoutUi);
+  layoutUi(); win.on('resize', layoutUi); setInterval(() => tend(false), 1000).unref?.();
   // Coming back to Couchside leaves the little video floating, over menus that can be used. Only its own button, a double-click on it, or opening a minimized Couchside makes it big again
   let small = false; const settle = () => { const was = small; small = false; if (!mini.view || mini.stay) return; if (was) return mini.close(); mini.stay = true; emit('mini', { on: true, youtube: mini.isYouTube, stay: true }); updatePads(); };
   mediaKeys = new MediaKeys(require('electron').globalShortcut, () => win.isFocused(), what => { // a real media key: for what plays here
