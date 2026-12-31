@@ -12,7 +12,7 @@ const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast
 // picks the wrong one by itself), asking so the answer comes straight back past the firewall, and, if
 // nothing answers, knocking on each address on the home network the way a Cast TV expects.
 const dgram = require('dgram'), os = require('os'), net = require('net');
-const devices = new Map(), records = new Map(); let socks = null, shared = null, idle = null, started = 0, swept = 0, looking = null, on = '';
+const devices = new Map(), records = new Map(), places = new Map(); let socks = null, shared = null, idle = null, started = 0, swept = 0, looking = null, on = '';
 const TYPE = '_googlecast._tcp.local';
 const networks = () => Object.entries(os.networkInterfaces()).flatMap(([name, l]) => l.map(i => ({ ...i, name }))).filter(i => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'));
 // Which of the PC's connections lead into the home, the likely ones first. A VPN or a program's own little network does not
@@ -26,12 +26,14 @@ function near(n) {
 }
 function heard(r, from) {
   for (const a of [...(r.answers || []), ...(r.additionals || [])]) if (['SRV', 'TXT', 'A', 'PTR'].includes(a.type)) records.set(`${a.type} ${a.name}`.toLowerCase(), a);
+  // A TV can have more than one address: cable and Wi-Fi, or a little network of its own that this PC cannot get to. All of them are kept, and the one that answers is used
+  for (const a of [...(r.answers || []), ...(r.additionals || [])]) if (a.type === 'A' && a.data) { const k = a.name.toLowerCase(); if (!places.has(k)) places.set(k, new Map()); places.get(k).set(a.data, Date.now()); }
   const names = new Set([...(r.answers || []), ...(r.additionals || [])].flatMap(a => a.type === 'PTR' && a.name.toLowerCase() === TYPE ? [a.data] : a.type === 'SRV' && a.name.toLowerCase().endsWith(TYPE) ? [a.name] : [])), ask = [];
   for (const name of names) {
     const srv = records.get(`srv ${name}`.toLowerCase()), t = records.get(`txt ${name}`.toLowerCase()); if (!srv || !t) { ask.push({ name, type: 'SRV' }, { name, type: 'TXT' }); continue; }
-    const txt = Object.fromEntries([].concat(t.data || []).map(b => { const [k, ...v] = b.toString().split('='); return [k, v.join('=')]; })), ip = records.get(`a ${srv.data.target}`.toLowerCase())?.data || from;
+    const txt = Object.fromEntries([].concat(t.data || []).map(b => { const [k, ...v] = b.toString().split('='); return [k, v.join('=')]; })), known = [...places.get(String(srv.data.target).toLowerCase()) || []].filter(x => Date.now() - x[1] < 10 * 60e3).sort((x, y) => y[1] - x[1]).map(x => x[0]), hosts = [...new Set([...known.filter(x => x === from), ...known, from].filter(Boolean))], ip = hosts[0];
     if (!ip || txt.ca && !(Number(txt.ca) & 1)) continue; // the first bit says it has a screen
-    devices.set(txt.id || name, { id: txt.id || name, name: txt.fn || 'TV', model: txt.md || '', host: ip, port: srv.data.port, seen: Date.now() });
+    devices.set(txt.id || name, { id: txt.id || name, name: txt.fn || 'TV', model: txt.md || '', host: ip, hosts, port: srv.data.port, seen: Date.now() });
   }
   if (ask.length) send(ask);
 }
@@ -59,6 +61,21 @@ function search(again) {
   return { tvs, done: !!swept && !looking, others: [...others.values()].map(o => o.name), vpn: networks().find(n => VPN.test(n.name))?.name || null, me: h?.address || null, start: h ? h.address.split('.').slice(0, h.netmask === '255.255.255.0' ? 3 : 2).join('.') : null };
 }
 const knock = (host, port, ms) => new Promise(ok => { const s = net.connect({ host, port }), end = v => { s.destroy(); ok(v); }; s.setTimeout(ms, () => end(false)); s.on('connect', () => end(true)); s.on('error', () => end(false)); });
+// Every way there is to a TV, tried side by side: each of its addresses, over the connection Windows picks and over the one that shares its network, which a VPN can hide.
+// A TV that is waking up gets more time, and is asked where it is once more. → { host, localAddress } or null
+const num = a => a.split('.').reduce((x, y) => x * 256 + Number(y), 0), beside = (host, n) => { const size = 2 ** 32 - num(n.netmask || '255.255.255.0'); return Math.floor(num(host) / size) === Math.floor(num(n.address) / size); };
+const ways = (d, all = networks()) => [...new Set([d.host, ...d.hosts || []].filter(Boolean))].flatMap(host => [{ host }, ...(net.isIPv4(host) ? all.filter(n => beside(host, n)) : []).map(n => ({ host, localAddress: n.address }))]);
+const attempt = (way, port, ms) => new Promise((ok, no) => { const s = net.connect({ ...way, port }), end = good => { s.destroy(); good ? ok(way) : no(new Error('closed')); }; s.setTimeout(ms, () => end(false)); s.on('connect', () => end(true)); s.on('error', () => end(false)); });
+async function reach(id, dev, { rounds = 3, ms = 3500, rest = 1200, all } = {}) {
+  for (let i = 0; i < rounds; i++) {
+    if (i) { try { scan(); } catch { /* no network */ } await new Promise(ok => setTimeout(ok, rest)); }
+    const d = devices.get(id) || dev, l = ways(d, all), way = await Promise.any(l.map(w => attempt(w, d.port, ms))).catch(() => null);
+    diary.note('looked for the way to the TV', { round: i + 1, ways: l.length, addresses: new Set(l.map(w => w.host)).size, found: !!way, bound: !!way?.localAddress }); if (way) return { ...way, port: d.port };
+  }
+  return null;
+}
+// Says what is most likely in the way
+const lost = (name, all = networks()) => { const vpn = all.find(n => VPN.test(n.name)); return `Couchside found ${name}, but this PC could not connect to it. ${vpn ? `A VPN may be in the way (${vpn.name}). Turn it off, then try again.` : 'Make sure the TV is on, or restart it, and try again. If that does not help, a guest Wi-Fi or a security program may be keeping the two apart.'}`; };
 async function identify(host, port = 8009) {
   let info = {}; try { info = await (await fetch(`http://${host}:8008/setup/eureka_info?params=name,device_info`, { signal: AbortSignal.timeout(2500) })).json(); } catch { /* newer TVs keep this private */ }
   const id = info.device_info?.ssdp_udn?.replace(/-/g, '') || info.ssdp_udn?.replace(/-/g, '') || `at-${host}`; if (info.device_info?.capabilities?.display_supported === false) return null;
@@ -119,15 +136,16 @@ function unpack(b) {
 class Session {
   constructor(device, onStatus, onGone, appId = APP) { Object.assign(this, { device, onStatus, onGone, appId }); this.n = 0; this.waiting = new Map(); this.buf = Buffer.alloc(0); this.closed = false; }
   open() {
-    return new Promise((ok, no) => {
+    return reach(this.device.id, this.device).then(way => new Promise((ok, no) => {
+      if (!way) return no(new Error(lost(this.device.name)));
       // A Cast device proves who it is with a certificate it made itself, so there is no public one to check
-      const s = this.sock = tls.connect({ host: this.device.host, port: this.device.port, rejectUnauthorized: false }), t = setTimeout(() => { s.destroy(); no(new Error(`${this.device.name} did not answer. Make sure it is on and on the same Wi-Fi.`)); }, 8000);
+      const s = this.sock = tls.connect({ ...way, rejectUnauthorized: false }), t = setTimeout(() => { s.destroy(); no(new Error(`${this.device.name} did not answer. Make sure it is on and on the same Wi-Fi.`)); }, 8000);
       s.on('error', () => { clearTimeout(t); no(new Error(`${this.device.name} could not be reached. Make sure it is on and on the same Wi-Fi.`)); }); s.on('close', () => this.gone()); s.on('data', d => this.read(d));
       s.on('secureConnect', async () => {
         clearTimeout(t); this.lan = s.localAddress.replace(/^::ffff:/, ''); this.send('receiver-0', NS.conn, { type: 'CONNECT' }); this.beat = setInterval(() => { if (Date.now() - this.heard > 20e3) return s.destroy(); this.send('receiver-0', NS.beat, { type: 'PING' }); }, 5000); this.heard = Date.now();
         try { const r = await this.ask('receiver-0', NS.recv, { type: 'LAUNCH', appId: this.appId }, 20e3), app = r.status?.applications?.find(a => a.appId === this.appId); if (!app) throw new Error(`${this.device.name} would not start playing.`); this.app = app; this.volume = r.status.volume?.level; this.send(app.transportId, NS.conn, { type: 'CONNECT' }); ok(this); } catch (e) { this.close(); no(e); }
       });
-    });
+    }));
   }
   send(to, ns, data) { if (!this.closed && this.sock.writable) this.sock.write(pack('sender-couchside', to, ns, data)); }
   ask(to, ns, data, ms = 12e3) { const id = ++this.n; return new Promise((ok, no) => { const t = setTimeout(() => { this.waiting.delete(id); no(new Error('The TV stopped answering.')); }, ms); this.waiting.set(id, m => { clearTimeout(t); /FAILED|INVALID|CANCELLED|LAUNCH_ERROR/.test(m.type) ? (diary.note('the TV said no', { ...m, requestId: undefined, media: undefined }), no(new Error(m.type))) : ok(m); }); this.send(to, ns, { ...data, requestId: id }); }); }
@@ -227,4 +245,4 @@ class Caster {
   end() { clearInterval(this.poll); this.door?.close(); this.door = null; this.session = null; }
   async stop() { const s = this.session; if (!s) return; this.end(); await s.stop(); }
 }
-module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, ownWords, diary, Caster, pack, unpack, Door, devices };
+module.exports = { heard, ways, reach, lost, scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, ownWords, diary, Caster, pack, unpack, Door, devices };

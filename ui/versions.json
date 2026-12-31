@@ -1,5 +1,42 @@
 [
  {
+  "v": "1.59.8",
+  "on": "2026-12-31T05:28:13Z",
+  "notes": [
+   "# Fix",
+   "- Casting",
+   "-- When a TV is in the list but does not answer, Couchside now tries every address the TV has, over every connection this PC has, and gives a TV that is waking up more time. Before, it tried one address once",
+   "-- When it still cannot connect, the message says what is most likely in the way, such as a VPN",
+   "# Couchside 1.59.7",
+   "# New",
+   "- YouTube",
+   "-- Hide a whole channel: nothing from it shows up in rows, in search or in Continue watching. Dislike one of its videos and choose Hide in the message, or open the channel and choose Hide this channel",
+   "-- With the controller, hold LT on a video to hide its channel. A short press still dislikes only that video",
+   "-- Hidden channels are listed in Settings, YouTube, with a button to show each one again",
+   "- Settings, Controls",
+   "-- How Couchside and Controller Companion share the controller, and how to get your mouse back, with a button that goes to the desktop",
+   "# Couchside 1.59.6",
+   "# Fix",
+   "- YouTube",
+   "-- A video you disliked no longer comes back in any row: new videos from channels you follow, trending, the rows from your YouTube account, Continue watching and the videos beside the one you are watching. Taking the dislike off brings it back",
+   "-- Press dislike and the video leaves the row right away",
+   "-- Couchside remembers 1,500 likes and dislikes. It was 500, and older ones were forgotten",
+   "# Couchside 1.59.5",
+   "# New",
+   "- Small window",
+   "-- Use it with the controller: press in the left stick to hop to it. A pauses and plays, left and right skip 10 seconds, Y makes it big again and X closes it. B, or the left stick again, takes you back to the menus",
+   "-- The window tells you about the button when it opens, and shows what each button does while you are in it",
+   "# Couchside 1.59.4",
+   "# Improved",
+   "- Player",
+   "-- A copy that does not answer within 15 seconds makes room for the next one, when there is one. Before, it could take 40 seconds",
+   "-- Couchside keeps a small log on this PC of how long each step of a start takes. No links, titles or sign-ins are in it",
+   "# Fix",
+   "- Xbox controller",
+   "-- A stick that rests a little off the middle no longer takes the mouse away"
+  ]
+ },
+ {
   "v": "1.59.7",
   "on": "2026-12-31T05:01:09Z",
   "notes": [
