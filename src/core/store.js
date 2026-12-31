@@ -88,11 +88,11 @@ class Store {
     return Object.values(this.profile(id).progress).filter(r => r.kind === 'title' && r.video && !r.next && r.duration && r.time / r.duration > 0.9).sort((a, b) => b.at - a.at).slice(0, 25);
   }
   queueNext(id, key, video) { const r = this.profile(id)?.progress[key]; if (!r) return; Object.assign(r, { video, next: true, time: 0, duration: 0 }); this.soon(); }
-  // what: {key, kind:'title'|'youtube', item|video}; value 1 likes, -1 dislikes, 0 clears
+  // what: {key, kind:'title'|'youtube'|'channel', item|video|channel}; value 1 likes, -1 dislikes, 0 clears
   rate(id, what, value) {
     const p = this.profile(id), all = p.ratings ||= {}; delete all[what.key];
     if (value === 1 || value === -1) all[what.key] = { ...what, value, at: Date.now() };
-    const old = Object.values(all).sort((a, b) => b.at - a.at).slice(1500); for (const r of old) delete all[r.key];
+    const old = Object.values(all).filter(r => r.kind !== 'channel').sort((a, b) => b.at - a.at).slice(1500); for (const r of old) delete all[r.key];
     this.save(); return all[what.key]?.value || 0;
   }
   // Real seconds spent watching, kept per day so the totals follow the calendar

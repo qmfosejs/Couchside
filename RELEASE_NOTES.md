@@ -1,3 +1,13 @@
+Couchside 1.59.7
+
+New
+- YouTube
+  - Hide a whole channel: nothing from it shows up in rows, in search or in Continue watching. Dislike one of its videos and choose Hide in the message, or open the channel and choose Hide this channel
+  - With the controller, hold LT on a video to hide its channel. A short press still dislikes only that video
+  - Hidden channels are listed in Settings, YouTube, with a button to show each one again
+- Settings, Controls
+  - How Couchside and Controller Companion share the controller, and how to get your mouse back, with a button that goes to the desktop
+
 Couchside 1.59.6
 
 Fix

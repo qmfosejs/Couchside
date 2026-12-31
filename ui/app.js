@@ -230,7 +230,9 @@ function go(id) {
   ({ home: () => browsePage(), series: () => browsePage('series'), movie: () => browsePage('movie'), live: livePage, sports: sportsPage, youtube: youtubePage, music: () => tunes.page(main), twitch: () => streams.page(main), list: listPage, downloads: () => dls.page(main), watched: () => seen.page(main), friends: () => party.friendsPage(main), calendar: () => { const t = browseToken; calendarPage({ main, searchBar, open: i => details(i), alive: () => t === browseToken, changed: notes.refresh }); }, service: servicePage, history: historyPage, connections: connectionsPage, search: searchPage, settings: settingsPage })[id]();
   if (id !== 'search') document.querySelector(`[data-tab=${id}]`)?.focus({ preventScroll: true });
 }
+let holding = null; // the video whose dislike button is held down: that means its whole channel
 onAction((a, again) => {
+  if (a === 'lt' && me && !document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar')) { if (!again) { const c = document.activeElement?.closest?.('.clipcard'); holding = c?.hideIt ? { go: c.hideIt, at: Date.now() } : null; } else if (holding && Date.now() - holding.at > 750) { const x = holding; holding = null; x.go(); return true; } else if (holding) return true; }
   if (['x', 'lt', 'rt', 'view', 'r3'].includes(a) && me && !document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar') && cardAction(a, again)) return true;
   if (!me || document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar')) return false;
   if (a === 'back') { if (sheetStack.length) sheetStack.at(-1)(); else if (page !== 'home') go('home'); else whoPage(); return true; }
@@ -256,7 +258,8 @@ const UP = { icon: 'up', on: 'Liked. Press to undo', off: 'Like: recommend more 
 function rateButtons(what, cls) {
   const make = value => { const b = h('button', { class: `${cls} rate-${value > 0 ? 'up' : 'down'}`, tabindex: cls === 'tool' ? '-1' : '0', onclick: guard(async () => {
     const w = what(), now = await call('rate', w, ratings[w.key] === value ? 0 : value); if (now) ratings[w.key] = now; else delete ratings[w.key]; draw();
-    toast(now > 0 ? 'Liked. Expect more like this' : now < 0 ? 'Disliked. Expect less like this' : 'Rating removed');
+    const v = w.video; if (now < 0 && v?.channelId && !kid && !ratings['channel|' + v.channelId]) toast('Disliked. Expect less like this', () => hideChannel({ id: v.channelId, name: v.channel }), `Hide ${v.channel || 'this channel'}`);
+    else toast(now > 0 ? 'Liked. Expect more like this' : now < 0 ? 'Disliked. Expect less like this' : 'Rating removed');
     const card = now && (b.closest('.recs') || now < 0 && b.closest('[data-offers]')) && b.closest('.rated,.clipcard'); if (card && now < 0) { const sec = card.closest('.row'); card.remove(); if (!sec.querySelector('.rated,.clipcard')) sec.remove(); }
   }) }); return b; };
   const up = make(1), down = make(-1), one = (b, on, l) => { b.replaceChildren(icon(l.icon)); b.classList.toggle('on', on); b.title = on ? l.on : l.off; b.setAttribute('aria-label', l.icon === 'up' ? 'Like' : 'Dislike'); b.setAttribute('aria-pressed', String(on)); };
@@ -265,6 +268,13 @@ function rateButtons(what, cls) {
 }
 const slim = ({ id, title, channel, channelId, thumb, length, duration }) => ({ id, title, channel, channelId, thumb, length, duration });
 const rateVideo = (get, cls) => rateButtons(() => { const v = get(); return v && { key: videoRef(v.id), kind: 'youtube', video: slim(v) }; }, cls);
+// Nothing from this channel is offered again. What is on the page goes too, and comes back with an undo
+const hideChannel = guard(async c => {
+  await call('hideChannel', c, true); ratings['channel|' + c.id] = -1; follows = follows.filter(f => f.id !== c.id);
+  const gone = [...document.querySelectorAll('.clipcard')].filter(x => x.dataset.ch === c.id && !x.closest('.channel-sheet,[data-keeps]')).map(x => [x, x.parentElement, x.nextElementSibling]), was = document.activeElement?.closest('.clipcard'), near = gone.some(g => g[0] === was) && [...was.parentElement.children].find(x => x.matches('.clipcard') && x.dataset.ch !== c.id);
+  for (const [x] of gone) x.remove(); near?.querySelector?.('button')?.focus({ preventScroll: true });
+  toast(`${c.name || 'This channel'} is hidden`, guard(async () => { await call('hideChannel', c, false); delete ratings['channel|' + c.id]; for (const [x, box, next] of gone.reverse()) if (box.isConnected) box.insertBefore(x, next?.parentElement === box ? next : null); }));
+});
 const pickCard = i => h('div', { class: 'rated' }, posterCard(i), h('div', { class: 'tools' }, rateButtons(() => ({ key: i.ref, kind: 'title', item: i }), 'tool').els));
 // A recommended title or video with a way to say no. The row closes the gap, and the taste of this profile learns from it
 function skippable(card, what, name) {
@@ -298,7 +308,7 @@ function askToEdit(then, sub = false) {
 }
 function laterRow() {
   const slot = h('div', { id: 'later-row' });
-  slot.refresh = () => call('youtubeLater').then(vs => slot.replaceChildren(...vs.length ? [row('Watch Later', vs.map(v => videoCard(v)))] : [])).catch(() => { });
+  slot.refresh = () => call('youtubeLater').then(vs => slot.replaceChildren(...vs.length ? [row('Watch Later', vs.map(v => { const c = videoCard(v); c.dataset.keeps = ''; return c; }))] : [])).catch(() => { });
   slot.refresh(); return slot;
 }
 
@@ -324,9 +334,10 @@ function openChannel(c) {
   const before = document.activeElement, body = h('div', { class: 'page channel' }), sheet = h('div', { class: 'sheet channel-sheet', role: 'dialog', 'aria-label': c.name || 'Channel' }, h('button', { class: 'icon close', 'aria-label': 'Back', onclick: () => close() }, icon('back')), body);
   const close = () => { sheet.remove(); sheetStack = sheetStack.filter(x => x !== close); if (before?.isConnected) before.focus(); }; sheetStack.push(close); document.body.append(sheet);
   const chanSub = subButtons(), top = h('header', { class: 'channel-top' }), out = h('div', { class: 'channel-out' }), tabs = h('div', { class: 'seasons', role: 'group', 'aria-label': 'Parts of this channel' }), look = searchBar(`Search ${c.name || 'this channel'}`, async (q, fresh) => { if (!q) return show(tab); mark(null); await fill(() => call('youtubeChannel', c.id, 'search', q), r => r.videos, `Nothing on ${c.name} matches “${q}”.`, fresh); }, false, null, null, 'youtube'); let tab = 'videos', run = 0, drawn = false;
+  const hideBtn = h('button', { class: 'btn quiet', id: 'hide-channel', onclick: guard(async () => { if (ratings['channel|' + c.id]) { await call('hideChannel', { id: c.id, name: c.name }, false); delete ratings['channel|' + c.id]; toast(`${c.name} can show up again`); } else await hideChannel({ id: c.id, name: c.name }); hideWord(); }) }), hideWord = () => { hideBtn.textContent = ratings['channel|' + c.id] ? 'Show this channel again' : 'Hide this channel'; };
   const mark = id => { for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.t === id)); }, grid = vs => h('div', { class: 'grid wide' }, vs.map(v => videoCard(v)));
   const head = r => { if (drawn || !r.name) return; drawn = true; c.name = r.name; if (r.id) c.id = r.id; look.querySelector('input').placeholder = `Search ${r.name}`; const pic = h('span', { class: 'channel-pic' }, (r.name[0] || '?').toUpperCase(), r.avatar && h('img', { src: r.avatar, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() })), subbed = yt.subscribed?.includes(c.id);
-    top.replaceChildren(...[r.banner && h('img', { class: 'channel-banner', src: r.banner, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() }), h('div', { class: 'channel-who' }, pic, h('div', {}, h('h1', {}, r.name), h('p', { class: 'note' }, [r.fans, subbed && 'You are subscribed on YouTube'].filter(Boolean).join('. '))), h('div', { class: 'channel-acts' }, chanSub.els))].filter(Boolean)); chanSub.set(c);
+    top.replaceChildren(...[r.banner && h('img', { class: 'channel-banner', src: r.banner, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() }), h('div', { class: 'channel-who' }, pic, h('div', {}, h('h1', {}, r.name), h('p', { class: 'note' }, [r.fans, subbed && 'You are subscribed on YouTube'].filter(Boolean).join('. '))), h('div', { class: 'channel-acts' }, chanSub.els, hideBtn))].filter(Boolean)); chanSub.set(c); hideWord();
     const has = n => !r.tabs.length || r.tabs.includes(n); tabs.replaceChildren(...[['videos', 'Videos', true], ['live', 'Live', r.tabs.includes('Live')], ['playlists', 'Playlists', has('Playlists')]].filter(x => x[2]).map(([id, l]) => h('button', { 'data-t': id, onclick: () => { look.querySelector('input').value = ''; show(id); } }, l))); mark(tab); };
   async function fill(ask, pick, none, fresh = () => true) { const mine = ++run; out.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8))); try { const r = await ask(); if (mine !== run || !fresh() || !sheet.isConnected) return; head(r); const l = pick(r); out.replaceChildren(l.length ? grid(l) : h('p', { class: 'note' }, none)); } catch (e) { if (mine === run) out.replaceChildren(h('p', { class: 'note' }, e.message), h('button', { class: 'btn', onclick: () => show(tab) }, 'Try again')); } }
   async function show(id) { tab = id; mark(id); if (id !== 'playlists') return fill(() => call('youtubeChannel', c.id, id), r => r.videos, id === 'live' ? 'No live streams here.' : 'No videos here yet.'); const mine = ++run; out.replaceChildren(h('div', { class: 'grid wide' }, ghosts(true, 8)));
@@ -341,9 +352,10 @@ function videoCard(v, { onRemove, progress, from = 'Continue watching' } = {}) {
   if (v.length || v.live) pic.append(h('span', { class: 'len' }, v.live ? 'Live' : v.length));
   if (pct) pic.append(bar(pct));
   const fb = followButton({ id: v.channelId, name: v.channel });
-  return h('div', { class: 'clipcard' }, h('button', { onclick: () => watchYouTube(v, v.resume ?? (v.watched && v.duration ? v.duration * v.watched / 100 : 0)) }, pic,
+  const card = h('div', { class: 'clipcard', 'data-ch': v.channelId || '' }, h('button', { onclick: () => watchYouTube(v, v.resume ?? (v.watched && v.duration ? v.duration * v.watched / 100 : 0)) }, pic,
     h('div', { class: 'under' }, h('b', {}, v.title), h('span', {}, between([channelName(v), v.published || v.views])), videoStars(v.id))),
     onRemove && h('button', { class: 'corner', 'aria-label': `Remove ${v.title} from ${from}`, onclick: onRemove }, icon('x')), h('div', { class: 'tools' }, saveButtons(() => v, 'tool').els), fb);
+  if (v.channelId && !kid) card.hideIt = () => hideChannel({ id: v.channelId, name: v.channel }); return card;
 }
 function continueCard(r, refresh) {
   const remove = guard(async () => { await call('forgetProgress', r.key); refresh(); });
@@ -455,7 +467,7 @@ function connectionsPage() {
   main.append(h('div', { class: 'page', id: 'connections' }, h('h1', {}, 'Connections'), verdict, h('div', { class: 'actions' }, again), lines, past)); run();
 }
 // ---------- YouTube history ----------
-const historyCard = (v, gone) => { const c = videoCard(v, { from: 'history', onRemove: guard(async () => { await call('youtubeForget', v.id); c.remove(); gone?.(); }) }); return c; };
+const historyCard = (v, gone) => { const c = videoCard(v, { from: 'history', onRemove: guard(async () => { await call('youtubeForget', v.id); c.remove(); gone?.(); }) }); c.dataset.keeps = ''; return c; };
 function historyRow() {
   const slot = h('div', { id: 'history-row' });
   slot.refresh = () => call('youtubeHistory', '', 30).then(r => slot.replaceChildren(row('History', r.videos.length ? r.videos.map(v => historyCard(v, slot.refresh)) : [h('p', { class: 'note' }, 'YouTube videos you watch in Couchside show up here.')], h('button', { class: 'btn quiet small', onclick: () => go('history') }, 'See all and search')))).catch(() => { });
@@ -706,7 +718,7 @@ function searchPage() {
 async function listPage() {
   const list = await call('myList').catch(() => []);
   if (page !== 'list') return;
-  main.append(h('div', { class: 'page' }, h('h1', {}, 'My list'), ...list.length ? [['Shows', x => ['series', 'anime'].includes(x.type)], ['Movies', x => x.type === 'movie'], ['YouTube videos', x => x.kind === 'youtube'], ['Live channels', x => x.live], ['More', x => x.kind !== 'youtube' && !x.live && !['series', 'anime', 'movie'].includes(x.type)]].map(([label, is]) => [label, list.filter(is)]).filter(([, l]) => l.length).map(([label, l]) => row(label, l.map(x => x.kind === 'youtube' ? videoCard(x.video) : x.live ? liveCard(x) : posterCard(x)))) : [h('div', { class: 'empty' }, h('p', { class: 'note' }, 'Open any show or movie and choose “Add to my list” to keep it here. For YouTube, point at a video and press the plus button.'))]));
+  main.append(h('div', { class: 'page', 'data-keeps': '' }, h('h1', {}, 'My list'), ...list.length ? [['Shows', x => ['series', 'anime'].includes(x.type)], ['Movies', x => x.type === 'movie'], ['YouTube videos', x => x.kind === 'youtube'], ['Live channels', x => x.live], ['More', x => x.kind !== 'youtube' && !x.live && !['series', 'anime', 'movie'].includes(x.type)]].map(([label, is]) => [label, list.filter(is)]).filter(([, l]) => l.length).map(([label, l]) => row(label, l.map(x => x.kind === 'youtube' ? videoCard(x.video) : x.live ? liveCard(x) : posterCard(x)))) : [h('div', { class: 'empty' }, h('p', { class: 'note' }, 'Open any show or movie and choose “Add to my list” to keep it here. For YouTube, point at a video and press the plus button.'))]));
 }
 
 // ---------- details ----------
@@ -933,11 +945,12 @@ function youtubeSection() {
   const importRow = () => h('div', { class: 'actions' }, btn('Import subscriptions file', async () => { const n = await call('youtubeImport'); if (n === null) return; toast(n === 1 ? 'Following 1 more channel' : `Following ${n} more channels`); await again(); }),
     follows.length ? h('span', { class: 'note' }, follows.length === 1 ? `Following ${follows[0].name}` : `Following ${follows.length} channels in Couchside`) : null,
     follows.length ? h('button', { class: 'btn quiet', onclick: () => confirmBox('Stop following all channels?', 'This only affects Couchside. Your YouTube subscriptions stay as they are.', 'Stop following', async () => { await call('unfollowAll'); await again(); }) }, 'Stop following all') : null);
+  const hidden = h('div', { id: 'hidden-channels' }), drawHidden = l => hidden.replaceChildren(...l.length ? [h('h3', {}, 'Hidden channels'), h('p', { class: 'note' }, 'Nothing from these channels shows up in rows or in search.'), ...l.map(c => h('div', { class: 'line' }, h('b', {}, c.name || 'A channel without a name'), h('button', { class: 'btn small', 'aria-label': `Show ${c.name} again`, onclick: guard(async () => { drawHidden(await call('hideChannel', c, false)); delete ratings['channel|' + c.id]; }) }, 'Show again')))] : []); call('hiddenChannels').then(drawHidden).catch(() => { });
   function draw() {
     const kids = [h('h2', {}, `YouTube for ${me.name}`)], p = yt.problem;
     if (ytSigned && p?.code === 'api-off') kids.push(h('p', { class: 'note' }, 'You are connected, with one step left. Open the page, choose Enable, wait a minute, then check again.'), h('div', { class: 'actions' }, btn('Open the page', () => call('googlePage', 'api'), true), btn('Check again', async () => { await call('youtubeRecheck'); await again(); })));
     else if (ytSigned) kids.push(h('p', { class: 'note' }, p ? p.message : `Connected. ${yt.subscribed?.length || 0} subscriptions, only in this profile. Videos play here in Couchside.`), h('div', { class: 'actions' }, ['expired', 'refused'].includes(p?.code) && btn('Connect again', connect, true), ['expired', 'refused'].includes(p?.code) && btn('Signed out every week?', async () => weekly()), btn('Disconnect YouTube', async () => { await call('youtubeSignOut'); toast('YouTube disconnected'); await again(); })));
-    else if (phone) return sec.replaceChildren(kids[0], h('p', { class: 'note' }, 'To use your own YouTube account, connect it in Couchside on your PC, then connect this phone to the PC. It comes across by itself. Until then, follow channels here with the Follow button under any video.'));
+    else if (phone) return sec.replaceChildren(kids[0], h('p', { class: 'note' }, 'To use your own YouTube account, connect it in Couchside on your PC, then connect this phone to the PC. It comes across by itself. Until then, follow channels here with the Follow button under any video.'), hidden);
     else kids.push(h('p', { class: 'note' }, 'You do this once per profile. Use a computer browser signed in to the YouTube account this profile should use.'),
       h('ol', { class: 'steps' },
         h('li', {}, h('p', {}, 'Create your key. On Google’s page, make a new project, keep “Desktop app”, turn off the AI agent option, choose Continue, then Download JSON.'), btn('Open Google', () => call('googlePage', 'client'), !yt.hasClient)),
@@ -945,7 +958,7 @@ function youtubeSection() {
         h('li', {}, h('p', {}, 'Turn on YouTube for that key. Choose Enable on the page that opens.'), btn('Open the page', () => call('googlePage', 'api'))),
         h('li', {}, h('p', {}, 'Approve Couchside in your browser. This step only lets it view your account.'), h('button', { class: yt.hasClient ? 'btn main' : 'btn', disabled: !yt.hasClient, onclick: go1(connect) }, 'Connect YouTube'))));
     kids.push(err, h('p', { class: 'note' }, 'You can also bring in channels from a Google Takeout file (subscriptions.csv), with no account connected.'), importRow());
-    sec.replaceChildren(...kids);
+    sec.replaceChildren(...kids, hidden);
   }
   draw(); again(); return sec;
 }

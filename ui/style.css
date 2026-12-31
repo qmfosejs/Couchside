@@ -554,3 +554,5 @@ body.pad,body.pad *{cursor:none!important}
 
 /* The controller is in the small window: the menus step back */
 body.in-small #app{opacity:.45;transition:opacity .15s}
+#companion-help .help-list{margin:.6em 0 1em;padding-left:1.2em;max-width:70ch;display:grid;gap:.5em;line-height:1.5}
+#companion-help{margin-bottom:26px}
