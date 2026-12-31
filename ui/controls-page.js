@@ -36,7 +36,7 @@ export function controlsSections({ full, modal, picture, changed }) {
     h('ul', { class: 'help-list' },
       h('li', {}, h('b', {}, 'To use a real mouse: '), 'let go of the controller. The mouse works again right away.'),
       h('li', {}, h('b', {}, 'To use the controller as a mouse outside Couchside: '), 'go to the desktop, with the button here or the screen button at the top right. Controller Companion takes over there. When you open Couchside again, the controller is back in Couchside.'),
-      h('li', {}, h('b', {}, 'To reach the small window: '), 'press in the left stick.'),
+      h('li', {}, h('b', {}, 'To reach what is playing: '), 'press in the left stick. It goes to the small window, to the controls while you cast, or to the music player at the bottom. Press it again to go back.'),
       h('li', {}, h('b', {}, 'To let Controller Companion move the mouse over Couchside too: '), 'turn off “Full screen with the controller” above, and leave full screen.')),
     h('div', { class: 'actions' }, h('button', { class: 'btn', id: 'let-go', onclick: () => call('toDesktop').catch(e => toast(e.message)) }, 'Go to the desktop')));
   const list = () => { const out = pad.querySelector('.pad-list'); if (!out || !c) return; out.replaceChildren(...!mode ? [h('p', { class: 'note' }, 'These buttons always do the same while you browse. Choose Shows and movies or YouTube videos above to change what buttons do there.')] : [h('h3', {}, 'Change a button'), h('ul', { class: 'key-list' }, Object.entries(c.pad[mode]).map(([b, d]) => h('li', {}, h('span', {}, wordFor(d)), h('button', { class: 'key', 'data-button': b, 'aria-label': `${BUTTONS[b]}: ${wordFor(d)}. Change`, onclick: () => askButton(b) }, h('kbd', {}, b === 'r3' ? 'Stick' : BUTTONS[b])))))]); };

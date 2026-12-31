@@ -40,7 +40,7 @@ let me = null, page = 'home', main = null, sheetStack = [], browseToken = 0, fol
 const listeners = {};
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
 window.couchside.on((name, data) => listeners[name]?.(data));
-if (!phone) watchSmall(); listeners['mini-gone'] = leaveSmall;
+if (!phone) watchSmall(() => { if (tvBtn.style.display === 'none') return false; tvBtn.click(); return true; }); listeners['mini-gone'] = leaveSmall;
 listeners.away = on => { setAway(on); if (on) leaveSmall(); liveAway(on); document.documentElement.classList.toggle('asleep', !!on); }; listeners.place = () => placeChanged(); if (location.hash === '#test') window.tryLive = tryLive; listeners['timer-menu'] = () => stopTimer.openTimer(modal);
 listeners.mini = m => {
   document.body.classList.toggle('mini-yt', m.on && m.youtube);
@@ -63,6 +63,7 @@ const tvBtn = h('button', { class: 'btn small tv-chip', style: { display: 'none'
 // The video plays in Couchside, where ads are blocked, and only its picture and sound go to the TV (tube-cast.js). Never YouTube's own app on the TV, which shows ads
 const TUBE_TV = true;
 let ytTv = null, onTvStatus = null; // the TV that plays the YouTube video, while one does
+listeners['cast-away'] = name => toast(`Still playing on ${name}${[...navigator.getGamepads()].some(Boolean) ? '. Press in the left stick for its controls' : ''}`, () => tvBtn.click(), 'Show controls');
 listeners['cast-status'] = s => { onTvStatus?.(s); const on = !s.gone && (s.state !== 'IDLE' || !s.why); tvBtn.style.display = on ? '' : 'none'; if (on) tvBtn.replaceChildren(icon('cast'), `${s.state === 'PAUSED' ? 'Paused' : 'Playing'} on ${s.device}`); };
 listeners.timer = stopTimer.setUntil; call('stopTimer').then(stopTimer.setUntil);
 listeners['time-up'] = () => { closeSheets(); stopTimer.touchGrass(modal); };

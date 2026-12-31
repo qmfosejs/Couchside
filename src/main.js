@@ -390,7 +390,7 @@ const buildApi = () => ({
   castStop: () => handover ? null : (shared.api.tvSubsStop(), tvVideo) ? stopTvVideo() : caster.stop(),
   castShow() { if (!stage) { if (tvVideo) emit('yt-tv-show'); return; } stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
   async browseWhilePlaying(where) {
-    if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); return true; }
+    if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); emit('cast-away', caster.session.device?.name || 'the TV'); return true; }
     if (profile().pip === false || !await mini.open(true, true)) { if (where) emit('goto', where); return false; }
     ui.webContents.focus(); if (where) emit('goto', where); return true;
   },

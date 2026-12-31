@@ -1,3 +1,11 @@
+Couchside 1.62
+
+New
+- Xbox controller
+  - Press in the left stick to go straight to whatever is playing: the controls while you cast, the small window, or the music player at the bottom. Press it again in the small window or the music player to go back to where you were
+- Casting
+  - Leaving the controls while the TV plays now says so, with a button that brings them back. Before, a movie's own page could cover the only way back
+
 Couchside 1.61.2
 
 Fix

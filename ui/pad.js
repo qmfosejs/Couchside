@@ -1,7 +1,7 @@
 // The controller: a drawing that shows what every button does, and the small reminders at the bottom while browsing with one.
 import { h } from './lib.js';
 const MODES = {
-  browse: ['Browsing', { LT: 'Dislike, hold: hide', RT: 'Like', LB: 'Tab to the left', RB: 'Tab to the right', View: 'Follow the channel|or all episodes', Menu: 'Settings', X: 'Add to My list', Y: 'Search', B: 'Go back', A: 'Open or play', L: 'Move around|Press: small window', D: 'Move around', R: 'Scroll the page|Press in: remove' }],
+  browse: ['Browsing', { LT: 'Dislike, hold: hide', RT: 'Like', LB: 'Tab to the left', RB: 'Tab to the right', View: 'Follow the channel|or all episodes', Menu: 'Settings', X: 'Add to My list', Y: 'Search', B: 'Go back', A: 'Open or play', L: 'Move around|Press: what is playing', D: 'Move around', R: 'Scroll the page|Press in: remove' }],
   show: ['Shows and movies', { LT: 'Back 1 minute', RT: 'Ahead 1 minute', LB: 'Back 10 seconds', RB: 'Ahead 10 seconds', Menu: 'Full screen', Y: 'Sound and subtitles', B: 'Back to the menus', A: 'Pause or play', L: 'Choose a button', D: 'Choose a button' }],
   youtube: ['YouTube videos', { LT: 'Back 1 minute', RT: 'Ahead 1 minute', LB: 'Back 10 seconds', RB: 'Ahead 10 seconds', X: 'Sidebar|Again: hide it', Y: 'Full screen', B: 'Back to the menus', A: 'Pause or play', L: 'Move in the sidebar', D: 'Move in the sidebar' }],
 };
