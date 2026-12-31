@@ -2,14 +2,15 @@
 // Saved data from any older Couchside becomes what this one needs, step by step, whatever versions were skipped.
 // Every numbered form of the data has a file of its own. The file of the form before is never written to again: it is the way back,
 // and an older Couchside opens it by itself. It is deleted after 30 days.
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), vault = require('./vault');
 const KEEP = 30 * 864e5;
 
 // 1.26 gave every page a few rows to start with. An older arrangement is kept to go back to, and what was hidden on purpose stays hidden
 function tidyRows(data) { for (const p of data.profiles) { if (p.rowsV >= 2) continue; p.rowsV = 2; const old = p.rows; if (!old || !Object.keys(old).length) continue; p.rowsOld = old; p.rows = {}; for (const [page, l] of Object.entries(old)) { const off = (l.off || []).filter(x => /^(couch|services|continue|mine:.*)$/.test(x)); if (off.length) p.rows[page] = { order: [], off, on: [] }; } } }
 // In order. A step may run twice without harm, and only ever adds or rearranges
 const STEPS = [
-  { to: 2, what: 'page rows, and a file of its own', up: tidyRows }
+  { to: 2, what: 'page rows, and a file of its own', up: tidyRows },
+  { to: 3, what: 'add-on links with settings in them are locked (vault.js), which an older Couchside cannot read', up() { } }
 ];
 const LATEST = STEPS.at(-1).to;
 const fileOf = (first, n) => n === 1 ? first : first.replace(/(\.json)?$/, `-${n}.json`);
@@ -25,8 +26,8 @@ function writeWhole(file, text) { fs.mkdirSync(path.dirname(file), { recursive: 
 function setAside(file, text) { const base = `${file}.damaged`, m = mark(text).slice(0, 8), to = `${base}-${m}`; if (!fs.existsSync(to)) writeWhole(to, text); return to; }
 // One form of the data: the file, or its copy of the day before when the file is not whole
 function readForm(file) {
-  const text = readText(file); if (text !== null) { const data = parse(text); if (data) return { data, text }; setAside(file, text); }
-  const b = readText(file + '.bak'), data = b !== null && parse(b); return data ? { data, text: b, restored: true } : text !== null ? { data: null, broken: true } : null;
+  const text = readText(file); if (text !== null) { const data = vault.read(parse(text)); if (data) return { data, text }; setAside(file, text); }
+  const b = readText(file + '.bak'), data = b !== null && vault.read(parse(b)); return data ? { data, text: b, restored: true } : text !== null ? { data: null, broken: true } : null;
 }
 // Runs only the steps that are still missing. The original is not touched
 function climb(data, steps = STEPS) { const d = structuredClone(data); let v = Number.isInteger(d.version) && d.version > 0 ? d.version : 1; for (const s of steps) if (v < s.to) { s.up(d); v = s.to; } d.version = v; return d; }
@@ -48,14 +49,14 @@ function join(now, old, had) {
 
 // first: the file of the first form. → { file, data, restored, fresh, upgraded, joined }
 function open(first, { now = Date.now(), steps = STEPS } = {}) {
-  const latest = steps.at(-1).to, file = fileOf(first, latest), own = readForm(file); let from = null, was = null;
-  for (let n = latest - 1; n >= 1 && !was; n--) { const f = fileOf(first, n); let x = null; try { x = readForm(f); } catch (e) { if (!own?.data) throw e; continue; } if (x?.data) { was = x; from = f; } }
+  const latest = steps.at(-1).to, file = fileOf(first, latest), own = readForm(file); let from = null, was = null, hurt = false;
+  for (let n = latest - 1; n >= 1 && !was; n--) { const f = fileOf(first, n); let x = null; try { x = readForm(f); } catch (e) { if (!own?.data) throw e; continue; } if (x?.broken) hurt = true; if (x?.data) { was = x; from = f; } }
   const start = (x, extra) => { const data = climb(x.data, steps); data.upgrade = { at: now, from: path.basename(from), mark: mark(x.text), had: { addons: x.data.addons.map(a => short(a.url)), profiles: x.data.profiles.map(p => p.id), keys: [x.data.authKey, ...x.data.profiles.map(p => p.google)].filter(Boolean).map(short) } }; return { file, data, restored: !!x.restored, upgraded: true, ...extra }; };
   if (own?.data) {
     const u = own.data.upgrade; if (was && u?.from === path.basename(from) && !was.restored && mark(was.text) !== u.mark) { const j = start(was); return { ...j, data: { ...join(own.data, j.data, u.had || { addons: [], profiles: [] }), version: latest, upgrade: j.data.upgrade }, restored: !!own.restored, joined: true }; }
     return { file, data: own.data, restored: !!own.restored, upgraded: false };
   }
-  if (was) return { ...start(was), restored: !!own?.broken || !!was.restored };
+  if (was) return { ...start(was), restored: !!own?.broken || !!was.restored || hurt };
   return { file, data: null, restored: false, fresh: !own?.broken };
 }
 // The way back is over after 30 days: the older files go, and only then

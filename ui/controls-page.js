@@ -6,7 +6,7 @@ const PLACES = [['watch', 'While you watch shows and movies'], ['card', 'On a po
 const FIXED = [['Space', 'Pause or play'], ['Arrows', 'Move around. While the controls are hidden, left and right jump 10 seconds'], ['Enter', 'Open or press'], ['Esc', 'Go back']], SHOWN = { ' ': 'Space', '=': '+', Delete: 'Del', PageUp: 'Page up', PageDown: 'Page down' }, cap = k => h('kbd', {}, k === null ? 'None' : SHOWN[k] || (k.length === 1 ? k.toUpperCase() : k));
 export const wordFor = w => WORDS[w] || w;
 // modal: the app's own dialog. changed: after every change
-export function controlsSections({ modal, picture, changed }) {
+export function controlsSections({ full, modal, picture, changed }) {
   const keys = h('section', { id: 'key-settings', 'data-g': 'controls' }), mouse = h('section', { id: 'mouse-settings', 'data-g': 'controls' }), pad = h('section', { id: 'pad-settings', 'data-g': 'controls' }); let c = null, mode = 'show', shown = null;
   const save = async (x, back) => { const r = await call('controlsSet', x); c = r.now; known(c); draw(); changed?.(c); if (r.lost) toast(`That key was “${wordFor(r.lost.what)}”. That one has no key now.`); document.querySelector(back)?.focus({ preventScroll: true }); };
   function askKey(place, what) {
@@ -26,8 +26,19 @@ export function controlsSections({ modal, picture, changed }) {
     const sw = (id, t, note) => h('div', { class: 'switch-line' }, h('div', {}, h('b', {}, t), h('p', { class: 'note' }, note)), h('button', { class: 'toggle', role: 'switch', 'data-mouse': id, 'aria-label': t, 'aria-checked': String(c.mouse[id]), onclick: () => save({ mouse: id, on: !c.mouse[id] }, `[data-mouse=${id}]`).catch(x => toast(x.message)) }));
     mouse.replaceChildren(h('h2', {}, 'Mouse'), sw('click', 'Click the picture to pause', 'For shows and movies. A double click always goes to full screen and back.'), sw('wheel', 'Scroll wheel changes the volume', 'While a show or movie plays.'), h('p', { class: 'note' }, 'The side buttons of the mouse go back and forward.'));
     const mine = shown || (shown = picture(m => { if (m === 'browse') { mode = null; } else mode = m === 'youtube' ? 'youtube' : 'show'; list(); })); shown.relabel?.(c);
-    if (!pad.firstChild) pad.append(h('h2', {}, 'Xbox controller'), mine, h('div', { class: 'pad-list' })); list();
+    if (!pad.firstChild) pad.append(h('h2', {}, 'Xbox controller'), full ? fullLine() : '', full ? companion() : '', mine, h('div', { class: 'pad-list' })); list();
   }
+  // Said by name, because that is what people look for when a press counts twice
+  const fullLine = () => { const b = h('button', { class: 'toggle', role: 'switch', id: 'pad-full', 'aria-label': 'Full screen with the controller', 'aria-checked': String(full.on()), onclick: async () => { try { await full.set(!full.on()); b.setAttribute('aria-checked', String(full.on())); } catch (e) { toast(e.message); } } }); return h('div', { class: 'switch-line' }, h('div', {}, h('b', {}, 'Full screen with the controller'), h('p', { class: 'note' }, 'Couchside fills the screen as soon as you use the controller, and stays that way. Turn this on if you use Controller Companion.')), b); };
+  // How two programs share one controller, and how to get the mouse back
+  const companion = () => h('div', { id: 'companion-help', class: 'key-group' }, h('h3', {}, 'Controller Companion and your mouse'),
+    h('p', { class: 'note' }, 'Controller Companion turns your controller into a mouse for the rest of Windows. Couchside understands the controller by itself, so it ignores the mouse while you hold a button or push a stick. That way a press never counts twice.'),
+    h('ul', { class: 'help-list' },
+      h('li', {}, h('b', {}, 'To use a real mouse: '), 'let go of the controller. The mouse works again right away.'),
+      h('li', {}, h('b', {}, 'To use the controller as a mouse outside Couchside: '), 'go to the desktop, with the button here or the screen button at the top right. Controller Companion takes over there. When you open Couchside again, the controller is back in Couchside.'),
+      h('li', {}, h('b', {}, 'To reach the small window: '), 'press in the left stick.'),
+      h('li', {}, h('b', {}, 'To let Controller Companion move the mouse over Couchside too: '), 'turn off “Full screen with the controller” above, and leave full screen.')),
+    h('div', { class: 'actions' }, h('button', { class: 'btn', id: 'let-go', onclick: () => call('toDesktop').catch(e => toast(e.message)) }, 'Go to the desktop')));
   const list = () => { const out = pad.querySelector('.pad-list'); if (!out || !c) return; out.replaceChildren(...!mode ? [h('p', { class: 'note' }, 'These buttons always do the same while you browse. Choose Shows and movies or YouTube videos above to change what buttons do there.')] : [h('h3', {}, 'Change a button'), h('ul', { class: 'key-list' }, Object.entries(c.pad[mode]).map(([b, d]) => h('li', {}, h('span', {}, wordFor(d)), h('button', { class: 'key', 'data-button': b, 'aria-label': `${BUTTONS[b]}: ${wordFor(d)}. Change`, onclick: () => askButton(b) }, h('kbd', {}, b === 'r3' ? 'Stick' : BUTTONS[b])))))]); };
   mode = null; learn().then(x => { if (!x) return; c = x; draw(); }); return [keys, mouse, pad];
 }

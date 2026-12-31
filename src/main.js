@@ -7,6 +7,7 @@ require('./core/inside').File.way = async (url, headers) => {
   for (let i = 0; i < 6; i++) { const next = await new Promise((ok, no) => { const q = net.request({ url, redirect: 'manual', credentials: 'omit' }), t = setTimeout(() => { q.abort(); no(new Error('slow')); }, 12000), end = x => { clearTimeout(t); try { q.abort(); } catch { } ok(x); }; for (const [k, v] of Object.entries(headers || {})) q.setHeader(k, v); q.setHeader('range', 'bytes=0-0'); q.on('redirect', (_s, _m, to) => end(to)); q.on('response', () => end(null)); q.on('error', e => { clearTimeout(t); no(e); }); q.end(); }); if (!next) return url; url = new URL(next, url).href; if (!/^https?:/.test(url)) return null; headers = null; }
   return url;
 }; // follows Windows proxy and certificate settings
+const vault = require('./core/vault'), { tell, plain } = require('./core/clean'); for (const k of ['error', 'warn', 'log']) { const say = console[k].bind(console); console[k] = (...a) => say(...a.map(plain)); } // nothing private in what Couchside prints either
 const createShared = require('./core/shared');
 const { Entry } = require('./core/entry'), { Owner } = require('./entry-owner');
 const updates = require('./updates'), firefox = require('./firefox'), cast = require('./cast'), sounds = require('./core/sounds'), { Remote } = require('./remote'), sync = require('./core/sync');
@@ -161,7 +162,9 @@ async function pickFile(title, name, ext, most = 5e6) {
 
 // Subtitles for a TV, with every time moved by so many seconds
 // ---- picture in picture ----
-const { WHO } = require('./embed'); let choosing = false; // a file picker is open, which also takes focus
+const { WHO } = require('./embed'); let spotify = null; // Spotify playlists, each profile with an account of its own
+const { PadFull } = require('./pad-full'); let padFull = null; // full screen with the controller
+let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
   setTimeout(() => {
     if (win.isDestroyed() || choosing || store.profile(shared.current)?.pip === false) return;
@@ -212,7 +215,7 @@ const buildApi = () => ({
   keepAwake(on) { if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; } },
   setStopTimer(m) { m = Number(m); if (!(m >= 0 && m <= 720)) throw new Error('Pick a time up to 12 hours.'); setStop(m); return stopAt; },
   stopTimer: () => stopAt,
-  ...parties.api, ...post.api,
+  ...parties.api, ...post.api, ...spotify.api,
   // An invite to the party that is on now, straight to one friend
   async postParty(key) { if (!parties.state()) await parties.api.partyHost(null); for (let i = 0; i < 24 && parties.state()?.reach === 'checking'; i++) await new Promise(r => setTimeout(r, 250)); if (parties.state()?.role !== 'host') throw new Error('Only the host can send invites.'); return post.api.postSend(key, { link: parties.party.link(0) }); },
   discordReady: () => !!discord?.has(),
@@ -418,22 +421,23 @@ const buildApi = () => ({
   },
 
   look(c) { const hex = x => /^#[0-9a-f]{6}$/i.test(x || ''); if (![c?.bar, c?.bg, c?.text].every(hex)) return; frame.look = { bar: c.bar, text: c.text }; ui.setBackgroundColor(c.bg); win.setBackgroundColor(c.bg); frame.update(); },
-  popOut: () => mini.open(true),
+  popOut: () => mini.open(true), miniPad: on => mini.byPad(on === true), miniDo: (cmd, arg) => { if (mini.padOn && ['toggle', 'skip', 'expand', 'close'].includes(cmd)) mini.command(cmd, arg); },
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  fullscreen: on => on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
+  padUsed: () => { mini.padAt = Date.now(); if (song.view?.webContents.isFocused() && !mini.music && frontView() === ui) ui.webContents.focus(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
 
 ipcMain.handle('api', async (e, method, args) => {
   if (e.senderFrame?.origin !== origin || (e.sender !== ui?.webContents && e.sender !== stage?.webContents) || !api || !Object.hasOwn(api, method)) return { error: 'Not allowed' };
   try { return { value: await shared.kids.guard(method, args, () => api[method](...args)) }; }
-  catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : err.message }; }
+  catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : tell(err.message) }; }
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
-let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); });
+let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) { mini.padAt = Date.now(); padFull.used(); } });
 ipcMain.on('yt-volume', (e, d) => { if (yt?.owns(e.sender)) yt.nudge(d > 0 ? .1 : -.1); });
-ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); win.setFullScreen(on); } });
+ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); on ? win.setFullScreen(true) : padFull.leave(); } });
 
 app.on('second-instance', (_e, args) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const l = linkIn(args); if (l) parties ? parties.opened(l) : openedWith = l; });
 app.on('window-all-closed', () => app.quit());
@@ -453,12 +457,13 @@ function startHome() {
   ses.webRequest.onCompleted(d => home.done(d.id)); ses.webRequest.onErrorOccurred(d => home.done(d.id)); home.learn().catch(() => { });
 }
 app.whenReady().then(async () => {
+  vault.use(seals);
   // Data that cannot be opened is never taken for empty data
   for (;;) try { store = new Store(path.join(app.getPath('userData'), 'couchside.json'), { numbered: true }); break; } catch (e) { if (e.code !== 'LOCKED') throw e; if (dialog.showMessageBoxSync({ type: 'info', title: 'Couchside', message: 'Couchside cannot open its saved data right now', detail: 'Another program is using it, such as a virus scanner or a backup. Nothing is lost. Wait a moment, then try again.', buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return app.exit(0); }
   let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
   const kept = n => path.join(app.getPath('userData'), n);
   startHome();
-  cast.diary.file = kept('casting.log'); shared = createShared({ home, tvState: () => caster.session?.media?.playerState || null, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  cast.diary.file = kept('casting.log'); const playing = { ...cast.diary, file: kept('playing.log') }; shared = createShared({ home, tvState: () => caster.session?.media?.playerState || null, playNote: (what, x) => { if (what.startsWith('----')) playing.start(); playing.note(what, x); }, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { try { return require('./keys.json').tmdb || null; } catch { return null; } }, toVtt: player.toVtt,
     ...seals,
     async youtubePage(id, url) {
@@ -467,7 +472,7 @@ app.whenReady().then(async () => {
     },
     saved: (ref, videoId) => savedCopy(ref, videoId),
     async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
-    onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
+    onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([spotify?.forget(id), partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
   const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, ware: () => shared.api.addonPlaying(), have: () => shared.api.addonHave(), profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(!test || process.env.COUCHSIDE_MEET ? { relay: meeting() } : {}), ...(test && { local: () => process.env.COUCHSIDE_MEET ? null : '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
@@ -476,9 +481,11 @@ app.whenReady().then(async () => {
   openedWith ||= linkIn(process.argv); if (app.isPackaged && process.platform === 'win32' && !process.env.COUCHSIDE_DATA) app.setAsDefaultProtocolClient('couchside');
   reports = createReports({ store, emit, about: { app: app.getVersion(), system: process.platform === 'win32' ? `Windows ${Number(require('os').release().split('.')[2]) >= 22000 ? 11 : 10} (${require('os').release()})` : process.platform }, seal: k => shared.seal(k), unseal: k => shared.unseal(k), to: process.env.COUCHSIDE_REPORTS || require('../package.json').reports || null, relay: process.env.COUCHSIDE_RELAY, ...(process.env.COUCHSIDE_DATA && { wait: 200 }), folder: () => process.env.COUCHSIDE_DATA || path.join(app.getPath('downloads'), 'Claude Progress') });
   for (const x of early.splice(0)) reports.add(x); if (!process.env.COUCHSIDE_DATA || process.env.COUCHSIDE_RELAY) reports.start(); app.on('child-process-gone', (_e, d) => { if (!['clean-exit', 'killed'].includes(d.reason)) problem({ where: 'process', name: 'Stopped', message: `${d.type} ${d.name || ''} ${d.reason} ${d.exitCode}`, stack: '' }); });
+  spotify = require('./spotify-app')({ dir: app.getPath('userData'), encrypt: seals.encrypt, decrypt: seals.decrypt, person: () => store.profile(shared.current), search: q => shared.api.songSearch(q), openBrowser: u => shell.openExternal(u), copy: t => clipboard.writeText(t), hasApp: () => !!app.getApplicationNameForProtocol('spotify:'), front: () => { win.show(); win.focus(); }, ...(process.env.COUCHSIDE_DATA && { port: 0 }) }); app.on('will-quit', () => spotify.flush());
   startEntry(app.getPath('userData')); api = buildApi(); origin = await serve();
   const fake = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_FAKE_NET ? require(process.env.COUCHSIDE_FAKE_NET) : {}; // tests only: a made-up internet
   try { downloads = new Downloader({ dir: path.join(app.getPath('userData'), 'downloads'), find: (who, item, video) => shared.copies(who, item, video), subs: (item, video, about) => shared.englishFor(item, video, about), test: (u, b) => b.help ? tryHelped(origin + u) : tryFile(origin + u), help: () => player.installed(), caps: () => canPlay, emit: () => emit('downloads'), awake: holdSleep, ...fake }); setTimeout(() => downloads.next(), 8000); app.on('will-quit', () => downloads.close()); } catch { downloads = null; }
+  const shut = store.data.addonsHeld?.length; if (shut) setTimeout(() => emit('app-note', `Windows could not open the link of ${shut === 1 ? store.data.addonsHeld[0].manifest?.name || 'one add-on' : `${shut} add-ons`}. Add ${shut === 1 ? 'it' : 'them'} again under Settings, Add-ons. Nothing else is missing.`), 9000);
   if (putBack) setTimeout(() => emit('app-note', 'Something was missing after the update. Couchside put it back.'), 9000);
   backups = new Backups({ store, dir: app.getPath('userData'), entry: path.join(app.getPath('userData'), 'entry.json'), saved: () => downloads?.list || null, encrypt: seals.encrypt, decrypt: seals.decrypt, app: app.getVersion(), tell: what => emit('backup', what),
     // Everything starts again with the new data. Nothing of the old may be written on the way out
@@ -494,7 +501,7 @@ app.whenReady().then(async () => {
     cb({ responseHeaders: { ...headers, 'Access-Control-Allow-Origin': ['*'] } });
   });
   win = new BrowserWindow({ width: 1360, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#15101d', title: 'Couchside', titleBarStyle: 'hidden', icon: path.join(UI, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'frame-preload.js'), sandbox: true, contextIsolation: true } });
-  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui);
+  frame = new Frame(win, () => { if (yt && mini) { layoutUi(); yt.layout(); } }, () => !!yt && !!mini && frontView() !== ui); padFull = new PadFull(win, () => !!profile()?.padFull, on => emit('pad-full', on)); frame.held = () => padFull.hold;
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   // A part of Couchside that stopped comes back by itself instead of leaving an empty window
   let fell = []; ui = appView(); ui.webContents.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; problem({ where: 'process', name: 'Stopped', message: `menus ${d.reason} ${d.exitCode}`, stack: '' }); fell = fell.filter(t => Date.now() - t < 60e3); if (fell.push(Date.now()) <= 3) setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.loadURL(origin + '/').catch(() => { }); }, 400); });
@@ -503,7 +510,7 @@ app.whenReady().then(async () => {
   mini = new Mini({ win, origin, store, emit, getStage: () => stage, getYouTube: () => yt.casting ? null : yt.view, getMusic: () => song?.view });
   mini.pressed = () => Date.now() - padA < 700; mini.onReturn = () => { layoutUi(); yt.layout(); frontView().webContents.focus(); }; mini.onMove = updatePads;
   mini.onEnd = youtube => { if (youtube) { yt.close(); emit('yt-gone'); } else closeStage(); };
-  yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area();
+  yt.onGone = d => problem({ where: 'process', name: 'Stopped', message: `YouTube ${d.reason} ${d.exitCode}`, stack: '' }); yt.area = () => frame.area(); yt.leaveFull = () => padFull.leave();
   song = new MusicView(win, emit); song.area = () => frame.area(); song.focusUi = () => ui.webContents.focus(); song.onGone = d => problem({ where: 'process', name: 'Stopped', message: `Music ${d.reason} ${d.exitCode}`, stack: '' }); song.forget = v => mini.forget(v); song.isAway = () => !!mini.view && mini.view === song.view; mini.onMusic = v => song.float(!!v); setInterval(() => { const c = !!stage || !!yt.view || !!tw.view; if (c && mini.music) mini.close(); song.cover(c); }, 300);
   tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = song.evened = () => profile()?.even !== false; yt.volume = { get: () => profile()?.music?.volume ?? null, set: n => { shared.api.musicHome(); profile().music.volume = n; store.soon(); song.volume = n; emit('one-volume', n); } }; tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();

@@ -1,3 +1,45 @@
+Couchside 1.60
+
+New
+- Music, Spotify
+  - Your Spotify playlists and Liked Songs, on the "Your music" page. Choose which ones show, and songs you add in Spotify appear by themselves
+  - Play a playlist from the start, from any song, or shuffled. The songs play from YouTube, without ads
+  - Three steps to connect in Settings, Spotify, once for each profile, with your own Spotify account. Spotify asks for Premium for this
+  - Couchside only reads your playlists and never changes anything on Spotify. The sign-in is locked to your PC by Windows and is never part of a backup
+- Shows and movies from another country
+  - A switch on the title's own page: its own voices with English subtitles, or English voices. Couchside remembers it for that title, and it goes along to the TV
+  - Anime has a choice of its own in Settings, Watching
+- YouTube
+  - Hide a whole channel: nothing from it shows up in rows, in search or in Continue watching. Dislike one of its videos and choose Hide in the message, open the channel and choose Hide this channel, or hold LT on a video with the controller
+  - Hid one by accident? A card with an Undo button stays in its place. Hidden channels are also listed in Settings, YouTube
+- Small window
+  - Use it with the controller: press in the left stick to hop to it. A pauses and plays, left and right skip 10 seconds, Y makes it big again, X closes it and B takes you back to the menus
+- Settings, Controls
+  - "Full screen with the controller": Couchside fills the screen as soon as you use the controller. Made for people with Controller Companion or a similar program
+  - How Couchside and Controller Companion share the controller, and how to get your mouse back
+
+Improved
+- Player
+  - A copy that does not answer within 15 seconds makes room for the next one, when there is one. Before, it could take 40 seconds
+  - Couchside keeps a small log on your PC of how long each step of a start takes. It stays there, and no links, titles or sign-ins are in it
+
+Fix
+- Music
+  - With the controller, the highlight stays visible while a song plays. Each new song took it away, so it looked as if nothing could be selected
+  - Moving down goes through the whole list, row by row. The player bar at the bottom comes after the last row instead of catching you on the way
+- YouTube
+  - A video you disliked no longer comes back in any row. Taking the dislike off brings it back
+  - Couchside remembers 1,500 likes and dislikes. It was 500, and older ones were forgotten
+- Xbox controller
+  - A stick that rests a little off the middle no longer takes the mouse away
+
+Patch
+- Add-ons
+  - Links with your own settings in them, such as a TorBox key, are locked with Windows in every file Couchside keeps, also in the copies it makes before an update
+  - Nothing changes in how add-ons work, and going back to the version before still works for 30 days
+- Problem reports
+  - Reports, logs and error messages all go through one cleaner that takes out links, keys and folders. Messages, friend codes and invites are never touched
+
 Couchside 1.57.1
 
 Fix

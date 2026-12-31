@@ -25,8 +25,13 @@ async function facts(item) { // genres, cast and story for one title
   if (f.genres.length) factCache.set(item.ref, f); return f;
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
+// What this profile disliked on YouTube: single videos, and whole channels. No row offers them again
+const unwanted = p => { const all = Object.values(p.ratings || {}).filter(r => r.value < 0), l = all.filter(r => r.kind === 'channel').map(r => r.channel), ids = new Set(all.filter(r => r.kind === 'youtube').map(r => r.video.id)), from = new Set(l.map(c => c.id)), names = new Set(l.map(c => String(c.name || '').toLowerCase()).filter(Boolean)); return { video: v => ids.has(v.id), channel: v => v.channelId ? from.has(v.channelId) : names.has(String(v.channel || '').toLowerCase()) }; };
+const welcome = (p, list) => { const no = unwanted(p); return (list || []).filter(v => !no.video(v) && !no.channel(v)); }, notHidden = (p, list) => { const no = unwanted(p); return (list || []).filter(v => !no.channel(v)); };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ even: p.even !== false, tvQuality: p.tvQuality || 'auto', discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+// What this title is watched with: its own choice, then the one for anime, then the one for everything
+const isAnime = (m, item, e) => item?.metaType === 'anime' || e.type === 'anime' || !!m && filler.isAnime(m) || (e.ids || []).some(i => /^(kitsu|mal|anilist|anidb):/.test(i.id)), modeFor = (p, e, anime) => p.langs?.[refOf(e)] || anime && p.langAnime || p.lang || 'english';
+const publicProfile = p => ({ padFull: !!p.padFull, even: p.even !== false, tvQuality: p.tvQuality || 'auto', discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', langAnime: p.langAnime || null, pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -90,11 +95,11 @@ async function findPlay(item, video, who = null) {
   }
   const me = who ? store.profile(who) : profile(); if (!me) throw new Error('This profile is gone.');
   // A copy saved on this PC plays without asking anyone
-  const saved = !who && d.saved?.(refOf(e), video?.id || null); if (saved) return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked: 1, said: [], live: false, streams: [saved], original: saved.original || null, mode: profile().langs?.[refOf(e)] || profile().lang || 'english', list: [saved], target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
+  const saved = !who && d.saved?.(refOf(e), video?.id || null); if (saved) return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked: 1, said: [], live: false, streams: [saved], original: saved.original || null, mode: modeFor(profile(), e, saved.anime || saved.original === 'ja' && item.metaType === 'anime'), list: [saved], target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
   const [{ asked, streams, said }, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
   if (!addons.isLive(e.type)) marks.learn(markKey(e), streams);
   const want = video?.season > 0 ? { show: e.name, season: video.season, episode: video.episode, videos: episodesOf(meta), anime: item.metaType === 'anime' || e.type === 'anime' || filler.isAnime(meta) || (e.ids || []).some(i => /^(kitsu|mal|anilist|anidb):/.test(i.id)) } : null; if (want) episode.mark(streams, want, me.versions?.[refOf(e)]);
-  const mode = me.langs?.[refOf(e)] || me.lang || 'english', original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
+  const mode = modeFor(me, e, isAnime(meta, item, e)), original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
   return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), ref: refOf(e), want, streams, original, mode, list: rank(streams, me.maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
 }
 const reason = async p => checkup.why({ online: p.streams.some(s => s.kind === 'elsewhere' || s.kind === 'notice') || p.said?.some(x => x.state === 'answered' || x.state > 0) || await online(), connected: !!readKey(), asked: p.asked, said: p.said, live: p.live, notices: p.streams.filter(s => s.kind === 'notice'), elsewhere: [...new Set(p.streams.filter(s => s.kind === 'elsewhere').map(s => s.addon))].filter(Boolean) });
@@ -261,7 +266,7 @@ const api = {
     const disliked = new Set(bad.map(r => r.video.id)), seeds = [...new Set([...good.slice(0, 4).map(r => r.video.id), ...watched])].filter(id => !disliked.has(id)).slice(0, 6);
     if (acc && seeds.length < 5) seeds.push(...(await acc.library().catch(() => [])).flatMap(r => r.videos.slice(0, 3)).map(v => v.id).slice(0, 5 - seeds.length));
     if (!seeds.length) { const subs = [...(acc ? await acc.subscriptions().catch(() => []) : []), ...p.follows]; if (subs.length) seeds.push(...(await newest(y, subs, 40)).videos.filter((v, i, l) => l.findIndex(x => x.channel === v.channel) === i).slice(0, 5).map(v => v.id)); }
-    const near = ids => Promise.all([...new Set(ids)].map(id => y.related(id).catch(() => [])));
+    const near = ids => Promise.all([...new Set(ids)].map(id => y.related(id).then(l => notHidden(p, l), () => [])));
     const [lists, off] = await Promise.all([near(seeds), near(bad.slice(0, 3).map(r => r.video.id))]), unlike = new Set(off.flatMap(l => l.slice(0, 12)).map(v => v.id)), last = [];
     const skip = new Set([...watched, ...seeds, ...thumbs.map(r => r.video.id)]), per = new Map(), out = [];
     for (let i = 0; i < 30; i++) for (const l of lists) { const v = l[i]; if (!v || skip.has(v.id)) continue; const f = feel.get(v.channelId) || feel.get(v.channel) || 0;
@@ -269,7 +274,7 @@ const api = {
       skip.add(v.id); per.set(v.channel, (per.get(v.channel) || 0) + 1); (f < 0 || unlike.has(v.id) ? last : out).push(v); }
     return [...out, ...last].slice(0, 40);
   },
-  async youtubeTrending() { const a = account(profile()); return a ? a.trending(d.country) : []; },
+  async youtubeTrending() { const p = profile(), a = account(p); return a ? welcome(p, await a.trending(d.country)) : []; },
   // For the drawn posters: where and when these titles take place, and the Japanese cover of an anime
   posterFacts: ids => placeFacts.many(ids),
   async animeCover(item) { const e = entry(item); return filler.cover({ name: e.name, year: e.year, key: refOf(e) }, store); },
@@ -302,7 +307,7 @@ const api = {
       ...view(e), metaType: m?.type || e.type, videos: m?.type === 'movie' ? [] : hidden.length ? vids.filter(v => !f.ids.has(v.id)) : f.ids.size ? vids.map(v => f.ids.has(v.id) ? { ...v, filler: true } : v) : vids, trailer, anime: filler.isAnime(m) || !!m && e.ids?.some(i => /^(kitsu|mal|anilist):/.test(i.id)), filler: f.ids.size ? { hide: f.hide, count: f.ids.size } : null,
       description: m?.description || e.description, runtime: m?.runtime || null, cast: (m?.cast || []).slice(0, 5),
       about: { directors: [].concat(m?.director || []).slice(0, 3), writers: [].concat(m?.writer || []).slice(0, 4), awards: m?.awards || null, country: m?.country || null, released: m?.released || null, status: m?.status || null }, year: m?.releaseInfo || e.year,
-      rating: m?.imdbRating || e.rating, genres: (m?.genres || m?.genre || e.genres || []).slice(0, 4), defaultVideoId: m?.behaviorHints?.defaultVideoId || null,
+      rating: m?.imdbRating || e.rating, spoken: (() => { const o = language.original(m, item.metaType === 'anime' ? 'anime' : e.type) || (isAnime(m, item, e) ? 'ja' : null); return o && o !== 'en' && !addons.isLive(e.type) ? { original: o, mode: modeFor(p, e, isAnime(m, item, e)) } : null; })(), genres: (m?.genres || m?.genre || e.genres || []).slice(0, 4), defaultVideoId: m?.behaviorHints?.defaultVideoId || null,
       inList: p.list.some(x => x.ref === refOf(e)), progress: Object.fromEntries(Object.values(p.progress).filter(r => r.kind === 'mark' && r.ref === refOf(e)).map(r => [r.videoId || 'movie', { time: r.time, duration: r.duration, at: r.at }])),
       last: p.progress[`title:${refOf(e)}`] || null, watched: api.watchedOne(refOf(e)),
     };
@@ -310,7 +315,7 @@ const api = {
 
   // playback
   async play(item, video) {
-    const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); plays.set(token, { ...p, token });
+    const began = Date.now(), had = ahead.take(item, video), p = had || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); plays.set(token, { ...p, token }); d.playNote?.('---- play', { copies: p.list.length, askedAddons: p.asked, ms: Date.now() - began, readyBefore: !!had, slowest: (p.said || []).filter(x => x.ms).sort((a, b) => b.ms - a.ms).slice(0, 3).map(x => x.ms) });
     return { token, count: p.list.length, sure: sureOf(p.list), asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
   },
   // After every version failed: only when an add-on said what is wrong
@@ -332,13 +337,13 @@ const api = {
   // Remembers how someone likes one title, then sorts its copies again to match
   chooseLanguage(token, ref, mode) {
     if (!['english', 'original'].includes(mode)) return 0; const p = profile(), all = p.langs ||= {}; delete all[ref]; all[ref] = mode;
-    for (const k of Object.keys(all).slice(0, -500)) delete all[k]; store.save();
+    for (const k of Object.keys(all).slice(0, -500)) delete all[k]; store.save(); if (!token) ahead.stop(); // chosen on the title's own page: what was got ready was for the other choice
     const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original, hdrScreen); x.subs = null; return { count: x.list.length, sure: sureOf(x.list) };
   },
   episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
   async attempt(token, i, caps) {
     const p = plays.get(token), s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; const t = noteTry(p, s, i);
-    let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
+    const t0 = Date.now(), about = { copy: i, kind: s.kind, from: t?.from, res: s.resolution, gb: +((s.bytes || s.size || 0) / 1e9).toFixed(1), seeds: s.seeds }; let out; try { out = await d.prepare(s, { episode: p.episode, caps, hurry: i < 4 && !p.live && p.list.length > i + 1 && p.list[i + 1].ep !== -1 ? 15000 : 0 }); d.playNote?.('opened', { ...about, how: out.mode, converting: !!out.converting, ms: Date.now() - t0 }); } catch (e) { d.playNote?.('did not open', { ...about, why: e.message, ms: Date.now() - t0 }); if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
     const { media, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
     return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', burned: !!s.burned, fit: s.fit, nextFit: p.list[i + 1]?.ep === -1 ? -1 : p.list[i + 1]?.fit ?? -1 };
@@ -371,7 +376,7 @@ const api = {
   },
   // The rest of a torrent nobody shares is just as dead, so its other files are passed over
   streamDead(token, i) { const p = plays.get(token), s = p?.list[i]; if (s?.kind === 'torrent') (p.dead ||= new Set()).add(s.infoHash); },
-  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
+  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } d.playNote?.(state === 'stall' ? 'stopped to load' : state, { copy: i, ms: Date.now() - t.at, why: more?.why }); if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
   recentTries: () => tries.slice(0, 8).map(({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds }) => ({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds })),
   async checkInternet() { const r = await d.speed('https://speed.cloudflare.com/__down?bytes=8000000', null); return { ok: r.ok, mbps: r.mbps, ms: r.ms }; },
   checkAddons: () => store.data.addons.filter(a => a.enabled !== false).map(a => ({ url: a.url, name: a.manifest.name, host: checkup.host(a.url) })),
@@ -474,7 +479,7 @@ const api = {
     if (a) try { const by = new Map(); for (let i = 0; i < list.length; i += 50) for (const v of a._long(await a.byIds(list.slice(i, i + 50).map(r => r.video.id)))) by.set(v.id, v); list = list.filter(r => by.has(r.video.id)).map(r => ({ at: r.at, video: { ...r.video, length: by.get(r.video.id).length, duration: by.get(r.video.id).duration } })); checked = true; } catch { /* kept as they are */ }
     p.seen ||= {}; let n = 0; for (const r of list) if (!p.seen[r.video.id]) { p.seen[r.video.id] = { at: r.at, time: 0, duration: 0, video: r.video }; n++; } history.trim(p); store.save(); return { added: n, checked };
   },
-  continueWatching: () => store.continueWatching(profile().id),
+  continueWatching: () => { const p = profile(), no = unwanted(p); return store.continueWatching(p.id).filter(r => r.kind !== 'youtube' || !no.video(r.video) && !no.channel(r.video)); },
   watchStats: () => store.watchStats(profile().id),
   // New seasons and sequels to what this profile watched or liked, never for something it disliked
   async alerts() {
@@ -563,7 +568,7 @@ const api = {
     }
     const thumbs = Object.values(p.ratings || {}).filter(x => x.kind === 'youtube'), feel = new Map(), chan = v => v.channelId || v.channel; for (const t of thumbs) feel.set(chan(t.video), (feel.get(chan(t.video)) || 0) + t.value);
     const skip = new Set([...thumbs.filter(t => t.value < 0).map(t => t.video.id), ...Object.values(p.progress).filter(x => x.kind === 'youtube' && x.duration && x.time / x.duration > 0.9).map(x => x.video.id)]), per = new Map(), liked = [], out = [], low = [];
-    for (let i = 0; i < 70; i++) for (const l of hit.lists) { const v = l[i]; if (!v || skip.has(v.id)) continue; const f = feel.get(chan(v)) || 0, n = per.get(chan(v)) || 0; if (f <= -2 || n >= (f > 0 ? 5 : 3)) continue; skip.add(v.id); per.set(chan(v), n + 1); (f > 0 ? liked : f < 0 ? low : out).push(v); }
+    const lists = hit.lists.map(l => notHidden(p, l)); for (let i = 0; i < 70; i++) for (const l of lists) { const v = l[i]; if (!v || skip.has(v.id)) continue; const f = feel.get(chan(v)) || 0, n = per.get(chan(v)) || 0; if (f <= -2 || n >= (f > 0 ? 5 : 3)) continue; skip.add(v.id); per.set(chan(v), n + 1); (f > 0 ? liked : f < 0 ? low : out).push(v); }
     return [...liked, ...out, ...low].slice(0, 40);
   },
   rate: (what, value) => store.rate(profile().id, what, value),
@@ -595,7 +600,13 @@ const api = {
     for (const [id, c] of l) { try { const vs = (await y.channelUploads({ id, name: c.name })).filter(v => v.date > c.since).sort((a, b) => a.date - b.date); for (const v of vs.slice(-5)) if (!(p.bellNews ||= []).some(n => n.video.id === v.id)) { p.bellNews.push({ key: 'up:' + v.id, at: v.date, video: { id: v.id, title: v.title, channel: c.name, channelId: id, thumb: v.thumb } }); fresh++; } if (vs.length) c.since = vs.at(-1).date; } catch { /* next time */ } }
     if (fresh) { p.bellNews = p.bellNews.sort((a, b) => b.at - a.at).slice(0, 40); store.save(); } return fresh;
   },
-  youtubeSearch: q => youtube(profile().id).search(q),
+  async youtubeSearch(q) { const p = profile(); return notHidden(p, await youtube(p.id).search(q)); }, songSearch: q => youtube(profile().id).search(q),
+  // A whole channel this profile does not want to see. Kept as a dislike, so it goes along to the phone and into backups
+  hideChannel(c, on) { const p = profile(), id = String(c?.id || ''); if (!/^UC[\w-]{22}$/.test(id)) throw new Error('This channel could not be found.'); const name = String(c.name || '').slice(0, 100), old = p.ratings?.['channel|' + id]?.channel;
+    if (on) { const i = p.follows.findIndex(x => x.id === id), followed = i >= 0 || !!old?.followed, bell = !!p.bells?.[id] || !!old?.bell; if (i >= 0) p.follows.splice(i, 1); api.bell(id, name, false); store.rate(p.id, { key: 'channel|' + id, kind: 'channel', channel: { id, name, ...(followed && { followed }), ...(bell && { bell }) } }, -1); }
+    else { store.rate(p.id, { key: 'channel|' + id, kind: 'channel', channel: { id, name } }, 0); if (old?.followed && !p.follows.some(x => x.id === id)) p.follows.push({ id, name: old.name || name }); if (old?.bell) api.bell(id, old.name || name, true); } // shown again: followed as before, with its bell
+    store.save(); return api.hiddenChannels(); },
+  hiddenChannels: () => Object.values(profile().ratings || {}).filter(r => r.kind === 'channel').sort((a, b) => b.at - a.at).map(r => r.channel),
 
   // This profile's own music: likes and playlists of the YouTube account connected to it, songs it played, and its thumbs. Nobody else's
   async musicYours(fresh) {
@@ -669,11 +680,11 @@ const api = {
       const info = new Map((await a.byIds(videos.slice(0, 50).map(v => v.id))).map(v => [v.id, v]));
       for (const v of videos) { const i = info.get(v.id); if (i) Object.assign(v, { length: i.length, duration: i.duration, live: i.live, upcoming: i.upcoming }); }
     } catch { /* the row still works without lengths */ }
-    return { videos: videos.filter(v => !v.upcoming), state: 'ok', problem };
+    return { videos: welcome(p, videos.filter(v => !v.upcoming)), state: 'ok', problem };
   },
   async youtubeLater() { const a = account(profile()); return a ? a.laterVideos() : []; },
   setYouTubeLater: (id, on) => needAccount().setLater(id, !!on),
-  async youtubeLibrary() { const a = account(profile()); return a ? a.library() : []; },
+  async youtubeLibrary() { const p = profile(), a = account(p); return a ? (await a.library()).map(r => ({ ...r, videos: welcome(p, r.videos) })).filter(r => r.videos.length) : []; },
   follow: ch => store.toggleFollow(profile().id, ch),
   // Search in your own words. Asked only when someone presses G or Enter, never while typing
   async ask(words, kind = 'all') {
@@ -687,7 +698,7 @@ const api = {
     const none = () => [], mixed = (ls, key) => { const out = [], had = new Set(); for (let i = 0; ls.some(l => i < l.length); i++) for (const l of ls) { const x = l[i]; if (x && !had.has(key(x))) { had.add(key(x)); out.push(x); } } return out; };
     if (kind === 'music') return { say: got.say, songs: mixed(await Promise.all(got.searches.map(q => api.musicSearch(q).then(l => l.filter(x => !x.own).slice(0, 10), none))), x => x.id).slice(0, 40) };
     if (kind === 'twitch') { const errs = [], ls = await Promise.all(got.searches.map(q => api.twitchSearch(q).catch(e => { errs.push(e); return []; }))); if (errs.length && errs.length === ls.length) throw errs[0]; return { say: got.say, channels: mixed(ls.map(l => l.slice(0, 8)), x => x.login).slice(0, 24) }; }
-    const y = youtube(profile().id), [titles, videos, more] = await Promise.all([titlesNamed(got.titles), Promise.all(got.searches.map(q => y.search(q).catch(none))).then(ls => mixed(ls, v => v.id).slice(0, 24)), kind === 'all' ? api.smartSearch(got.plain || words).then(r => r?.items || [], none) : []]);
+    const y = youtube(profile().id), [titles, videos, more] = await Promise.all([titlesNamed(got.titles), Promise.all(got.searches.map(q => y.search(q).then(l => notHidden(profile(), l), none))).then(ls => mixed(ls, v => v.id).slice(0, 24)), kind === 'all' ? api.smartSearch(got.plain || words).then(r => r?.items || [], none) : []]);
     // What came out at another time than asked for goes, by its real year and not by the one Gemini gave
     const inTime = i => !got.from && !got.to || !parseInt(i.year) || parseInt(i.year) >= (got.from || 0) && parseInt(i.year) <= (got.to || 9999), shown = titles.map(view).filter(inTime), had = new Set(shown.map(i => i.ref));
     return { say: got.say, titles: shown, more: more.filter(i => !i.live && !had.has(i.ref) && inTime(i)).slice(0, 30), videos };
@@ -718,7 +729,7 @@ const api = {
   youtubeChannel: (id, tab, q) => youtube(profile().id).channel(String(id), tab, String(q || '')),
   youtubePlaylist: id => youtube(profile().id).playlist(String(id)),
   youtubeChapters: id => youtube(profile().id).chapters(String(id)),
-  youtubeRelated: id => youtube(profile().id).related(id),
+  async youtubeRelated(id) { const p = profile(); return welcome(p, await youtube(p.id).related(id)); },
   screenHdr(on) { hdrScreen = !!on; },
   earGet: ref => ears.get(ref), earHeard: (ref, x) => { ears.heard?.(ref, x).catch(() => { }); }, earSet: (ref, d) => { ears.set(ref, d || {}); },
   async episodeSkips(q) { const mode = profile().skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.episodeSkips(q) }; },

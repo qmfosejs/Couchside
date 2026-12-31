@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { open, expire, tidyRows, writeWhole, LATEST } = require('./migrations');
-const COLORS = ['#ffb52e', '#ff6f91', '#4fd1c5', '#7aa2ff', '#c792ff', '#9be15d'];
+const vault = require('./vault'), COLORS = ['#ffb52e', '#ff6f91', '#4fd1c5', '#7aa2ff', '#c792ff', '#9be15d'];
 
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const weekKey = d => { const s = new Date(d); s.setDate(s.getDate() - s.getDay()); return dayKey(s); };
@@ -25,7 +25,7 @@ class Store {
     clearTimeout(this.t); this.t = null;
     // Once a day the file as it was is set aside, if it is whole
     if (Date.now() - (this.backed || 0) > 864e5) { this.backed = Date.now(); try { const b = this.file + '.bak', old = fs.statSync(b, { throwIfNoEntry: false }); if (!old || Date.now() - old.mtimeMs > 864e5) { const t = fs.readFileSync(this.file, 'utf8'); if (JSON.parse(t).profiles?.length) writeWhole(b, t); } } catch { } }
-    writeWhole(this.file, JSON.stringify(this.data)); // on the disk for certain before it takes the old one's place, so a power failure never leaves half a file
+    writeWhole(this.file, vault.text(this.data)); // on the disk for certain before it takes the old one's place, so a power failure never leaves half a file
   }
   // A full disk or a busy file: what is there stays whole, and saving is tried again
   soon(after = 1500) { this.t ||= setTimeout(() => { try { this.save(); } catch { this.soon(20000); } }, after); }
@@ -51,14 +51,14 @@ class Store {
     if (['large', 'medium', 'small'].includes(patch.hero)) p.hero = patch.hero;
     if (typeof patch.pip === 'boolean') p.pip = patch.pip;
     if (patch.pic === null) delete p.pic; else if (goodPic(patch.pic)) p.pic = patch.pic;
-    if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
+    if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang; if ('langAnime' in patch) p.langAnime = ['english', 'original'].includes(patch.langAnime) ? patch.langAnime : null;
     if (['classic', 'live', 'bookshop', 'rooftop', 'clean', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
     if (['theme', 'original', 'travel', 'vintage'].includes(patch.posters)) p.posters = patch.posters;
     if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; if (['on', 'quiet', 'off'].includes(patch.hello)) p.hello = patch.hello; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
     if (patch.rows && ['home', 'series', 'movie', 'youtube'].includes(patch.rows.page)) { const ids = l => [...new Set((Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.length < 140))].slice(0, 150), v = { order: ids(patch.rows.order), off: ids(patch.rows.off), on: ids(patch.rows.on) }; p.rows = { ...p.rows, [patch.rows.page]: v }; if (!v.order.length && !v.off.length && !v.on.length) delete p.rows[patch.rows.page]; }
     if (Array.isArray(patch.hidden)) p.hidden = patch.hidden.filter(x => ['series', 'movie', 'live', 'sports', 'youtube', 'list'].includes(x));
     if (Array.isArray(patch.services)) { const { IDS } = require('./services'); p.services = IDS.filter(x => patch.services.includes(x)); }
-    if (typeof patch.even === 'boolean') p.even = patch.even; if (['auto', '1080', '720', '480'].includes(patch.tvQuality)) p.tvQuality = patch.tvQuality; if (typeof patch.votes === 'boolean') p.votes = patch.votes; if (typeof patch.ask === 'boolean') p.ask = patch.ask;
+    if (typeof patch.even === 'boolean') p.even = patch.even; if (typeof patch.padFull === 'boolean') p.padFull = patch.padFull; if (['auto', '1080', '720', '480'].includes(patch.tvQuality)) p.tvQuality = patch.tvQuality; if (typeof patch.votes === 'boolean') p.votes = patch.votes; if (typeof patch.ask === 'boolean') p.ask = patch.ask;
     if (['theme', 'light', 'dark', 'system'].includes(patch.tone)) p.tone = patch.tone; if (Number.isFinite(patch.sideWidth)) p.sideWidth = Math.min(900, Math.max(300, Math.round(patch.sideWidth)));
     if (typeof patch.sidebar === 'boolean') p.sidebar = patch.sidebar;
     this.save(); return p;
@@ -88,11 +88,11 @@ class Store {
     return Object.values(this.profile(id).progress).filter(r => r.kind === 'title' && r.video && !r.next && r.duration && r.time / r.duration > 0.9).sort((a, b) => b.at - a.at).slice(0, 25);
   }
   queueNext(id, key, video) { const r = this.profile(id)?.progress[key]; if (!r) return; Object.assign(r, { video, next: true, time: 0, duration: 0 }); this.soon(); }
-  // what: {key, kind:'title'|'youtube', item|video}; value 1 likes, -1 dislikes, 0 clears
+  // what: {key, kind:'title'|'youtube'|'channel', item|video|channel}; value 1 likes, -1 dislikes, 0 clears
   rate(id, what, value) {
     const p = this.profile(id), all = p.ratings ||= {}; delete all[what.key];
     if (value === 1 || value === -1) all[what.key] = { ...what, value, at: Date.now() };
-    const old = Object.values(all).sort((a, b) => b.at - a.at).slice(500); for (const r of old) delete all[r.key];
+    const old = Object.values(all).filter(r => r.kind !== 'channel').sort((a, b) => b.at - a.at).slice(1500); for (const r of old) delete all[r.key];
     this.save(); return all[what.key]?.value || 0;
   }
   // Real seconds spent watching, kept per day so the totals follow the calendar

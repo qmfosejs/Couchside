@@ -1,7 +1,7 @@
 // The controller: a drawing that shows what every button does, and the small reminders at the bottom while browsing with one.
 import { h } from './lib.js';
 const MODES = {
-  browse: ['Browsing', { LT: 'Dislike', RT: 'Like', LB: 'Tab to the left', RB: 'Tab to the right', View: 'Follow the channel|or all episodes', Menu: 'Settings', X: 'Add to My list', Y: 'Search', B: 'Go back', A: 'Open or play', L: 'Move around', D: 'Move around', R: 'Scroll the page|Press in: remove' }],
+  browse: ['Browsing', { LT: 'Dislike, hold: hide', RT: 'Like', LB: 'Tab to the left', RB: 'Tab to the right', View: 'Follow the channel|or all episodes', Menu: 'Settings', X: 'Add to My list', Y: 'Search', B: 'Go back', A: 'Open or play', L: 'Move around|Press: small window', D: 'Move around', R: 'Scroll the page|Press in: remove' }],
   show: ['Shows and movies', { LT: 'Back 1 minute', RT: 'Ahead 1 minute', LB: 'Back 10 seconds', RB: 'Ahead 10 seconds', Menu: 'Full screen', Y: 'Sound and subtitles', B: 'Back to the menus', A: 'Pause or play', L: 'Choose a button', D: 'Choose a button' }],
   youtube: ['YouTube videos', { LT: 'Back 1 minute', RT: 'Ahead 1 minute', LB: 'Back 10 seconds', RB: 'Ahead 10 seconds', X: 'Sidebar|Again: hide it', Y: 'Full screen', B: 'Back to the menus', A: 'Pause or play', L: 'Move in the sidebar', D: 'Move in the sidebar' }],
 };
@@ -31,7 +31,7 @@ export function cardAction(a, again) { const b = find(card())?.[a]; if (!b) retu
 let bar = null; const real = () => [...navigator.getGamepads()].some(Boolean);
 export function hints() {
   const f = document.body.classList.contains('pad') && real() && !document.querySelector('.modal,.osk,body:not(.docked) .player,.ytbar') ? find(card()) : null; if (!f) { bar?.remove(); bar = null; return; } const on = b => b?.classList.contains('on');
-  const l = [['A', 'Play'], f.x && ['X', on(f.x) ? 'Take off My list' : 'My list'], f.rt && ['RT', on(f.rt) ? 'Liked' : 'Like'], f.lt && ['LT', on(f.lt) ? 'Disliked' : 'Dislike'], f.view && ['View', f.view.textContent === 'All episodes' ? 'All episodes' : /^Following/.test(f.view.textContent) ? 'Unfollow' : 'Follow'], f.r3 && ['Right stick', 'Remove']].filter(Boolean);
+  const l = [['A', 'Play'], f.x && ['X', on(f.x) ? 'Take off My list' : 'My list'], f.rt && ['RT', on(f.rt) ? 'Liked' : 'Like'], f.lt && ['LT', on(f.lt) ? 'Disliked' : card().hideIt ? 'Dislike. Hold: whole channel' : 'Dislike'], f.view && ['View', f.view.textContent === 'All episodes' ? 'All episodes' : /^Following/.test(f.view.textContent) ? 'Unfollow' : 'Follow'], f.r3 && ['Right stick', 'Remove']].filter(Boolean);
   bar ||= document.body.appendChild(h('div', { class: 'pad-hints', 'aria-hidden': 'true' })); const key = l.join(); if (bar.dataset.k === key) return; bar.dataset.k = key; bar.replaceChildren(...l.map(([k, t]) => h('span', {}, h('b', { class: k.length === 1 ? `k${k}` : '' }, k), t)));
 }
 document.addEventListener('focusin', hints); addEventListener('mousemove', () => bar && setTimeout(hints, 30));

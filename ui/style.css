@@ -548,4 +548,13 @@ button.key:hover kbd{border-color:var(--accent)}button.key:active kbd{transform:
 .pick-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;max-height:52vh;overflow:auto;padding:3px}.pick-list [aria-pressed=true]{outline:2px solid var(--accent);outline-offset:-2px}.pad-list{display:grid;gap:6px;margin-top:8px;max-width:900px}
 /* The ring of a settings header lies inside it, because the box around it cuts off what is outside */
 .fold-head:focus-visible,.pad .fold-head:focus{outline-offset:-5px;border-radius:12px;background:color-mix(in srgb,var(--tint) 9%,#0000)}
+.to-desk{display:none}.pad-full .to-desk{display:grid}
+.spoken{margin:14px 0 4px}
 body.pad,body.pad *{cursor:none!important}
+
+/* The controller is in the small window: the menus step back */
+body.in-small #app{opacity:.45;transition:opacity .15s}
+#companion-help .help-list{margin:.6em 0 1em;padding-left:1.2em;max-width:70ch;display:grid;gap:.5em;line-height:1.5}
+#companion-help{margin-bottom:26px}
+/* A channel that was just hidden: the way back stays in its place */
+.hid>div{aspect-ratio:16/9;display:grid;place-content:center;justify-items:center;gap:8px;padding:12px;text-align:center;border-radius:10px;border:2px dashed color-mix(in srgb,var(--tint) 30%,#0000);background:color-mix(in srgb,var(--tint) 6%,#0000)}.hid b{font-size:17px;overflow-wrap:anywhere}.hid span{color:var(--dim);font-size:14px}.clipcard.hid .undo-hide{width:auto;margin-top:4px}

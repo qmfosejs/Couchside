@@ -15,8 +15,10 @@ export function move(dir) {
   if (!root.contains(from) && !deck?.contains(from) || from === document.body) return focusFirst(root);
   const a = from.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
   let best = null, score = Infinity;
-  for (const el of [...targets(root), ...deck ? targets(deck) : []]) {
-    if (el === from || from.contains(el)) continue;
+  // The player bar lies over the page: from the page it comes after the last row, never in the middle of a list that is still scrolling. From the bar, up leads to what can be seen above it
+  const onBar = !!deck?.contains(from), top = deck ? deck.getBoundingClientRect().top : 0, page = onBar && horiz ? [] : targets(root).filter(el => !onBar || el.getBoundingClientRect().bottom <= top + 30), bar = deck && (onBar || dir === 'down') ? targets(deck) : [];
+  for (const el of [...page, ...bar]) {
+    if (el === from || from.contains(el) || best && !onBar && deck?.contains(el) && !deck.contains(best)) continue;
     const b = el.getBoundingClientRect();
     const ahead = horiz ? sign * ((b.left + b.right) - (a.left + a.right)) / 2 : sign * ((b.top + b.bottom) - (a.top + a.bottom)) / 2;
     if (ahead < 4) continue;
@@ -63,8 +65,8 @@ addEventListener('keydown', e => {
 });
 addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
 
-const MAP = { 8: 'view', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
-const held = new Map(); let wanted = false, away = false, suspended = false;
+const MAP = { 8: 'view', 10: 'l3', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+let usedAt = -1e4; const held = new Map(); let wanted = false, away = false, suspended = false;
 export const suspendPad = on => { wanted = on; suspended = wanted || away; };
 export const setAway = on => { away = on; suspended = wanted || away; };
 function poll() {
@@ -78,7 +80,7 @@ function poll() {
   }
   for (const a of down) {
     const t = held.get(a);
-    if (t === undefined) { held.set(a, now + 380); if (!suspended) { document.body.classList.add('pad'); act(a); } }
+    if (t === undefined) { held.set(a, now + 380); if (!suspended) { document.body.classList.add('pad'); if (now - usedAt > 700) { usedAt = now; window.couchside?.call('padUsed').catch(() => { }); } act(a); } }
     else if (now > t && ['up', 'down', 'left', 'right', 'lt', 'rt'].includes(a)) { held.set(a, now + 110); if (!suspended) act(a, true); }
   }
   for (const a of held.keys()) if (!down.has(a)) held.delete(a);

@@ -68,7 +68,7 @@ async function isPlaylist(url, headers) {
   } catch { return false; }
 }
 // caps: { video: [...codecs], audio: [...codecs], channels }
-async function prepare(s, { episode, caps, setHeaders, way = null }) {
+async function prepare(s, { episode, caps, setHeaders, way = null, hurry = 0 }) {
   if (s.kind === 'youtube') return { mode: 'youtube', id: s.ytId };
   const up = await startQuietly(); // never opens the Stremio app itself
   if (s.kind === 'torrent' && !up) return { mode: 'needs-stremio' };
@@ -82,7 +82,8 @@ async function prepare(s, { episode, caps, setHeaders, way = null }) {
   const media = { url: s.kind === 'torrent' ? url : s.url, headers: s.headers || null }; // the file itself, for its subtitles
   if (!up) return { mode: 'file', url, converter: false, media };
 
-  const look = u => json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: u })}`, {}, 40000).catch(() => null); let probe = await look(url);
+  const look = u => json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: u })}`, {}, 40000).catch(() => null); let late = false, probe = await (hurry && s.kind === 'direct' && !caps.cast ? Promise.race([look(url), new Promise(ok => setTimeout(() => { late = true; ok(null); }, hurry))]) : look(url));
+  if (!probe && late) throw new Error('This copy did not answer in time.'); // there are others, so nobody waits longer for a silent one
   if (!probe && caps.cast) { // a TV would only get an error. The file itself instead of the link that leads to it, once; and if that does not open either, this copy is of no use
     const to = s.kind === 'direct' && !s.headers && way ? await way(s.url).catch(() => null) : null; if (to && to !== url) { url = to; probe = await look(url); } if (!probe) throw new Error('This copy did not open.');
   }
