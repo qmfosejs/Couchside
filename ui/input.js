@@ -15,8 +15,10 @@ export function move(dir) {
   if (!root.contains(from) && !deck?.contains(from) || from === document.body) return focusFirst(root);
   const a = from.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
   let best = null, score = Infinity;
-  for (const el of [...targets(root), ...deck ? targets(deck) : []]) {
-    if (el === from || from.contains(el)) continue;
+  // The player bar lies over the page: from the page it comes after the last row, never in the middle of a list that is still scrolling. From the bar, up leads to what can be seen above it
+  const onBar = !!deck?.contains(from), top = deck ? deck.getBoundingClientRect().top : 0, page = onBar && horiz ? [] : targets(root).filter(el => !onBar || el.getBoundingClientRect().bottom <= top + 30), bar = deck && (onBar || dir === 'down') ? targets(deck) : [];
+  for (const el of [...page, ...bar]) {
+    if (el === from || from.contains(el) || best && !onBar && deck?.contains(el) && !deck.contains(best)) continue;
     const b = el.getBoundingClientRect();
     const ahead = horiz ? sign * ((b.left + b.right) - (a.left + a.right)) / 2 : sign * ((b.top + b.bottom) - (a.top + a.bottom)) / 2;
     if (ahead < 4) continue;

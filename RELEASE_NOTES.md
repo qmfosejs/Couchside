@@ -1,3 +1,10 @@
+Couchside 1.59.9
+
+Fix
+- Music
+  - With the controller, the highlight stays visible while a song plays. Each new song took it away, so it looked as if nothing could be selected
+  - Moving down goes through the whole list, row by row. The player bar at the bottom comes after the last row instead of catching you on the way
+
 Couchside 1.59.8
 
 Fix

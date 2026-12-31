@@ -426,7 +426,7 @@ const buildApi = () => ({
   popOut: () => mini.open(true), miniPad: on => mini.byPad(on === true), miniDo: (cmd, arg) => { if (mini.padOn && ['toggle', 'skip', 'expand', 'close'].includes(cmd)) mini.command(cmd, arg); },
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  padUsed: () => { mini.padAt = Date.now(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  padUsed: () => { mini.padAt = Date.now(); if (song.view?.webContents.isFocused() && !mini.music && frontView() === ui) ui.webContents.focus(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
   fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
