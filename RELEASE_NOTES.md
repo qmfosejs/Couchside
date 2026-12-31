@@ -1,11 +1,5 @@
-Couchside 1.59
+Couchside 1.59.1
 
-New
-- Shows and movies from another country
-  - A switch on the title's own page: its own voices with English subtitles, or English voices. Couchside remembers it for that title, and it goes along to the TV
-- Settings, Watching
-  - Anime has a choice of its own, next to the one for everything else
-
-Fix
+Improved
 - Casting
-  - Subtitles that a stream brings along itself now go to the TV too
+  - When something does not play on a TV, Couchside now keeps a small log on this PC of what happened: the steps, the times and the TV's own reason. No links, titles or sign-ins are in it

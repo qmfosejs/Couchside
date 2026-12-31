@@ -1,5 +1,14 @@
 [
  {
+  "v": "1.59.1",
+  "on": "2026-12-31T00:57:38Z",
+  "notes": [
+   "# Improved",
+   "- Casting",
+   "-- When something does not play on a TV, Couchside now keeps a small log on this PC of what happened: the steps, the times and the TV's own reason. No links, titles or sign-ins are in it"
+  ]
+ },
+ {
   "v": "1.59",
   "on": "2026-12-31T00:27:51Z",
   "notes": [

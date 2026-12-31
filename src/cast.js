@@ -130,7 +130,7 @@ class Session {
     });
   }
   send(to, ns, data) { if (!this.closed && this.sock.writable) this.sock.write(pack('sender-couchside', to, ns, data)); }
-  ask(to, ns, data, ms = 12e3) { const id = ++this.n; return new Promise((ok, no) => { const t = setTimeout(() => { this.waiting.delete(id); no(new Error('The TV stopped answering.')); }, ms); this.waiting.set(id, m => { clearTimeout(t); /FAILED|INVALID|CANCELLED|LAUNCH_ERROR/.test(m.type) ? no(new Error(m.type)) : ok(m); }); this.send(to, ns, { ...data, requestId: id }); }); }
+  ask(to, ns, data, ms = 12e3) { const id = ++this.n; return new Promise((ok, no) => { const t = setTimeout(() => { this.waiting.delete(id); no(new Error('The TV stopped answering.')); }, ms); this.waiting.set(id, m => { clearTimeout(t); /FAILED|INVALID|CANCELLED|LAUNCH_ERROR/.test(m.type) ? (diary.note('the TV said no', { ...m, requestId: undefined, media: undefined }), no(new Error(m.type))) : ok(m); }); this.send(to, ns, { ...data, requestId: id }); }); }
   read(d) {
     this.heard = Date.now(); this.buf = Buffer.concat([this.buf, d]);
     while (this.buf.length >= 4) { const n = this.buf.readUInt32BE(0); if (n > 1 << 20) return this.sock.destroy(); if (this.buf.length < 4 + n) return; const m = unpack(this.buf.subarray(4, 4 + n)); this.buf = this.buf.subarray(4 + n); this.got(m); }
@@ -143,7 +143,7 @@ class Session {
     const w = this.waiting.get(data.requestId); if (w && data.requestId) { this.waiting.delete(data.requestId); w(data); }
   }
   state() { const m = this.media || {}, going = m.playerState === 'PLAYING'; return { device: this.device.name, state: m.playerState || 'IDLE', why: m.idleReason || null, time: (m.currentTime || 0) + (going ? (Date.now() - this.at) / 1000 : 0), duration: Math.max(0, m.media?.duration || 0), volume: this.volume ?? 1 }; }
-  async load(media, time, tracks) { this.media = null; const r = await this.ask(this.app.transportId, NS.media, { type: 'LOAD', sessionId: this.app.sessionId, media, autoplay: true, currentTime: time || 0, ...(tracks && { activeTrackIds: tracks }) }, 45e3); if (!r.status?.[0] || r.type !== 'MEDIA_STATUS') throw new Error('LOAD_FAILED'); return r.status[0]; }
+  async load(media, time, tracks) { this.media = null; diary.note('sent to the TV', { kind: media.contentType, live: media.streamType === 'LIVE', pieces: media.hlsVideoSegmentFormat, from: time || 0, words: !!tracks }); const r = await this.ask(this.app.transportId, NS.media, { type: 'LOAD', sessionId: this.app.sessionId, media, autoplay: true, currentTime: time || 0, ...(tracks && { activeTrackIds: tracks }) }, 45e3); if (!r.status?.[0] || r.type !== 'MEDIA_STATUS') throw new Error('LOAD_FAILED'); return r.status[0]; }
   control(type, more) { if (!this.media?.mediaSessionId) return Promise.resolve(); return this.ask(this.app.transportId, NS.media, { type, mediaSessionId: this.media.mediaSessionId, ...more }).catch(() => { }); }
   refresh() { if (this.app) this.send(this.app.transportId, NS.media, { type: 'GET_STATUS', requestId: ++this.n }); }
   setVolume(level) { return this.ask('receiver-0', NS.recv, { type: 'SET_VOLUME', volume: { level } }).catch(() => { }); }
@@ -163,6 +163,8 @@ async function ownWords(text, url, lang, headers) {
   const got = []; if (parts[0] === body) got.push(body); else { let i = 0; await Promise.all(Array.from({ length: 4 }, async () => { while (i < parts.length) { const n = i++; got[n] = await get(parts[n]); } })); }
   const seen = new Set(), out = []; for (const g of got) { if (/X-TIMESTAMP-MAP/.test(g) && got.length === 1 && !/MPEGTS:(0|900000)\b/.test(g)) return null; for (const b of g.replace(/\r/g, '').split(/\n{2,}/)) { const c = b.slice(Math.max(0, b.search(/^(?:\d+:)?\d+:\d+\.\d+ -->/m))); if (/-->/.test(c) && !seen.has(c)) { seen.add(c); out.push(c.trim()); } } } return out.length ? 'WEBVTT\n\n' + out.join('\n\n') + '\n' : null;
 }
+// What happens between this PC and a TV, for when something does not play: steps, times and the TV's own reason. Never an address, a link or a title
+const diary = { file: null, t0: Date.now(), start() { this.t0 = Date.now(); this.seen = 0; }, seen: 0, note(what, x) { if (!this.file) return; try { const fs = require('fs'); try { if (fs.statSync(this.file).size > 200e3) fs.renameSync(this.file, this.file + '.old'); } catch { /* new */ } fs.appendFileSync(this.file, `${new Date().toISOString()} +${((Date.now() - this.t0) / 1000).toFixed(1)}s ${what}${x === undefined ? '' : ' ' + JSON.stringify(x).replace(/https?:[^"\\ ]+/g, '<link>').slice(0, 900)}\n`); } catch { /* without */ } } };
 class Door {
   constructor() { this.key = crypto.randomBytes(18).toString('base64url'); this.texts = new Map(); this.headers = {}; }
   open(host, shown = host) { return new Promise((ok, no) => { this.server = http.createServer((q, r) => this.serve(q, r).catch(() => { r.headersSent ? r.destroy() : r.writeHead(502).end(); })); this.server.on('error', no); this.server.listen(0, host, () => { this.base = `http://${shown}:${this.server.address().port}/${this.key}`; ok(this); }); }); }
@@ -171,7 +173,7 @@ class Door {
   text(body) { const id = crypto.randomBytes(6).toString('hex'); this.texts.set(id, body); return `${this.base}/t/${id}.vtt`; }
   async serve(q, r) {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }, [, key, kind, rest = ''] = q.url.split('/');
-    if (key !== this.key) return r.writeHead(404).end(); if (q.method === 'OPTIONS') return r.writeHead(204, cors).end();
+    if (key !== this.key) return r.writeHead(404).end(); const n = ++diary.seen, began = Date.now(); let out = 0; if (n <= 40) { const w = r.write; r.write = function (c, ...a) { out += c?.length || 0; return w.call(this, c, ...a); }; r.on('close', () => diary.note('the TV asked', { n, for: kind === 'u' ? /\.\w+$/.exec(rest)?.[0] || 'piece' : kind, how: q.method, part: q.headers.range, got: r.statusCode, bytes: out, ms: Date.now() - began, whole: r.writableFinished, type: r.getHeader?.('content-type') })); } if (q.method === 'OPTIONS') return r.writeHead(204, cors).end();
     if (kind === 's') { const l = this.lives?.get(rest.split('.')[0]); return l ? l.serve(q, r, cors) : r.writeHead(404).end(); }
     if (kind === 't') { const b = this.texts.get(rest.split('.')[0]); return b ? r.writeHead(200, { ...cors, 'content-type': 'text/vtt; charset=utf-8' }).end(b) : r.writeHead(404).end(); }
     const url = Buffer.from(rest.split('.')[0], 'base64url').toString(); if (!/^https?:\/\//.test(url)) return r.writeHead(400).end();
@@ -220,4 +222,4 @@ class Caster {
   end() { clearInterval(this.poll); this.door?.close(); this.door = null; this.session = null; }
   async stop() { const s = this.session; if (!s) return; this.end(); await s.stop(); }
 }
-module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, ownWords, Caster, pack, unpack, Door, devices };
+module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, ownWords, diary, Caster, pack, unpack, Door, devices };
