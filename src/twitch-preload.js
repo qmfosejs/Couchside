@@ -1,6 +1,9 @@
 'use strict';
 // Chat messages as bubbles over a Twitch stream in full screen, and the controller. Runs apart from the page.
 const { ipcRenderer } = require('electron');
+// What Controller Companion and the like make of a press that Couchside already hears itself: left out. The pointer they move stays, because the page has things that only a pointer reaches
+{ let padAt = -1e4; const pads = () => { for (const p of navigator.getGamepads()) if (p && p.buttons.some(b => b.pressed)) { padAt = performance.now(); break; } return performance.now() - padAt < 300; }; setInterval(pads, 30);
+  for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'keydown', 'keyup', 'keypress']) addEventListener(t, e => { if (e.isTrusted && pads()) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, true); }
 if (window === window.top) {
   const video = () => document.querySelector('video'); let host = null, col = null;
   const need = () => { if (host?.isConnected) return; host = document.createElement('div'); host.style.cssText = 'position:fixed;right:24px;bottom:96px;width:min(380px,34vw);z-index:2147483647;pointer-events:none'; const s = host.attachShadow({ mode: 'closed' }); s.innerHTML = '<style>.c{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.b{max-width:100%;box-sizing:border-box;background:#18121fe0;color:#f7f3fa;font:500 16px/1.4 "Segoe UI",sans-serif;padding:8px 14px;border-radius:16px 16px 16px 5px;overflow-wrap:anywhere;transition:opacity .5s;animation:in .22s ease-out}.b b{font-weight:700}.b img{height:26px;vertical-align:middle}.o{opacity:0}@keyframes in{from{transform:translateY(12px);opacity:0}}@media(prefers-reduced-motion:reduce){.b{animation:none}}</style><div class="c"></div>'; col = s.querySelector('.c'); };

@@ -42,6 +42,12 @@ export function act(name, again) {
   else if (name === 'accept') { const el = document.activeElement; if (el?.matches('input:not([type=range]),textarea')) keyboard(el); else el?.click(); }
 }
 
+// Programs such as Controller Companion turn a controller into a mouse and a keyboard. Couchside hears the controller itself, so what they make of the same press is left out:
+// whatever arrives while a button or a stick is in use, or a moment after. A real mouse or keyboard works as always the moment the controller rests.
+let padAt = -1e4; const padInUse = () => { for (const p of navigator.getGamepads()) if (p && (p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > .2))) { padAt = performance.now(); break; } return performance.now() - padAt < 300; };
+for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover', 'keydown', 'keyup', 'keypress'])
+  addEventListener(t, e => { if (e.isTrusted && padInUse()) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, { capture: true, passive: false });
+
 const CARD = { like: 'rt', dislike: 'lt', follow: 'view', list: 'x', remove: 'r3' }, HOLD = ['back10', 'ahead10', 'louder', 'quieter']; // which key: keys.js
 addEventListener('keydown', e => {
   const typing = e.target.matches?.('input:not([type=range])');
@@ -61,7 +67,7 @@ let usedAt = -1e4; const held = new Map(); let wanted = false, away = false, sus
 export const suspendPad = on => { wanted = on; suspended = wanted || away; };
 export const setAway = on => { away = on; suspended = wanted || away; };
 function poll() {
-  const now = performance.now(), down = new Set();
+  const now = performance.now(), down = new Set(); padInUse();
   for (const p of navigator.getGamepads()) {
     if (!p) continue;
     p.buttons.forEach((b, i) => { if (b.pressed && MAP[i]) down.add(MAP[i]); });

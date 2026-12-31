@@ -549,3 +549,4 @@ button.key:hover kbd{border-color:var(--accent)}button.key:active kbd{transform:
 /* The ring of a settings header lies inside it, because the box around it cuts off what is outside */
 .fold-head:focus-visible,.pad .fold-head:focus{outline-offset:-5px;border-radius:12px;background:color-mix(in srgb,var(--tint) 9%,#0000)}
 .to-desk{display:none}.pad-full .to-desk{display:grid}
+body.pad,body.pad *{cursor:none!important}
