@@ -25,3 +25,14 @@ test('the converter gets the way that was already asked, and the link itself whe
   let o = await go(); a.equal(o.converting, true); a.match(decodeURIComponent(o.url), /mediaURL=http:\/\/127\.0\.0\.1:47815\/way\/abc/); a.equal(o.media.url, s.url); a.match(o.inside, /hevc, truehd 8/); broken = true; looked.length = 0; o = await go(); a.deepEqual(looked, ['http://127.0.0.1:47815/way/abc', s.url]); a.match(decodeURIComponent(o.url), /mediaURL=https:\/\/a\.example/);
   await a.rejects(player.prepare(s, { caps: { video: [], audio: [], channels: 2 }, setHeaders() { }, link: async () => { throw new Error('This copy leads to a device in a home network'); } }), /home network/);
 });
+test('an address that stops working is noticed, and the service is asked for a new one', async () => {
+  let n = 0, t = 0; const dead = new Set(), tried = []; const w = createWays(async () => `https://cdn.example/${++n}`, { now: () => t, proof: 100, alive: async u => { tried.push(u); await sleep(5); return !dead.has(u); } }), url = 'https://a.example/x';
+  const ask = async () => { let to; await w.serve({}, { writeHead: (_s, h) => { to = h?.location; return { end() { } }; } }, w.here(url)); return to; };
+  a.equal(await ask(), 'https://cdn.example/1'); a.equal(await ask(), 'https://cdn.example/1'); a.equal(tried.length, 0, 'it just worked, so it is not tried again');
+  t += 150; a.equal(await ask(), 'https://cdn.example/1'); a.equal(tried.length, 1); a.equal(n, 1, 'still good: nobody is asked');
+  dead.add('https://cdn.example/1'); t += 150; a.deepEqual(await Promise.all([ask(), ask(), ask()]), Array(3).fill('https://cdn.example/2')); a.equal(n, 2, 'three at once ask once'); a.equal(tried.length, 2);
+});
+test('when nothing new comes for a dead address, the link itself is used', async () => {
+  let t = 0, down = false; const w = createWays(async () => { if (down) throw new Error('429'); return 'https://cdn.example/1'; }, { now: () => t, proof: 100, alive: async () => false }), url = 'https://a.example/x'; await w.lead(url); down = true; t += 150;
+  let to; await w.serve({}, { writeHead: (_s, h) => { to = h?.location; return { end() { } }; } }, w.here(url)); a.equal(to, url);
+});

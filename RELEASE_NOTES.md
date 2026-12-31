@@ -1,3 +1,9 @@
+Couchside 1.61.2
+
+Fix
+- Casting and player
+  - A movie no longer stops on the TV when its TorBox address stops working partway through. Couchside notices it and asks for a new one. Since 1.61 it could keep using the dead address for up to 10 minutes
+
 Couchside 1.61.1
 
 Fix
