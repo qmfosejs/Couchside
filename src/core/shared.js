@@ -26,7 +26,7 @@ async function facts(item) { // genres, cast and story for one title
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
-const publicProfile = p => ({ discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
+const publicProfile = p => ({ even: p.even !== false, tvQuality: p.tvQuality || 'auto', discord: p.discordUser && p.discord || 'off', discordName: p.discordUser?.name || null, receipts: p.receipts !== false, hello: p.hello || 'on', chime: p.chime !== false, shopHour: p.shopHour || 'auto', tone: p.tone || 'theme', sideWidth: p.sideWidth || 400, shopWeather: p.shopWeather !== false, id: p.id, name: p.name, color: p.color, maxResolution: p.maxResolution, skip: p.skip || 'auto', noFiller: !!p.noFiller, hero: p.hero || null, sidebar: p.sidebar !== false && !p.kid, pip: p.pip !== false && !p.kid, votes: p.votes !== false && !p.kid, ask: !!p.ask && !p.kid, hidden: p.hidden || [], rows: p.rows || {}, rowsOld: p.rowsOld || null, theme: p.theme || 'classic', kid: p.kid ? kids.pub(p) : null, lock: kids.lockOf(p), hasPassword: !!p.lock, up: !!p.kid && kids.isUp(p), posters: p.posters || 'theme', services: p.services || services.DEFAULTS, fresh: !!p.fresh, lang: p.lang || 'english', pic: p.pic || null });
 const customCache = new Map();
 // Counts time that really passed while the video moved forward: pauses and jumps add nothing
 let lastSeen = null;
@@ -102,6 +102,8 @@ const markKey = e => e.imdb || refOf(e);
 const marks = new Marks({ file: d.marksFile, busy: () => Date.now() - watching < 45000 || !current, pause: d.marksPause ?? 7000, tell: x => emit('marks', x), find: async t => { const r = await addons.fetchStreams(store.data.addons, [t]); if (!r.asked) throw new Error('No add-on to ask'); return r.streams; } });
 const prints = new (require('./prints').Prints)(d.printsDir || require('path').join(require('os').tmpdir(), 'couchside-prints'), d.printHosts ? { hosts: d.printHosts } : {}); const mine2 = new (require('./addonposters').AddonPosters)({ dir: d.addonPostersDir || require('path').join(require('os').tmpdir(), 'couchside-addon-posters'), tell: x => { if (x.who === current) emit('addon-posters', x); } });
 const inside = require('./inside'), within = (job, ms) => Promise.race([job, new Promise(ok => setTimeout(ok, ms, null).unref?.())]);
+// Whoever watches comes first: the lines for a TV are read slowly while it plays, not at all while it loads, and no longer than somebody needs them
+const readers = new Set(), readersStop = but => { for (const w of readers) if (w.now !== but) { w.stop(); readers.delete(w); } }, pace = () => { const s = d.tvState?.(); return s === 'BUFFERING' ? 0 : s === 'PLAYING' ? 2 : 4; };
 const playingFile = p => p?.now ? p.now.file ||= new inside.File(p.now.media.url, p.now.media.headers) : null;
 const playingInside = p => { const f = playingFile(p); return f ? p.now.inside ||= inside.open(f).catch(() => null) : null; };
 const playingHash = (p, i) => { const f = p.now?.i === i ? playingFile(p) : null; return f ? within(p.now.hash ||= inside.hashOf(f).catch(() => null), 9000) : null; };
@@ -110,7 +112,7 @@ const oneFile = (l, by) => 'WEBVTT\n\n' + l.map(x => `${stamp(x.start + by)} -->
 const shifted = (vtt, by, speed = 1) => !by && speed === 1 || !vtt ? vtt : vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+)( --> )((?:\d+:)?\d+:\d+\.\d+)/gm, (_, a, m, b) => { const f = t => stamp(t.split(':').reduce((n, x) => n * 60 + Number(x), 0) * speed + by); return f(a) + m + f(b); });
 // The subtitles inside the file that fit this language, or the ones chosen by hand
 async function tvTrack(p, lang, pick) { const m = await within(Promise.resolve(playingInside(p)), 9000), full = (m?.list || []).filter(t => pick?.inside === t.n || !t.partial && t.at.length), is = t => sounds.langOf(t.lang === 'eng' && /[а-яё]{3,}/i.test(t.name) ? '' : t.lang, t.name) === lang; return full.find(t => t.n === pick?.inside) || full.filter(is).sort((a, b) => !!b.main - !!a.main)[0] || null; }
-async function tvWhole(p, t, from) { const m = await playingInside(p), all = p.now.whole ||= new Map(), had = all.get(t.n); if (had && had.state !== 'failed') return had; const w = inside.whole(p.now.file, m, t, Math.max(0, Number(from) || 0)); all.set(t.n, w); return w; }
+async function tvWhole(p, t, from) { const now = p.now, m = await playingInside(p); if (p.now !== now) throw new Error('Another version'); readersStop(now); const all = p.now.whole ||= new Map(), had = all.get(t.n); if (had && had.state !== 'failed') return had; const w = inside.whole(p.now.file, m, t, Math.max(0, Number(from) || 0), 4, pace); w.now = now; readers.add(w); all.set(t.n, w); return w; }
 const minute = (p, m, t, k, raw) => { const all = p.now.minutes ||= new Map(), id = `${t.n}|${k}|${raw}`; if (!all.has(id)) { if (all.size > 12) all.delete(all.keys().next().value); all.set(id, inside.lines(p.now.file, m, t, k * inside.STEP, (k + 1) * inside.STEP, raw, 700, 6).catch(e => { all.delete(id); throw e; })); } return all.get(id); };
 const subsync = require('./subsync'), sha = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 20);
 // Which file is playing, and which subtitles: only a short fingerprint is kept, never an address
@@ -171,6 +173,9 @@ const api = {
   // profiles
   profiles: () => ({ profiles: store.data.profiles.map(publicProfile), colors: COLORS }),
   createProfile: p => { kids.mayChange(null, null); return publicProfile(store.createProfile(p)); },
+  // Keys and buttons, for this profile
+  controls: () => require('./controls').read(profile()?.controls),
+  controlsSet(x) { const p = profile(), r = require('./controls').change(p.controls, x); if (r.own) p.controls = r.own; else delete p.controls; store.save(); return { now: require('./controls').read(p.controls), lost: r.lost }; },
   updateProfile: (id, patch) => { kids.mayChange(id, patch); return publicProfile(store.updateProfile(id, patch)); },
   async deleteProfile(id) { kids.mayChange(id, null); const s = unseal(store.profile(id)?.google); if (s?.refresh) google.revoke(s.refresh); accounts.delete(id); store.removeProfile(id); mine2.forget(id); if (current === id) current = null; await d.forgetProfile(id); },
   leaveProfile() { if (kids.isKid(current)) { d.onProfile(current); current = null; } },
@@ -305,7 +310,7 @@ const api = {
 
   // playback
   async play(item, video) {
-    const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); plays.set(token, { ...p, token });
+    const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); plays.set(token, { ...p, token });
     return { token, count: p.list.length, sure: sureOf(p.list), asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
   },
   // After every version failed: only when an add-on said what is wrong
@@ -336,7 +341,7 @@ const api = {
     let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
     const { media, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
-    return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', fit: s.fit, nextFit: p.list[i + 1]?.ep === -1 ? -1 : p.list[i + 1]?.fit ?? -1 };
+    return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', burned: !!s.burned, fit: s.fit, nextFit: p.list[i + 1]?.ep === -1 ? -1 : p.list[i + 1]?.fit ?? -1 };
   },
   // ---- the big spot: five titles a day. page: what the page itself found, to fill up with ----
   async featured(kind, page = []) {
@@ -415,13 +420,15 @@ const api = {
   },
   // English subtitles for a TV, as one piece: the ones inside the video first, because they were made for it. Others are put in time as on the PC
   // from: the spot being watched. A long movie is not read in time, so then the lines from there on come first: until says how far they go
-  async tvSubs(token, i, lang, { pick = null, ms = 22000, from = 0 } = {}) {
+  // The TV is not in use anymore, or another version is on its way there
+  tvSubsStop: () => readersStop(),
+  async tvSubs(token, i, lang, { pick = null, ms = 9000, from = 0 } = {}) {
     const p = plays.get(token); if (!p) return null; const ref = p.ref || '', key = pick && Number.isInteger(pick.n) ? p.subs?.[pick.n]?.url : null, by = k => ref ? api.subShift(`${ref}|${k}`) : 0, tv = by('tv');
     if (!key) {
       const t = await tvTrack(p, lang, pick), wait = n => new Promise(r => setTimeout(r, n));
       if (t && !t.at.length) { const l = await within(inside.lines(p.now.file, await playingInside(p), t, 0, 1e6, false, 6000, 8).catch(() => null), ms); if (l?.length) return { vtt: oneFile(l, by('in') + tv), from: 'video' }; }
       else if (t) {
-        const now = p.now, w = await tvWhole(p, t, from), ends = Date.now() + ms, late = ends + 15000, enough = () => w.state !== 'reading' || Date.now() >= (w.share > .6 ? late : ends) && (w.reach(from) > from + 180 || Date.now() >= late); while (!enough() && p.now === now) await Promise.race([w.done, wait(250)]);
+        const now = p.now, w = await tvWhole(p, t, from), ends = Date.now() + ms, late = ends + 3000, enough = () => w.state !== 'reading' || Date.now() >= (w.share > .6 ? late : ends) && (w.reach(from) > from + 180 || Date.now() >= late); while (!enough() && p.now === now) await Promise.race([w.done, wait(250)]);
         const l = w.lines(), until = w.state === 'done' ? null : w.reach(from); if (l.length && (until === null || until > from + 20)) return { vtt: oneFile(l, by('in') + tv), from: 'video', ...(until !== null && Number.isFinite(until) && { until }) };
       }
     }

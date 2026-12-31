@@ -68,7 +68,7 @@ async function isPlaylist(url, headers) {
   } catch { return false; }
 }
 // caps: { video: [...codecs], audio: [...codecs], channels }
-async function prepare(s, { episode, caps, setHeaders }) {
+async function prepare(s, { episode, caps, setHeaders, way = null }) {
   if (s.kind === 'youtube') return { mode: 'youtube', id: s.ytId };
   const up = await startQuietly(); // never opens the Stremio app itself
   if (s.kind === 'torrent' && !up) return { mode: 'needs-stremio' };
@@ -82,7 +82,10 @@ async function prepare(s, { episode, caps, setHeaders }) {
   const media = { url: s.kind === 'torrent' ? url : s.url, headers: s.headers || null }; // the file itself, for its subtitles
   if (!up) return { mode: 'file', url, converter: false, media };
 
-  const probe = await json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: url })}`, {}, 40000).catch(() => null);
+  const look = u => json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: u })}`, {}, 40000).catch(() => null); let probe = await look(url);
+  if (!probe && caps.cast) { // a TV would only get an error. The file itself instead of the link that leads to it, once; and if that does not open either, this copy is of no use
+    const to = s.kind === 'direct' && !s.headers && way ? await way(s.url).catch(() => null) : null; if (to && to !== url) { url = to; probe = await look(url); } if (!probe) throw new Error('This copy did not open.');
+  }
   // A TV plays fewer kinds of file than this PC, and cannot pick between languages inside one
   const forTv = !caps.cast || !/matroska/.test(probe?.format?.name || '') && probe?.streams?.filter(t => t.track === 'audio').length < 2;
   const ok = forTv && probe?.streams && /mp4|matroska|webm/.test(probe.format?.name || '') && probe.streams.every(t =>

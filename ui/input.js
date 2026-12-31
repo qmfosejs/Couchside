@@ -1,5 +1,6 @@
 // Arrow-key and Xbox controller navigation, plus an on-screen keyboard.
 import { h } from './lib.js';
+import { keyFor } from './keys.js';
 const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.room,.sheet,.shell,.who';
 const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
@@ -41,16 +42,24 @@ export function act(name, again) {
   else if (name === 'accept') { const el = document.activeElement; if (el?.matches('input:not([type=range]),textarea')) keyboard(el); else el?.click(); }
 }
 
-const CARD = { l: 'rt', d: 'lt', f: 'view', m: 'x', delete: 'r3' }; // like, dislike, follow, My list, remove
+// Programs such as Controller Companion turn a controller into a mouse and a keyboard. Couchside hears the controller itself, so what they make of the same press is left out:
+// whatever arrives while a button or a stick is in use, or a moment after. A real mouse or keyboard works as always the moment the controller rests.
+// A press is only left out while a button is down: a stick that never rests quite in the middle must not take the mouse away. The sticks count for the pointer and the wheel alone, once they are really pushed
+let padAt = -1e4, stickAt = -1e4; const padInUse = pointer => { const now = performance.now(); for (const p of navigator.getGamepads()) if (p) { if (p.buttons.some(b => b.pressed)) padAt = now; if ((p.mapping || 'standard') === 'standard' && p.axes.slice(0, 4).some(a => Math.abs(a) > .45)) stickAt = now; } return now - padAt < 150 || !!pointer && now - stickAt < 150; }, POINTER = new Set(['wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover']);
+for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover', 'keydown', 'keyup', 'keypress'])
+  addEventListener(t, e => { if (e.isTrusted && padInUse(POINTER.has(t))) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, { capture: true, passive: false });
+
+const CARD = { like: 'rt', dislike: 'lt', follow: 'view', list: 'x', remove: 'r3' }, HOLD = ['back10', 'ahead10', 'louder', 'quieter']; // which key: keys.js
 addEventListener('keydown', e => {
   const typing = e.target.matches?.('input:not([type=range])');
   if (e.target.matches?.('textarea') && e.key !== 'Escape') return; // arrows move the cursor while writing
   const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
   if (dir) { if (typing && (dir === 'left' || dir === 'right')) return; e.preventDefault(); document.body.classList.add('pad'); act(dir); }
   else if (e.key === 'Escape') { e.preventDefault(); act('back'); }
-  else if (e.key === ' ' && document.querySelector('.player') && !e.target.matches('button')) { e.preventDefault(); act('toggle'); }
-  else if (e.key === '/' && !typing) { e.preventDefault(); act('search'); }
-  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.target.closest?.('.clipcard,.rated') && CARD[e.key.toLowerCase()]) act(CARD[e.key.toLowerCase()]);
+  else if (e.key === ' ' && document.querySelector('.player') && !typing && (!e.target.matches('button') || e.target.closest('.player .controls,.player header') && !document.body.classList.contains('docked'))) { e.preventDefault(); act('toggle'); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && document.querySelector('.player') && !document.body.classList.contains('docked') && keyFor('watch', e)) { const k = keyFor('watch', e); e.preventDefault(); if (!e.repeat || HOLD.includes(k)) act('do:' + k, e.repeat); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && keyFor('menu', e) === 'search') { e.preventDefault(); act('search'); }
+  else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.target.closest?.('.clipcard,.rated') && CARD[keyFor('card', e)]) act(CARD[keyFor('card', e)]);
 });
 addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
 
@@ -59,7 +68,7 @@ const held = new Map(); let wanted = false, away = false, suspended = false;
 export const suspendPad = on => { wanted = on; suspended = wanted || away; };
 export const setAway = on => { away = on; suspended = wanted || away; };
 function poll() {
-  const now = performance.now(), down = new Set();
+  const now = performance.now(), down = new Set(); padInUse();
   for (const p of navigator.getGamepads()) {
     if (!p) continue;
     p.buttons.forEach((b, i) => { if (b.pressed && MAP[i]) down.add(MAP[i]); });

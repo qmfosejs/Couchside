@@ -48,23 +48,27 @@ class Mini {
     if (this.music && !music) this.close(); // a show or a video takes its place
     if (this.view && stay) { this.stay = true; return true; }
     if (this.view || this.opening) return false;
-    this.opening = true; this.music = music;
+    this.opening = true; this.music = music; this.touched = 0;
     try {
       const state = await this.run('return v?{ready:v.readyState,paused:v.paused,w:v.videoWidth,h:v.videoHeight}:null');
       this.log('open', stay ? 'browse' : byHand ? 'button' : 'auto', JSON.stringify(state));
       if (!state || state.ready < 1 || (state.paused && (!byHand || stay) && !music) || this.view || this.music !== music || !this.target()) return false;
       if (!byHand && this.win.isFocused() && !this.win.isMinimized()) return false; // came straight back
-      this.stay = stay;
+      this.stay = stay; const play = !state.paused || byHand && !music && !!this.pressed?.();
       const view = this.view = this.target(); this.isYouTube = !music && view === this.getYouTube(); if (music) this.onMusic(view);
       if (state.w > 0 && state.h > 0) this.shape(state.w / state.h); this.box.contentView.addChildView(view, 0); this.place(); this.layout();
       if (this.isYouTube) this.css = await view.webContents.insertCSS(FILL).catch(() => null);
       this.tell({ on: true, stay }); this.onMove();
       this.box.showInactive(); this.box.setAlwaysOnTop(true, 'screen-saver');
       this.timer = setInterval(() => this.tick(), 400); this.tick();
-      this.controls.webContents.send('state', { fresh: true });
+      this.controls.webContents.send('state', { fresh: true }); if (play) this.keepPlaying(view);
       this.log('shown', JSON.stringify(this.box.getBounds()), 'visible', this.box.isVisible());
       return true;
     } catch (e) { this.log('open failed', e.stack); return false; } finally { this.opening = false; if (!this.view) this.music = false; }
+  }
+  // What was playing goes on playing. YouTube can stop a video that moves to another window, and the press that opened the small window can reach the video as well
+  keepPlaying(view) {
+    clearInterval(this.keep); const end = Date.now() + 2500; this.keep = setInterval(async () => { if (Date.now() > end || this.view !== view || this.touched || this.quitting) return clearInterval(this.keep); if (await this.run('if(v&&v.paused&&!v.ended){v.play().catch(()=>{});return true}return false')) this.log('played on'); }, 120);
   }
   async tick() { const s = await this.run('return v?{w:v.videoWidth,h:v.videoHeight,paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0}:{gone:true}'); if (!this.view || !s) return; if (s.gone) return; if (this.tiny) { if (this.dot && !this.dot.isDestroyed()) this.dot.webContents.send('state', s); return; } this.reshape(s); this.controls.webContents.send('state', s); }
   // Only the sound: the video goes away and a small round button stays on top, which brings it back
@@ -105,6 +109,7 @@ class Mini {
   forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.hideDot(); this.box.hide(); this.tell({ on: false, ended: true }); this.music = false; this.onMove(); return true; } return false; }
   stopDrag() { clearInterval(this.dragging); this.dragging = null; }
   command(cmd, arg) {
+    if (cmd !== 'drag' && cmd !== 'drop') this.touched = Date.now();
     if (cmd === 'toggle') this.run('if(v)v.paused?v.play():v.pause()').then(() => this.tick());
     else if (cmd === 'skip' && Number.isFinite(arg)) this.run(`if(v)v.currentTime=Math.max(0,Math.min((v.duration||1e9)-1,v.currentTime+(${arg})))`).then(() => this.tick());
     else if (cmd === 'seek' && Number.isFinite(arg)) this.run(`if(v&&v.duration)v.currentTime=v.duration*${Math.min(0.999, Math.max(0, arg))}`).then(() => this.tick());
