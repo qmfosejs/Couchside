@@ -337,11 +337,14 @@ const buildApi = () => ({
   castConnect: id => caster.connect(id),
   // info: { ref, title, line, poster, time, lang, live, subs, pick: subtitles chosen by hand, sound: a track chosen by hand }
   async castLoad(token, i, info) {
-    const p = shared.plays.get(token); if (!p?.list[i] || !caster.device) throw new Error('Nothing to send.'); let plain = !!info.plain; const want = info.lang || null, tried = new Set(); p.ref = info.ref || ''; const { diary } = cast; diary.start(); diary.note('---- cast', { app: app.getVersion(), model: caster.device.model, modern: cast.sharp(caster.device), version: i, of: p.list.length, plain, sound: info.sound, subs: info.subs, lang: want, mode: p.mode }); let first = null, use = null;
+    const p = shared.plays.get(token); if (!p?.list[i] || !caster.device) throw new Error('Nothing to send.'); let plain = !!info.plain; const want = info.lang || null, tried = new Set(); p.ref = info.ref || ''; const { diary } = cast; diary.start(); diary.note('---- cast', { app: app.getVersion(), model: caster.device.model, modern: cast.sharp(caster.device), version: i, of: p.list.length, plain, playedHere: !!info.proved, byHand: !!info.byHand, sound: info.sound, subs: info.subs, lang: want, mode: p.mode }); let first = null, use = null;
+    // The copy that was just playing here is known to work, so the TV gets that very one. Otherwise one that suits the TV. A copy that did not open for a TV is not offered again
+    const dead = p.tvDead ||= new Set(), alike = (s, more) => p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && !x.poor && !x.waiting && !dead.has(x) && more(x));
     const ready = async n => {
-      let s = p.list[n]; if (s.resolution > 1080 && (plain || !cast.sharp(caster.device))) s = p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && x.resolution > 0 && x.resolution <= 1080 && !x.poor && !x.waiting) || s; // this TV cannot show 4K
-      if (!plain && !info.byHand && !info.live && cast.rare(s)) s = p.list.find(x => x.fit === s.fit && (x.ep > 0 || x.ep === undefined || x.ep === s.ep) && x.resolution === s.resolution && !x.poor && !x.waiting && !cast.rare(x)) || s; // as sharp, in a kind more TVs know
-      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+      let s = p.list[n]; if (dead.has(s)) return null; const as = info.proved && n === i;
+      if (!as && s.resolution > 1080 && (plain || !cast.sharp(caster.device))) s = alike(s, x => x.resolution > 0 && x.resolution <= 1080) || s; // this TV cannot show 4K
+      if (!as && !plain && !info.byHand && !info.live && cast.rare(s)) { const q = s; s = alike(q, x => x.resolution === q.resolution && !cast.rare(x)) || q; } // as sharp, in a kind more TVs know
+      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { }, way: require('./core/inside').File.way }).catch(e => { if (!/needs-stremio/.test(e.message)) dead.add(s); throw e; }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
       diary.note('made ready', { version: n, kind: s.kind, res: s.resolution, how: out.mode, converting: !!out.converting, ms: Date.now() - t, wants: /videoCodecs=(?!h264|vp8)/.test(out.url || '') ? 'as it is' : 'plain' });
       if (!out.media || p.now?.media.url !== out.media.url) shared.api.tvSubsStop(); if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
       const x = { n, s, out, sounds: out.mode === 'hls' ? sounds.offered(await caster.peek(out, s.headers)) : [] };
@@ -349,7 +352,7 @@ const buildApi = () => ({
       x.sound = x.sounds[info.sound] || sounds.choose(x.sounds, want, p.original); return x;
     };
     // A version that only speaks a language nobody asked for is passed over while there are others
-    for (let n = i; n < p.list.length && n < i + 5; n++) { if (n > i && p.list[n].ep === -1) continue; let x = null; try { x = await ready(n); } catch (e) { diary.note('not ready', { version: n, why: e.message }); if (n === i) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
+    for (let n = i; n < p.list.length && n < i + 8; n++) { if (n > i && p.list[n].ep === -1) continue; let x = null; try { x = await ready(n); } catch (e) { diary.note('not ready', { version: n, why: e.message }); if (n === i && (info.byHand || info.live)) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
     if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
     const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = info.subs !== undefined ? info.subs : foreign ? 'en' : null;
     // The movie never waits long for them: what is not here by then follows later

@@ -1,5 +1,6 @@
-Couchside 1.59.1
+Couchside 1.59.2
 
-Improved
+Fix
 - Casting
-  - When something does not play on a TV, Couchside now keeps a small log on this PC of what happened: the steps, the times and the TV's own reason. No links, titles or sign-ins are in it
+  - "None of the versions worked": the TV now gets the very copy that is playing on your PC. Before, Couchside swapped it for another one, and when that one did not open it sent the same broken copy again and again
+  - A copy that does not open is skipped, without the TV being asked to play it

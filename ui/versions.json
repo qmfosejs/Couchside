@@ -1,5 +1,15 @@
 [
  {
+  "v": "1.59.2",
+  "on": "2026-12-31T01:30:54Z",
+  "notes": [
+   "# Fix",
+   "- Casting",
+   "-- \"None of the versions worked\": the TV now gets the very copy that is playing on your PC. Before, Couchside swapped it for another one, and when that one did not open it sent the same broken copy again and again",
+   "-- A copy that does not open is skipped, without the TV being asked to play it"
+  ]
+ },
+ {
   "v": "1.59.1",
   "on": "2026-12-31T00:57:38Z",
   "notes": [
