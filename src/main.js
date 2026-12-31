@@ -423,10 +423,10 @@ const buildApi = () => ({
   },
 
   look(c) { const hex = x => /^#[0-9a-f]{6}$/i.test(x || ''); if (![c?.bar, c?.bg, c?.text].every(hex)) return; frame.look = { bar: c.bar, text: c.text }; ui.setBackgroundColor(c.bg); win.setBackgroundColor(c.bg); frame.update(); },
-  popOut: () => mini.open(true),
+  popOut: () => mini.open(true), miniPad: on => mini.byPad(on === true), miniDo: (cmd, arg) => { if (mini.padOn && ['toggle', 'skip', 'expand', 'close'].includes(cmd)) mini.command(cmd, arg); },
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  padUsed: () => padFull.used(), toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  padUsed: () => { mini.padAt = Date.now(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
   fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
@@ -437,7 +437,7 @@ ipcMain.handle('api', async (e, method, args) => {
   catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : tell(err.message) }; }
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
-let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) padFull.used(); });
+let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) { mini.padAt = Date.now(); padFull.used(); } });
 ipcMain.on('yt-volume', (e, d) => { if (yt?.owns(e.sender)) yt.nudge(d > 0 ? .1 : -.1); });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); on ? win.setFullScreen(true) : padFull.leave(); } });
 

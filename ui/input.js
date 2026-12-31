@@ -63,7 +63,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
 
-const MAP = { 8: 'view', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const MAP = { 8: 'view', 10: 'l3', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 let usedAt = -1e4; const held = new Map(); let wanted = false, away = false, suspended = false;
 export const suspendPad = on => { wanted = on; suspended = wanted || away; };
 export const setAway = on => { away = on; suspended = wanted || away; };

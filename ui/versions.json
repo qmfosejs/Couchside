@@ -1,5 +1,23 @@
 [
  {
+  "v": "1.59.5",
+  "on": "2026-12-31T04:33:52Z",
+  "notes": [
+   "# New",
+   "- Small window",
+   "-- Use it with the controller: press in the left stick to hop to it. A pauses and plays, left and right skip 10 seconds, Y makes it big again and X closes it. B, or the left stick again, takes you back to the menus",
+   "-- The window tells you about the button when it opens, and shows what each button does while you are in it",
+   "# Couchside 1.59.4",
+   "# Improved",
+   "- Player",
+   "-- A copy that does not answer within 15 seconds makes room for the next one, when there is one. Before, it could take 40 seconds",
+   "-- Couchside keeps a small log on this PC of how long each step of a start takes. No links, titles or sign-ins are in it",
+   "# Fix",
+   "- Xbox controller",
+   "-- A stick that rests a little off the middle no longer takes the mouse away"
+  ]
+ },
+ {
   "v": "1.59.4",
   "on": "2026-12-31T02:59:33Z",
   "notes": [

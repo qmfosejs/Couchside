@@ -1,3 +1,10 @@
+Couchside 1.59.5
+
+New
+- Small window
+  - Use it with the controller: press in the left stick to hop to it. A pauses and plays, left and right skip 10 seconds, Y makes it big again and X closes it. B, or the left stick again, takes you back to the menus
+  - The window tells you about the button when it opens, and shows what each button does while you are in it
+
 Couchside 1.59.4
 
 Improved

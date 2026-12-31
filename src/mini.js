@@ -61,7 +61,7 @@ class Mini {
       this.tell({ on: true, stay }); this.onMove();
       this.box.showInactive(); this.box.setAlwaysOnTop(true, 'screen-saver');
       this.timer = setInterval(() => this.tick(), 400); this.tick();
-      this.controls.webContents.send('state', { fresh: true }); if (play) this.keepPlaying(view);
+      this.controls.webContents.send('state', { fresh: true, tip: Date.now() - (this.padAt || 0) < 6e5 }); if (play) this.keepPlaying(view);
       this.log('shown', JSON.stringify(this.box.getBounds()), 'visible', this.box.isVisible());
       return true;
     } catch (e) { this.log('open failed', e.stack); return false; } finally { this.opening = false; if (!this.view) this.music = false; }
@@ -88,11 +88,14 @@ class Mini {
     if (Math.hypot(d.x - this.home.x, d.y - this.home.y) > 8) { const a = screen.getDisplayMatching(d).workArea, { width, height } = this.size, fit = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v))); this.box.setBounds({ x: fit(d.x + d.width / 2 > a.x + a.width / 2 ? d.x + d.width - width : d.x, a.x, a.x + a.width - width), y: fit(d.y + d.height / 2 > a.y + a.height / 2 ? d.y + d.height - height : d.y, a.y, a.y + a.height - height), width, height }); }
     this.layout(); this.box.showInactive(); this.box.setAlwaysOnTop(true, 'screen-saver'); this.controls.webContents.send('state', { fresh: true }); this.log('back');
   }
+  padGone() { if (this.padOn) { this.byPad(false); this.emit('mini-gone'); } }
   hideDot() { this.tiny = false; clearInterval(this.dotDrag); if (this.dot && !this.dot.isDestroyed()) this.dot.hide(); }
   dotCommand(cmd) {
     if (cmd === 'back') this.grow(); else if (cmd === 'drop') clearInterval(this.dotDrag);
     else if (cmd === 'drag') { const c = screen.getCursorScreenPoint(), b = this.dot.getBounds(); clearInterval(this.dotDrag); this.dotDrag = setInterval(() => { const n = screen.getCursorScreenPoint(); this.dot.setBounds({ x: b.x + n.x - c.x, y: b.y + n.y - c.y, width: b.width, height: b.height }); }, 12); }
   }
+  // The controller hops here and back. Couchside stays in front, so it is still Couchside that hears the controller
+  byPad(on) { if (on && !this.view) return false; if (on && this.tiny) this.grow(); if (this.padOn === on) return on; this.padOn = on; this.controls.webContents.send('state', { pad: on }); return on; }
   // Puts the video back in the main window
   close() {
     if (!this.view) return;
@@ -103,10 +106,10 @@ class Mini {
       this.win.contentView.addChildView(v); if (this.css) { v.webContents.removeInsertedCSS(this.css).catch(() => { }); }
       if (this.music) this.onMusic(null); else this.onReturn(v);
     }
-    this.css = null; this.hideDot(); this.box.hide(); this.tell({ on: false }); this.music = false; this.onMove(); this.log('closed');
+    this.css = null; this.padGone(); this.hideDot(); this.box.hide(); this.tell({ on: false }); this.music = false; this.onMove(); this.log('closed');
   }
   // The view is about to be destroyed
-  forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.hideDot(); this.box.hide(); this.tell({ on: false, ended: true }); this.music = false; this.onMove(); return true; } return false; }
+  forget(view) { if (this.view === view) { clearInterval(this.timer); this.stopDrag(); this.view = null; this.stay = false; this.css = null; this.box.contentView.removeChildView(view); this.padGone(); this.hideDot(); this.box.hide(); this.tell({ on: false, ended: true }); this.music = false; this.onMove(); return true; } return false; }
   stopDrag() { clearInterval(this.dragging); this.dragging = null; }
   command(cmd, arg) {
     if (cmd !== 'drag' && cmd !== 'drop') this.touched = Date.now();

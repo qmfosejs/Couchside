@@ -551,3 +551,6 @@ button.key:hover kbd{border-color:var(--accent)}button.key:active kbd{transform:
 .to-desk{display:none}.pad-full .to-desk{display:grid}
 .spoken{margin:14px 0 4px}
 body.pad,body.pad *{cursor:none!important}
+
+/* The controller is in the small window: the menus step back */
+body.in-small #app{opacity:.45;transition:opacity .15s}

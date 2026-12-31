@@ -29,6 +29,7 @@ import * as stopTimer from './timer.js';
 import { titleStars, videoStars } from './stars.js';
 import { h, icon, call, toast, art, clock, stills, addAddon, asks } from './lib.js';
 import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
+import { watchSmall, leaveSmall } from './small.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
 import { createSidebar, sideEdge } from './sidebar.js';
@@ -39,7 +40,8 @@ let me = null, page = 'home', main = null, sheetStack = [], browseToken = 0, fol
 const listeners = {};
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
 window.couchside.on((name, data) => listeners[name]?.(data));
-listeners.away = on => { setAway(on); liveAway(on); document.documentElement.classList.toggle('asleep', !!on); }; listeners.place = () => placeChanged(); if (location.hash === '#test') window.tryLive = tryLive; listeners['timer-menu'] = () => stopTimer.openTimer(modal);
+if (!phone) watchSmall(); listeners['mini-gone'] = leaveSmall;
+listeners.away = on => { setAway(on); if (on) leaveSmall(); liveAway(on); document.documentElement.classList.toggle('asleep', !!on); }; listeners.place = () => placeChanged(); if (location.hash === '#test') window.tryLive = tryLive; listeners['timer-menu'] = () => stopTimer.openTimer(modal);
 listeners.mini = m => {
   document.body.classList.toggle('mini-yt', m.on && m.youtube);
   if (m.on && m.stay) { if (m.youtube) nowYouTube?.stash(); refreshAfterWatching(); }
