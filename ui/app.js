@@ -232,7 +232,7 @@ function go(id) {
 }
 let holding = null; // the video whose dislike button is held down: that means its whole channel
 onAction((a, again) => {
-  if (a === 'lt' && me && !document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar')) { if (!again) { const c = document.activeElement?.closest?.('.clipcard'); holding = c?.hideIt ? { go: c.hideIt, at: Date.now() } : null; } else if (holding && Date.now() - holding.at > 750) { const x = holding; holding = null; x.go(); return true; } else if (holding) return true; }
+  if (a === 'lt' && me && !document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar')) { if (!again) { const c = document.activeElement?.closest?.('.clipcard'); holding = c?.hideIt ? { go: c.hideIt, at: Date.now(), spot: { box: c.parentElement, next: c.nextElementSibling } } : null; } else if (holding && Date.now() - holding.at > 750) { const x = holding; holding = null; x.go(x.spot); return true; } else if (holding) return true; }
   if (['x', 'lt', 'rt', 'view', 'r3'].includes(a) && me && !document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar') && cardAction(a, again)) return true;
   if (!me || document.querySelector('.modal,.time-up,body:not(.docked) .player,.ytbar')) return false;
   if (a === 'back') { if (sheetStack.length) sheetStack.at(-1)(); else if (page !== 'home') go('home'); else whoPage(); return true; }
@@ -269,11 +269,18 @@ function rateButtons(what, cls) {
 const slim = ({ id, title, channel, channelId, thumb, length, duration }) => ({ id, title, channel, channelId, thumb, length, duration });
 const rateVideo = (get, cls) => rateButtons(() => { const v = get(); return v && { key: videoRef(v.id), kind: 'youtube', video: slim(v) }; }, cls);
 // Nothing from this channel is offered again. What is on the page goes too, and comes back with an undo
-const hideChannel = guard(async c => {
+const hideChannel = guard(async (c, spot = null) => {
   await call('hideChannel', c, true); ratings['channel|' + c.id] = -1; follows = follows.filter(f => f.id !== c.id);
   const gone = [...document.querySelectorAll('.clipcard')].filter(x => x.dataset.ch === c.id && !x.closest('.channel-sheet,[data-keeps]')).map(x => [x, x.parentElement, x.nextElementSibling]), was = document.activeElement?.closest('.clipcard'), near = gone.some(g => g[0] === was) && [...was.parentElement.children].find(x => x.matches('.clipcard') && x.dataset.ch !== c.id);
-  for (const [x] of gone) x.remove(); near?.querySelector?.('button')?.focus({ preventScroll: true });
-  toast(`${c.name || 'This channel'} is hidden`, guard(async () => { await call('hideChannel', c, false); delete ratings['channel|' + c.id]; for (const [x, box, next] of gone.reverse()) if (box.isConnected) box.insertBefore(x, next?.parentElement === box ? next : null); }));
+  // A card stays where the videos were, with the way back on it, until the page is left. The controller is on it right away: A brings the channel back
+  const at = gone.find(g => g[0] === was) || spot?.box?.isConnected && [null, spot.box, spot.next?.isConnected ? spot.next : null] || gone[0], undo = guard(async () => {
+    if (!note.isConnected && done) return; done = true; await call('hideChannel', c, false); delete ratings['channel|' + c.id]; const on = note.contains(document.activeElement); let back = null;
+    for (const [x, box, next] of [...gone].reverse()) if (box.isConnected) { box.insertBefore(x, next?.parentElement === box ? next : null); if (x === at?.[0] || !back) back = x; } note.remove(); if (on) (back || at?.[1])?.querySelector?.('button')?.focus({ preventScroll: true }); toast(`${c.name || 'This channel'} is back`);
+  }); let done = false; const note = h('div', { class: 'clipcard hid', role: 'group', 'aria-label': `${c.name || 'This channel'} is hidden` }, h('div', {}, h('b', {}, `${c.name || 'This channel'} is hidden`), h('span', {}, 'Nothing from it shows up anymore'), h('button', { class: 'btn main undo-hide', onclick: undo }, 'Undo')));
+  if (at?.[1]) at[1].insertBefore(note, at[0] || at[2]); for (const [x] of gone) x.remove();
+  if (note.isConnected) { if (document.body.classList.contains('pad') || was) note.querySelector('button').focus({ preventScroll: true }); } else near?.querySelector?.('button')?.focus({ preventScroll: true });
+  for (const b of document.querySelectorAll('#toasts .undo')) if (b.textContent.startsWith('Hide ')) b.parentElement.remove(); // that is done now
+  toast(`${c.name || 'This channel'} is hidden`, undo, 'Undo', 12000);
 });
 const pickCard = i => h('div', { class: 'rated' }, posterCard(i), h('div', { class: 'tools' }, rateButtons(() => ({ key: i.ref, kind: 'title', item: i }), 'tool').els));
 // A recommended title or video with a way to say no. The row closes the gap, and the taste of this profile learns from it
@@ -355,7 +362,7 @@ function videoCard(v, { onRemove, progress, from = 'Continue watching' } = {}) {
   const card = h('div', { class: 'clipcard', 'data-ch': v.channelId || '' }, h('button', { onclick: () => watchYouTube(v, v.resume ?? (v.watched && v.duration ? v.duration * v.watched / 100 : 0)) }, pic,
     h('div', { class: 'under' }, h('b', {}, v.title), h('span', {}, between([channelName(v), v.published || v.views])), videoStars(v.id))),
     onRemove && h('button', { class: 'corner', 'aria-label': `Remove ${v.title} from ${from}`, onclick: onRemove }, icon('x')), h('div', { class: 'tools' }, saveButtons(() => v, 'tool').els), fb);
-  if (v.channelId && !kid) card.hideIt = () => hideChannel({ id: v.channelId, name: v.channel }); return card;
+  if (v.channelId && !kid) card.hideIt = spot => hideChannel({ id: v.channelId, name: v.channel }, spot); return card;
 }
 function continueCard(r, refresh) {
   const remove = guard(async () => { await call('forgetProgress', r.key); refresh(); });

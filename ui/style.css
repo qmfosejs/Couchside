@@ -556,3 +556,5 @@ body.pad,body.pad *{cursor:none!important}
 body.in-small #app{opacity:.45;transition:opacity .15s}
 #companion-help .help-list{margin:.6em 0 1em;padding-left:1.2em;max-width:70ch;display:grid;gap:.5em;line-height:1.5}
 #companion-help{margin-bottom:26px}
+/* A channel that was just hidden: the way back stays in its place */
+.hid>div{aspect-ratio:16/9;display:grid;place-content:center;justify-items:center;gap:8px;padding:12px;text-align:center;border-radius:10px;border:2px dashed color-mix(in srgb,var(--tint) 30%,#0000);background:color-mix(in srgb,var(--tint) 6%,#0000)}.hid b{font-size:17px;overflow-wrap:anywhere}.hid span{color:var(--dim);font-size:14px}.clipcard.hid .undo-hide{width:auto;margin-top:4px}

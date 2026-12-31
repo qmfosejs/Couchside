@@ -1,3 +1,9 @@
+Couchside 1.60
+
+Improved
+- YouTube
+  - Hid a channel by accident? A card with an Undo button stays in its place until you leave the page. With the controller you are on the button right away, so A brings the channel and its videos back
+
 Couchside 1.59.9
 
 Fix
