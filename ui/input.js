@@ -1,6 +1,7 @@
 // Arrow-key and Xbox controller navigation, plus an on-screen keyboard.
 import { h } from './lib.js';
 import { keyFor } from './keys.js';
+import { createMoved } from './still.js';
 const LAYERS = '.osk,.dock:focus-within,.modal,.menu,.eplist,.player,.ytbar,.room,.sheet,.shell,.who';
 const layer = () => { let best = null, z = -1; for (const el of document.querySelectorAll(LAYERS)) { const n = Number(getComputedStyle(el).zIndex) || 0; if (n >= z) { z = n; best = el; } } return best || document.body; };
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
@@ -63,7 +64,8 @@ addEventListener('keydown', e => {
   else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && keyFor('menu', e) === 'search') { e.preventDefault(); act('search'); }
   else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.target.closest?.('.clipcard,.rated') && CARD[keyFor('card', e)]) act(CARD[keyFor('card', e)]);
 });
-addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) document.body.classList.remove('pad'); });
+const really = createMoved(); export const padLately = () => performance.now() - Math.max(padAt, stickAt) < 10 * 60e3;
+addEventListener('mousemove', e => { if (really(e, { hidden: document.body.classList.contains('pad'), pad: padLately() })) document.body.classList.remove('pad'); });
 
 const MAP = { 8: 'view', 10: 'l3', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 let usedAt = -1e4; const held = new Map(); let wanted = false, away = false, suspended = false;

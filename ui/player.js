@@ -1,7 +1,8 @@
 import { tidy } from './sdh.js';
 import { h, icon, call, clock, toast, addAddon } from './lib.js';
 import { controls, padFor } from './keys.js';
-import { onAction, focusFirst, move } from './input.js';
+import { onAction, focusFirst, move, padLately } from './input.js';
+import { createMoved } from './still.js';
 import { episodePanel } from './episodes.js'; import { tvList } from './tvs.js';
 import { styled, atSpeed } from './styled.js'; import { voices, listenVoices } from './voices.js';
 import { listen, listener, inSong, pack, unpack, RATE } from './ear.js';
@@ -544,7 +545,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
 
   let idle; function wake() { root.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if (!dragging && playing && !remote && !el.paused && !root.querySelector('.subs,.eplist')) root.classList.add('idle'); }, 2800); }
   // Chromium also reports a “move” when only the page under the pointer changed, which would keep the pointer showing for ever
-  let mx = -1, my = -1; if (!phone) root.addEventListener('mousemove', e => { if (e.screenX === mx && e.screenY === my) return; mx = e.screenX; my = e.screenY; wake(); });
+  const really = createMoved(); if (!phone) root.addEventListener('mousemove', e => { if (really(e, { hidden: root.classList.contains('idle'), pad: padLately() })) wake(); });
 
   // What a key or a button of the controller stands for. Buttons that are not on the screen right now do nothing
   let loud = 50; const louder = by => { vol.value = Math.max(0, Math.min(100, Number(vol.value) + by)); vol.dispatchEvent(new Event('input')); }, press = b => { if (b && b.offsetParent !== null && !b.disabled) b.click(); };

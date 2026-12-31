@@ -1,3 +1,11 @@
+Couchside 1.60.2
+
+Fix
+- Player and YouTube
+  - The mouse pointer goes away while you watch, also when something keeps nudging it a little, such as a controller stick that does not rest quite in the middle. A real move of the mouse brings it back
+- Settings, Controls
+  - Two labels on the drawing of the controller were cut off at the edge
+
 Couchside 1.60.1
 
 Fix
