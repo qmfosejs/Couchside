@@ -7,5 +7,5 @@ test('every TV with Cast inside is a modern one; old sticks, displays and speake
   const d = { id: 'x', model: 'Some TV' }; refused(d); a.equal(sharp(d), true); refused(d); a.equal(sharp(d), false);
 });
 test('AV1 and Dolby Vision alone are rare; HEVC with HDR is not', () => {
-  const r = file => rare({ file }); a.equal(r('Movie.2025.2160p.DV.HDR10Plus.AV1.mkv'), true); a.equal(r('Movie.2160p.DV.HEVC.mkv'), true); a.equal(r('Movie.2160p.DV.HDR10.HEVC.mkv'), false); a.equal(r('Movie.2160p.DV.HDR10Plus.x265.mkv'), false); a.equal(r('Movie 2160p HEVC AAC.mkv'), false);
+  const r = file => rare({ file }); a.equal(r('Movie.2025.2160p.DV.HDR10Plus.AV1.mkv'), true); a.equal(r('Movie.2160p.DV.HEVC.mkv'), true); a.equal(r('Movie.2160p.DV.HDR10.HEVC.mkv'), false); a.equal(r('Movie.2160p.DV.HDR10Plus.x265.mkv'), false); a.equal(r('Movie 2160p HEVC AAC.mkv'), false); a.equal(rare({ file: 'Movie.mkv', burned: true }), true);
 });

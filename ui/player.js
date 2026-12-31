@@ -102,7 +102,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     onTv.replaceChildren(icon('cast'), h('p', {}, !playing ? `Getting ready on ${remote.name}` : remote.playing ? `Playing on ${remote.name}` : `Paused on ${remote.name}`)); if (item.background) onTv.style.backgroundImage = `linear-gradient(#000b,#000b),url("${item.background.replace(/["\\]/g, encodeURIComponent)}")`;
     playBtn.replaceChildren(icon(remote.playing ? 'pause' : 'play')); ticker = setInterval(tick, 500); tick();
   }
-  let tvSounds = [], tvPick = null, tvSound = null, tvLate = 0, tvTimer = 0, tvWords = null, tvAsked = 0, tvOn = null, tvHear = null, tvMissed = 0, byEar = null, tvPlain = -1, tvSince = 0, tvProved = -1; // tvProved: the version that is known to play; tvPlain: the version this TV gets converted; tvWords: the part of a long movie whose subtitles the TV has so far
+  let tvSounds = [], tvPick = null, tvSound = null, tvLate = 0, tvTimer = 0, tvWords = null, tvAsked = 0, tvOn = null, tvHear = null, tvMissed = 0, byEar = null, tvPlain = -1, tvSince = 0, tvProved = -1, burned = false; // tvProved: the version that is known to play; tvPlain: the version this TV gets converted; tvWords: the part of a long movie whose subtitles the TV has so far
   async function moreWords() { // the TV began with a part of them: before those run out, or after a jump past them, it gets the rest
     const x = tvWords, t = pos(), mine = run; if (!x || !remote?.playing || !playing || t > x.from - 5 && t < x.until - 15 || Date.now() - tvAsked < 5000) return; tvAsked = Date.now(); const r = await call('tvSubsUntil', token, t).catch(() => -1); if (mine !== run || tvWords !== x || !remote?.playing) return;
     if (r === null || r > t + 600 /* each time the TV begins anew, so only for a good stretch */ || r === -1 && !x.again) { tvWords = null; resumeAt = pos(); const again = r === -1; await castAttempt(at); if (again && tvWords) tvWords.again = true; }
@@ -188,7 +188,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why.replace('the last one', 'it') : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) { resumeAt = el.currentTime || resumeAt; recheck(); } attempt(i + 1); };
     const unwatch = live ? () => { } : watchHealth(mine, i, i + 1 < Math.min(sure, 12), fail); cleanup = unwatch;
     let p;
-    try { p = await call('attempt', token, i, capabilities()); } catch { p = null; }
+    try { p = await call('attempt', token, i, capabilities()); } catch { p = null; } burned = !!p?.burned;
     if (mine !== run || closed) return;
     if (!p) return attempt(i + 1, byHand && i + 1 >= count);
     if (p.mode === 'needs-pc') { needsPc = true; return attempt(i + 1); }
@@ -256,7 +256,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     }
     accept = true; asked = false; miss = null;
     if (subPick !== undefined) { if (subPick) turnOnSubs(subPick); }
-    else if (heard ? heard !== 'en' : original && original !== 'en') turnOnSubs('en', true);
+    else if (!burned && (heard ? heard !== 'en' : original && original !== 'en')) turnOnSubs('en', true); // burned: they are in the picture already
     return true;
   }
   async function chooseMode(m) {

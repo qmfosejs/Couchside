@@ -100,8 +100,8 @@ const list = () => [...devices.values()].filter(d => Date.now() - d.seen < 10 * 
 // Can show 4K and the newer formats, as they are. Only the older sticks, smart displays and speakers cannot, and a device that does not say what it is counts as one.
 // Every TV with Google Cast inside it can, whatever its maker calls it. One that turns out not to gets the converted video instead (see castLoad)
 const OLD = /^(google )?chromecast( hd| audio)?$|\b(hub|home|mini|speaker|soundbar|display|clock)\b/i, dull = new Map(), sharp = d => !!d?.model?.trim() && !OLD.test(d.model.trim()) && !(dull.get(d.id) > 1);
-// Copies that many TVs cannot show: AV1, and Dolby Vision without ordinary HDR beside it. HEVC is what nearly every 4K TV plays
-const rare = s => { const t = `${s.file || ''} ${s.title || ''}`.replace(/[._]/g, ' '); return /\bav1\b/i.test(t) || /\b(dv|dovi|dolby ?vision)\b/i.test(t) && !/\bhdr(10)?(\+|p|plus)?\b/i.test(t); };
+// Copies that are second choice for a TV: subtitles burned into the picture, and what many TVs cannot show: AV1, and Dolby Vision without ordinary HDR beside it. HEVC is what nearly every 4K TV plays
+const rare = s => { const t = `${s.file || ''} ${s.about || ''}`.replace(/[._]/g, ' '); return !!s.burned || /\bav1\b/i.test(t) || /\b(dv|dovi|dolby ?vision)\b/i.test(t) && !/\bhdr(10)?(\+|p|plus)?\b/i.test(t); };
 const refused = d => { dull.set(d.id, (dull.get(d.id) || 0) + 1); }; // the converted video played where the video as it is did not. Twice: not tried again until Couchside starts anew
 
 // ---- the Cast message format: six small protobuf fields ----
@@ -205,6 +205,11 @@ class Caster {
   caps(plain) { const s = !plain && sharp(this.device); return { video: s ? ['h264', 'vp8', 'vp9', 'h265', 'hevc', ...(/chromecast|google|streamer/i.test(this.device.model) ? [] : ['av1'])] : ['h264', 'vp8'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], channels: 2, cast: true }; }
   // The playlist as it is, to see which languages it offers
   async peek(out, headers) { try { const r = await fetch(out.url, { headers: headers || {}, signal: AbortSignal.timeout(30e3) }); return r.ok ? await r.text() : ''; } catch { return ''; } }
+  // Whether the picture of a copy really opens. The service that prepares it says so right away, or after a while: a TV would only see that nothing comes
+  async opens(out, headers, ms = 15000) {
+    if (out.mode !== 'hls' || !out.converting) return true; const get = u => fetch(u, { headers: headers || {}, signal: AbortSignal.timeout(ms) }), r = await get(out.url); if (!r.ok) return false;
+    const child = (await r.text()).split(/\r?\n/).find(l => l.trim() && !l.startsWith('#')); if (!child) return true; const c = await get(new URL(child.trim(), out.url)); await c.arrayBuffer().catch(() => { }); return c.ok;
+  }
   // out: what the player module prepared; info: { title, line, poster, time, vtt, lang, live }
   async play(out, headers, info) {
     const { session: s, door } = this; if (!s || !door) throw new Error('The TV is no longer connected.'); door.headers = headers || {}; door.texts.clear(); door.sound = info.sound || null; const media = { contentId: door.link(out.url), streamType: info.live ? 'LIVE' : 'BUFFERED', contentType: 'video/mp4', metadata: { metadataType: 0, title: info.title, subtitle: info.line || undefined, images: /^https:/.test(info.poster || '') ? [{ url: info.poster }] : [] } };

@@ -1,6 +1,10 @@
-Couchside 1.59.2
+Couchside 1.59.3
+
+Improved
+- Casting
+  - Starts sooner: a copy whose picture does not open is skipped within seconds, and the movie no longer waits half a minute for its subtitles
+  - Couchside remembers which copy played on the TV, and starts with that one the next time
 
 Fix
-- Casting
-  - "None of the versions worked": the TV now gets the very copy that is playing on your PC. Before, Couchside swapped it for another one, and when that one did not open it sent the same broken copy again and again
-  - A copy that does not open is skipped, without the TV being asked to play it
+- Subtitles
+  - No more overlapping subtitles: copies with subtitles burned into the picture come after the clean ones, here and on the TV. If only such a copy is left, no second set is put on top; you can still turn one on yourself
