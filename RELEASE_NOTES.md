@@ -1,3 +1,10 @@
+Couchside 1.57.1
+
+Fix
+- Casting
+  - When a TV is in the list but does not answer, Couchside now tries every address the TV has, over every connection this PC has, and gives a TV that is waking up more time. Before, it tried one address once
+  - When it still cannot connect, the message says what is most likely in the way, such as a VPN
+
 Couchside 1.57
 
 New
