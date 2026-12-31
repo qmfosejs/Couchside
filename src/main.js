@@ -352,7 +352,8 @@ const buildApi = () => ({
     if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
     const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = info.subs !== undefined ? info.subs : foreign ? 'en' : null;
     // The movie never waits long for them: what is not here by then follows later
-    const words = lang && !info.live ? await Promise.race([api.tvSubs(token, use.n, lang, { pick: info.pick, from: info.time || 0 }).catch(() => null), new Promise(ok => setTimeout(ok, 14000, null))]) : null;
+    let words = lang && !info.live ? await Promise.race([api.tvSubs(token, use.n, lang, { pick: info.pick, from: info.time || 0 }).catch(() => null), new Promise(ok => setTimeout(ok, 14000, null))]) : null;
+    if (lang && !words && !info.live && use.out.mode === 'hls' && !use.out.converting) { const vtt = await cast.ownWords(await caster.peek(use.out, use.s.headers), use.out.url, lang, use.s.headers).catch(() => null); if (vtt) words = { vtt, from: 'video' }; } // the ones the stream itself has
     const send = () => caster.play(use.out, use.s.headers, { ...info, vtt: words?.vtt || null, sound: use.sound && !use.sound.fixed && use.sounds.length > 1 ? use.sound : null }); let played;
     try { played = await send(); } catch (e) { // a TV that cannot play the video as it is gets it converted
       const d = caster.device; if (!d || plain || info.live || !cast.sharp(d) || !/LOAD_FAILED|stopped answering/.test(e.message)) throw e; plain = true; tried.clear(); const same = use.s, next = await ready(use.n); if (!next) throw e; use = next; played = await send(); if (use.s === same) cast.refused(d);

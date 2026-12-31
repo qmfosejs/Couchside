@@ -51,7 +51,7 @@ class Store {
     if (['large', 'medium', 'small'].includes(patch.hero)) p.hero = patch.hero;
     if (typeof patch.pip === 'boolean') p.pip = patch.pip;
     if (patch.pic === null) delete p.pic; else if (goodPic(patch.pic)) p.pic = patch.pic;
-    if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang;
+    if (['english', 'original'].includes(patch.lang)) p.lang = patch.lang; if ('langAnime' in patch) p.langAnime = ['english', 'original'].includes(patch.langAnime) ? patch.langAnime : null;
     if (['classic', 'live', 'bookshop', 'rooftop', 'clean', 'kids', 'kidspace'].includes(patch.theme)) p.theme = patch.theme;
     if (['theme', 'original', 'travel', 'vintage'].includes(patch.posters)) p.posters = patch.posters;
     if (['auto', 'dawn', 'day', 'dusk', 'night'].includes(patch.shopHour)) p.shopHour = patch.shopHour; if (['off', 'app', 'title'].includes(patch.discord)) p.discord = patch.discord === 'off' ? null : patch.discord; if (typeof patch.shopWeather === 'boolean') p.shopWeather = patch.shopWeather; if (['on', 'quiet', 'off'].includes(patch.hello)) p.hello = patch.hello; for (const k of ['receipts', 'chime']) if (typeof patch[k] === 'boolean') p[k] = patch[k];

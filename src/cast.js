@@ -155,6 +155,14 @@ class Session {
 // ---- handing over the video ----
 // The TV cannot see this PC's own addresses or send special headers, so everything goes through here.
 // The address holds a long random key, and playlists are rewritten so their pieces come this way too.
+// The subtitles a stream brings along itself, as one piece for the TV. text: its playlist. Only when they are not too many pieces
+async function ownWords(text, url, lang, headers) {
+  const get = async u => { const r = await fetch(u, { headers: headers || {}, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(String(r.status)); return r.text(); }, at = (l, k) => new RegExp(`${k}="([^"]*)"`).exec(l)?.[1] || '';
+  const all = text.split(/\r?\n/).filter(l => /^#EXT-X-MEDIA:.*TYPE=SUBTITLES/.test(l) && two(at(l, 'LANGUAGE').split('-')[0]) === lang && at(l, 'URI')), one = all.find(l => !/FORCED=YES/.test(l) && !/sign|song|forced/i.test(at(l, 'NAME'))) || all[0]; if (!one) return null;
+  const list = new URL(at(one, 'URI'), url).href, body = await get(list), parts = /^\s*WEBVTT/.test(body) ? [body] : body.split(/\r?\n/).filter(l => l.trim() && !l.startsWith('#')).map(l => new URL(l.trim(), list).href); if (!parts.length || parts.length > 400) return null;
+  const got = []; if (parts[0] === body) got.push(body); else { let i = 0; await Promise.all(Array.from({ length: 4 }, async () => { while (i < parts.length) { const n = i++; got[n] = await get(parts[n]); } })); }
+  const seen = new Set(), out = []; for (const g of got) { if (/X-TIMESTAMP-MAP/.test(g) && got.length === 1 && !/MPEGTS:(0|900000)\b/.test(g)) return null; for (const b of g.replace(/\r/g, '').split(/\n{2,}/)) { const c = b.slice(Math.max(0, b.search(/^(?:\d+:)?\d+:\d+\.\d+ -->/m))); if (/-->/.test(c) && !seen.has(c)) { seen.add(c); out.push(c.trim()); } } } return out.length ? 'WEBVTT\n\n' + out.join('\n\n') + '\n' : null;
+}
 class Door {
   constructor() { this.key = crypto.randomBytes(18).toString('base64url'); this.texts = new Map(); this.headers = {}; }
   open(host, shown = host) { return new Promise((ok, no) => { this.server = http.createServer((q, r) => this.serve(q, r).catch(() => { r.headersSent ? r.destroy() : r.writeHead(502).end(); })); this.server.on('error', no); this.server.listen(0, host, () => { this.base = `http://${shown}:${this.server.address().port}/${this.key}`; ok(this); }); }); }
@@ -212,4 +220,4 @@ class Caster {
   end() { clearInterval(this.poll); this.door?.close(); this.door = null; this.session = null; }
   async stop() { const s = this.session; if (!s) return; this.end(); await s.stop(); }
 }
-module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, Caster, pack, unpack, Door, devices };
+module.exports = { scan, search, sweep, home, near, neighbors, others, byAddress, sharp, refused, rare, ownWords, Caster, pack, unpack, Door, devices };

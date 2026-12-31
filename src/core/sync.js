@@ -1,7 +1,7 @@
 'use strict';
 // Keeps a PC and a phone the same. Each remembers how things stood after the last sync ("base"), so a
 // change, an addition and a removal on either side can all be told apart.
-const INFO = ['name', 'color', 'pic', 'maxResolution', 'skip', 'pip', 'even', 'tvQuality', 'controls', 'sidebar', 'tone', 'hero', 'votes', 'hidden', 'services', 'theme', 'posters', 'shopHour', 'shopWeather', 'rows', 'lang', 'laterList', 'bells'];
+const INFO = ['name', 'color', 'pic', 'maxResolution', 'skip', 'pip', 'even', 'tvQuality', 'controls', 'sidebar', 'tone', 'hero', 'votes', 'hidden', 'services', 'theme', 'posters', 'shopHour', 'shopWeather', 'rows', 'lang', 'langAnime', 'laterList', 'bells'];
 const LISTS = { list: x => x.ref, follows: x => x.id, customRows: x => x.id };
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const pick = (o, ks) => Object.fromEntries(ks.filter(k => o[k] !== undefined && o[k] !== null).map(k => [k, o[k]]));
