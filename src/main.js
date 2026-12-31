@@ -475,7 +475,7 @@ app.whenReady().then(async () => {
   let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
   const kept = n => path.join(app.getPath('userData'), n);
   startHome();
-  cast.diary.file = kept('casting.log'); shared = createShared({ home, tvState: () => caster.session?.media?.playerState || null, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  cast.diary.file = kept('casting.log'); const playing = { ...cast.diary, file: kept('playing.log') }; shared = createShared({ home, tvState: () => caster.session?.media?.playerState || null, playNote: (what, x) => { if (what.startsWith('----')) playing.start(); playing.note(what, x); }, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { for (const f of ['./keys.json', path.join(app.getPath('userData'), 'keys.json')]) try { return require(f).tmdb || null; } catch { /* the next place */ } return null; }, toVtt: player.toVtt,
     ...seals,
     async youtubePage(id, url) {

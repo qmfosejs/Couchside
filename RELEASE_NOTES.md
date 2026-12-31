@@ -1,10 +1,10 @@
-Couchside 1.59.3
+Couchside 1.59.4
 
 Improved
-- Casting
-  - Starts sooner: a copy whose picture does not open is skipped within seconds, and the movie no longer waits half a minute for its subtitles
-  - Couchside remembers which copy played on the TV, and starts with that one the next time
+- Player
+  - A copy that does not answer within 15 seconds makes room for the next one, when there is one. Before, it could take 40 seconds
+  - Couchside keeps a small log on this PC of how long each step of a start takes. No links, titles or sign-ins are in it
 
 Fix
-- Subtitles
-  - No more overlapping subtitles: copies with subtitles burned into the picture come after the clean ones, here and on the TV. If only such a copy is left, no second set is put on top; you can still turn one on yourself
+- Xbox controller
+  - A stick that rests a little off the middle no longer takes the mouse away

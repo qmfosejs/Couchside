@@ -312,7 +312,7 @@ const api = {
 
   // playback
   async play(item, video) {
-    const p = ahead.take(item, video) || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); plays.set(token, { ...p, token });
+    const began = Date.now(), had = ahead.take(item, video), p = had || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); plays.set(token, { ...p, token }); d.playNote?.('---- play', { copies: p.list.length, askedAddons: p.asked, ms: Date.now() - began, readyBefore: !!had, slowest: (p.said || []).filter(x => x.ms).sort((a, b) => b.ms - a.ms).slice(0, 3).map(x => x.ms) });
     return { token, count: p.list.length, sure: sureOf(p.list), asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
   },
   // After every version failed: only when an add-on said what is wrong
@@ -340,7 +340,7 @@ const api = {
   episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
   async attempt(token, i, caps) {
     const p = plays.get(token), s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; const t = noteTry(p, s, i);
-    let out; try { out = await d.prepare(s, { episode: p.episode, caps }); } catch (e) { if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
+    const t0 = Date.now(), about = { copy: i, kind: s.kind, from: t?.from, res: s.resolution, gb: +((s.bytes || s.size || 0) / 1e9).toFixed(1), seeds: s.seeds }; let out; try { out = await d.prepare(s, { episode: p.episode, caps, hurry: i < 4 && !p.live && p.list.length > i + 1 && p.list[i + 1].ep !== -1 ? 15000 : 0 }); d.playNote?.('opened', { ...about, how: out.mode, converting: !!out.converting, ms: Date.now() - t0 }); } catch (e) { d.playNote?.('did not open', { ...about, why: e.message, ms: Date.now() - t0 }); if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
     const { media, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
     return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', burned: !!s.burned, fit: s.fit, nextFit: p.list[i + 1]?.ep === -1 ? -1 : p.list[i + 1]?.fit ?? -1 };
@@ -373,7 +373,7 @@ const api = {
   },
   // The rest of a torrent nobody shares is just as dead, so its other files are passed over
   streamDead(token, i) { const p = plays.get(token), s = p?.list[i]; if (s?.kind === 'torrent') (p.dead ||= new Set()).add(s.infoHash); },
-  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
+  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } d.playNote?.(state === 'stall' ? 'stopped to load' : state, { copy: i, ms: Date.now() - t.at, why: more?.why }); if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
   recentTries: () => tries.slice(0, 8).map(({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds }) => ({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds })),
   async checkInternet() { const r = await d.speed('https://speed.cloudflare.com/__down?bytes=8000000', null); return { ok: r.ok, mbps: r.mbps, ms: r.ms }; },
   checkAddons: () => store.data.addons.filter(a => a.enabled !== false).map(a => ({ url: a.url, name: a.manifest.name, host: checkup.host(a.url) })),

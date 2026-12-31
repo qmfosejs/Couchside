@@ -44,9 +44,10 @@ export function act(name, again) {
 
 // Programs such as Controller Companion turn a controller into a mouse and a keyboard. Couchside hears the controller itself, so what they make of the same press is left out:
 // whatever arrives while a button or a stick is in use, or a moment after. A real mouse or keyboard works as always the moment the controller rests.
-let padAt = -1e4; const padInUse = () => { for (const p of navigator.getGamepads()) if (p && (p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > .2))) { padAt = performance.now(); break; } return performance.now() - padAt < 300; };
+// A press is only left out while a button is down: a stick that never rests quite in the middle must not take the mouse away. The sticks count for the pointer and the wheel alone, once they are really pushed
+let padAt = -1e4, stickAt = -1e4; const padInUse = pointer => { const now = performance.now(); for (const p of navigator.getGamepads()) if (p) { if (p.buttons.some(b => b.pressed)) padAt = now; if ((p.mapping || 'standard') === 'standard' && p.axes.slice(0, 4).some(a => Math.abs(a) > .45)) stickAt = now; } return now - padAt < 150 || !!pointer && now - stickAt < 150; }, POINTER = new Set(['wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover']);
 for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'mousemove', 'pointermove', 'mouseover', 'pointerover', 'keydown', 'keyup', 'keypress'])
-  addEventListener(t, e => { if (e.isTrusted && padInUse()) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, { capture: true, passive: false });
+  addEventListener(t, e => { if (e.isTrusted && padInUse(POINTER.has(t))) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, { capture: true, passive: false });
 
 const CARD = { like: 'rt', dislike: 'lt', follow: 'view', list: 'x', remove: 'r3' }, HOLD = ['back10', 'ahead10', 'louder', 'quieter']; // which key: keys.js
 addEventListener('keydown', e => {

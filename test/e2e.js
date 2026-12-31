@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const shot = n => w.screenshot({ path: OUT + n + '.png' });
   const pp = () => app.windows().find(x => /play\.html$/.test(x.url()) && !x.isClosed());
   const PL = async () => { for (let i = 0; i < 100; i++) { const p = pp(); if (p) { if (!p.__ok) { p.__ok = 1; p.setDefaultTimeout(12000); p.on('pageerror', e => errs.push('play: ' + e.message)); await p.evaluate(fake); } return p; } await sleep(80); } throw new Error('no player page'); };
-  const pad = async (b, hold = 60) => { const t = pp() && !(await boxOpen()) ? await PL() : w; await t.evaluate(b => { window.__b = b; }, b); await sleep(hold); if (!t.isClosed()) await t.evaluate(() => { window.__b = -1; }).catch(() => { }); await sleep(90); };
+  const pad = async (b, hold = 60) => { const t = pp() && !(await boxOpen()) ? await PL() : w; await t.evaluate(b => { window.__b = b; }, b); await sleep(hold); if (!t.isClosed()) await t.evaluate(() => { window.__b = -1; }).catch(() => { }); await sleep(190); };
   const boxOpen = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(x => x.getTitle() === 'Couchside player').isVisible());
   const fake = () => { window.__b = -1; navigator.getGamepads = () => [{ index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === window.__b })) }]; };
   await w.evaluate(fake);

@@ -2,7 +2,7 @@
 // Controller support and skipping while a YouTube video is on screen. Runs isolated from the page.
 const { ipcRenderer } = require('electron');
 // What Controller Companion and the like make of a press that Couchside already hears itself: left out. The pointer they move stays, because the page has things that only a pointer reaches
-{ let padAt = -1e4; const pads = () => { for (const p of navigator.getGamepads()) if (p && p.buttons.some(b => b.pressed)) { padAt = performance.now(); break; } return performance.now() - padAt < 300; }; setInterval(pads, 30);
+{ let padAt = -1e4; const pads = () => { for (const p of navigator.getGamepads()) if (p && p.buttons.some(b => b.pressed)) { padAt = performance.now(); break; } return performance.now() - padAt < 150; }; setInterval(pads, 30);
   for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'keydown', 'keyup', 'keypress']) addEventListener(t, e => { if (e.isTrusted && pads()) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, true); }
 if (window === window.top) {
   const video = () => document.querySelector('video');
