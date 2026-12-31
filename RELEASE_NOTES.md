@@ -1,3 +1,11 @@
+Couchside 1.59.6
+
+Fix
+- YouTube
+  - A video you disliked no longer comes back in any row: new videos from channels you follow, trending, the rows from your YouTube account, Continue watching and the videos beside the one you are watching. Taking the dislike off brings it back
+  - Press dislike and the video leaves the row right away
+  - Couchside remembers 1,500 likes and dislikes. It was 500, and older ones were forgotten
+
 Couchside 1.59.5
 
 New

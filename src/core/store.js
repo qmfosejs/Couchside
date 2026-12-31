@@ -92,7 +92,7 @@ class Store {
   rate(id, what, value) {
     const p = this.profile(id), all = p.ratings ||= {}; delete all[what.key];
     if (value === 1 || value === -1) all[what.key] = { ...what, value, at: Date.now() };
-    const old = Object.values(all).sort((a, b) => b.at - a.at).slice(500); for (const r of old) delete all[r.key];
+    const old = Object.values(all).sort((a, b) => b.at - a.at).slice(1500); for (const r of old) delete all[r.key];
     this.save(); return all[what.key]?.value || 0;
   }
   // Real seconds spent watching, kept per day so the totals follow the calendar

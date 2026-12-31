@@ -257,7 +257,7 @@ function rateButtons(what, cls) {
   const make = value => { const b = h('button', { class: `${cls} rate-${value > 0 ? 'up' : 'down'}`, tabindex: cls === 'tool' ? '-1' : '0', onclick: guard(async () => {
     const w = what(), now = await call('rate', w, ratings[w.key] === value ? 0 : value); if (now) ratings[w.key] = now; else delete ratings[w.key]; draw();
     toast(now > 0 ? 'Liked. Expect more like this' : now < 0 ? 'Disliked. Expect less like this' : 'Rating removed');
-    const card = now && b.closest('.recs') && b.closest('.rated,.clipcard'); if (card && now < 0) { const sec = card.closest('.row'); card.remove(); if (!sec.querySelector('.rated,.clipcard')) sec.remove(); }
+    const card = now && (b.closest('.recs') || now < 0 && b.closest('[data-offers]')) && b.closest('.rated,.clipcard'); if (card && now < 0) { const sec = card.closest('.row'); card.remove(); if (!sec.querySelector('.rated,.clipcard')) sec.remove(); }
   }) }); return b; };
   const up = make(1), down = make(-1), one = (b, on, l) => { b.replaceChildren(icon(l.icon)); b.classList.toggle('on', on); b.title = on ? l.on : l.off; b.setAttribute('aria-label', l.icon === 'up' ? 'Like' : 'Dislike'); b.setAttribute('aria-pressed', String(on)); };
   const draw = () => { const r = ratings[what()?.key]; one(up, r === 1, UP); one(down, r === -1, DOWN); };
@@ -371,7 +371,7 @@ function rail(cards) {
 const ghosts = (wide, n = 7) => Array.from({ length: n }, () => h('div', { class: wide ? 'ghost w' : 'ghost' }));
 
 function continueRow(kind) {
-  const slot = h('div');
+  const slot = h('div', { 'data-offers': '' });
   const fill = async () => {
     const list = (await call('continueWatching').catch(() => [])).filter(r => !kind || (kind === 'youtube' ? r.kind === 'youtube' : r.kind === 'title' && (kind === 'titles' || (r.item.type === 'movie') === (kind === 'movie'))));
     const cards = list.map(r => continueCard(r, fill));
@@ -391,7 +391,7 @@ function weekly() {
   const close = modal(h('h2', {}, 'Stop Google signing you out'), h('p', {}, 'While your Google key is marked “Testing”, Google ends its sign-ins after 7 days. One setting stops that.'), h('ol', { class: 'steps' }, h('li', {}, h('p', {}, 'Open Google’s page, signed in as the account that made the key.'), h('button', { class: 'btn', onclick: () => call('googlePage', 'audience') }, 'Open the page')), h('li', {}, h('p', {}, 'If it says “Testing”, press “Publish app”, then “Confirm”. If it already says “In production”, there is nothing to change.')), h('li', {}, h('p', {}, 'Come back and press Connect again. The new sign-in stays.'))), h('p', { class: 'note' }, 'Publishing does not make anything of yours public. The key is still only on this PC. Google may show a page that says it has not checked this app. That is your own key: choose Advanced, then continue.'));
 }
 function uploadsRow(grid = false) {
-  const slot = h('div');
+  const slot = h('div', { 'data-offers': '' });
   const wrap = kids => grid ? h('section', { class: 'row' }, h('header', {}, h('h2', {}, 'New from channels you follow')), kids) : null;
   const fill = async () => {
     slot.replaceChildren(row('New from channels you follow', ghosts(true, 5)));
@@ -423,12 +423,12 @@ function customRowForm(r, where) {
   const close = modal(h('h2', {}, r ? 'Edit row' : 'Add your own row'), form);
 }
 function videoRow(label, method, card = videoCard) {
-  const slot = h('div');
+  const slot = h('div', { 'data-offers': '' });
   call(method).then(vs => { if (vs.length) slot.append(row(label, vs.map(v => card(v)))); }).catch(() => { });
   return slot;
 }
 function libraryRows() {
-  const slot = h('div');
+  const slot = h('div', { 'data-offers': '' });
   call('youtubeLibrary').then(rows => slot.append(...rows.map(r => row(r.label, r.videos.map(v => videoCard(v)))))).catch(() => { });
   return slot;
 }

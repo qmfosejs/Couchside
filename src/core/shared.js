@@ -25,6 +25,8 @@ async function facts(item) { // genres, cast and story for one title
   if (f.genres.length) factCache.set(item.ref, f); return f;
 }
 const profile = () => { const p = store.profile(current); if (!p) throw new Error('Choose a profile first.'); return p; };
+// YouTube videos this profile disliked. No row offers them again
+const unwanted = p => new Set(Object.values(p.ratings || {}).filter(r => r.kind === 'youtube' && r.value < 0).map(r => r.video.id)), welcome = (p, list) => { const no = unwanted(p); return no.size ? (list || []).filter(v => !no.has(v.id)) : list || []; };
 const kids = createKidApi({ store, emit, current: () => current, entry: i => entry(i), view: e => view(e), index: () => index, meta: e => addons.fetchMeta(store.data.addons, e), search: q => addons.searchTitles(store.data.addons, q, index), youtube: id => youtube(id), key: () => d.ratingsKey?.() || unseal(store.data.tmdb) || null });
 // What this title is watched with: its own choice, then the one for anime, then the one for everything
 const isAnime = (m, item, e) => item?.metaType === 'anime' || e.type === 'anime' || !!m && filler.isAnime(m) || (e.ids || []).some(i => /^(kitsu|mal|anilist|anidb):/.test(i.id)), modeFor = (p, e, anime) => p.langs?.[refOf(e)] || anime && p.langAnime || p.lang || 'english';
@@ -271,7 +273,7 @@ const api = {
       skip.add(v.id); per.set(v.channel, (per.get(v.channel) || 0) + 1); (f < 0 || unlike.has(v.id) ? last : out).push(v); }
     return [...out, ...last].slice(0, 40);
   },
-  async youtubeTrending() { const a = account(profile()); return a ? a.trending(d.country) : []; },
+  async youtubeTrending() { const p = profile(), a = account(p); return a ? welcome(p, await a.trending(d.country)) : []; },
   // For the drawn posters: where and when these titles take place, and the Japanese cover of an anime
   posterFacts: ids => placeFacts.many(ids),
   async animeCover(item) { const e = entry(item); return filler.cover({ name: e.name, year: e.year, key: refOf(e) }, store); },
@@ -476,7 +478,7 @@ const api = {
     if (a) try { const by = new Map(); for (let i = 0; i < list.length; i += 50) for (const v of a._long(await a.byIds(list.slice(i, i + 50).map(r => r.video.id)))) by.set(v.id, v); list = list.filter(r => by.has(r.video.id)).map(r => ({ at: r.at, video: { ...r.video, length: by.get(r.video.id).length, duration: by.get(r.video.id).duration } })); checked = true; } catch { /* kept as they are */ }
     p.seen ||= {}; let n = 0; for (const r of list) if (!p.seen[r.video.id]) { p.seen[r.video.id] = { at: r.at, time: 0, duration: 0, video: r.video }; n++; } history.trim(p); store.save(); return { added: n, checked };
   },
-  continueWatching: () => store.continueWatching(profile().id),
+  continueWatching: () => { const p = profile(), no = unwanted(p); return store.continueWatching(p.id).filter(r => r.kind !== 'youtube' || !no.has(r.video.id)); },
   watchStats: () => store.watchStats(profile().id),
   // New seasons and sequels to what this profile watched or liked, never for something it disliked
   async alerts() {
@@ -671,11 +673,11 @@ const api = {
       const info = new Map((await a.byIds(videos.slice(0, 50).map(v => v.id))).map(v => [v.id, v]));
       for (const v of videos) { const i = info.get(v.id); if (i) Object.assign(v, { length: i.length, duration: i.duration, live: i.live, upcoming: i.upcoming }); }
     } catch { /* the row still works without lengths */ }
-    return { videos: videos.filter(v => !v.upcoming), state: 'ok', problem };
+    return { videos: welcome(p, videos.filter(v => !v.upcoming)), state: 'ok', problem };
   },
   async youtubeLater() { const a = account(profile()); return a ? a.laterVideos() : []; },
   setYouTubeLater: (id, on) => needAccount().setLater(id, !!on),
-  async youtubeLibrary() { const a = account(profile()); return a ? a.library() : []; },
+  async youtubeLibrary() { const p = profile(), a = account(p); return a ? (await a.library()).map(r => ({ ...r, videos: welcome(p, r.videos) })).filter(r => r.videos.length) : []; },
   follow: ch => store.toggleFollow(profile().id, ch),
   // Search in your own words. Asked only when someone presses G or Enter, never while typing
   async ask(words, kind = 'all') {
@@ -720,7 +722,7 @@ const api = {
   youtubeChannel: (id, tab, q) => youtube(profile().id).channel(String(id), tab, String(q || '')),
   youtubePlaylist: id => youtube(profile().id).playlist(String(id)),
   youtubeChapters: id => youtube(profile().id).chapters(String(id)),
-  youtubeRelated: id => youtube(profile().id).related(id),
+  async youtubeRelated(id) { const p = profile(); return welcome(p, await youtube(p.id).related(id)); },
   screenHdr(on) { hdrScreen = !!on; },
   earGet: ref => ears.get(ref), earHeard: (ref, x) => { ears.heard?.(ref, x).catch(() => { }); }, earSet: (ref, d) => { ears.set(ref, d || {}); },
   async episodeSkips(q) { const mode = profile().skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.episodeSkips(q) }; },
