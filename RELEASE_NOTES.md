@@ -1,3 +1,13 @@
+Couchside 1.61
+
+Improved
+- Player
+  - Shows and movies start sooner. The next best copies are opened alongside the first one, so a copy that stays silent, or that has to be converted first, no longer holds everything up. It is always as sharp as the first one, and the sharpest still goes first
+  - Links from services such as TorBox are asked for the file once instead of again and again. Asking too often made them slow, or they stopped answering
+  - Couchside remembers which copy played on this PC and starts with it the next time, when it is just as sharp
+- Casting
+  - The TV starts sooner for the same reason, and copies that play on your PC no longer fail to open for the TV
+
 Couchside 1.60.2
 
 Fix

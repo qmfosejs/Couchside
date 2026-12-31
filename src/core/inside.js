@@ -22,7 +22,7 @@ class File {
       if (!this.to && File.way) this.to = await File.way(this.url, this.headers).catch(() => null); // the app itself cannot see it in an answer
       const to = this.to || this.url, r = await this.get(to, { headers: { ...this.headers, range: `bytes=${from}-${from + n - 1}` }, cache: 'no-store' /* through the cache, pieces of one file wait for each other */, signal: AbortSignal.timeout(wait) });
       if (r.status !== 206) { // never the whole file
-        r.body?.cancel?.().catch(() => { }); if (i < 2 && this.to && to === this.to) { this.to = null; if (i) await new Promise(ok => setTimeout(ok, this.pause)); continue; } if (i < 2 && [429, 500, 502, 503].includes(r.status)) { await new Promise(ok => setTimeout(ok, this.pause * (i + 1))); continue; } throw new Error('No pieces');
+        r.body?.cancel?.().catch(() => { }); if (i < 2 && this.to && to === this.to) { this.to = null; File.way?.forget?.(this.url); if (i) await new Promise(ok => setTimeout(ok, this.pause)); continue; } if (i < 2 && [429, 500, 502, 503].includes(r.status)) { await new Promise(ok => setTimeout(ok, this.pause * (i + 1))); continue; } throw new Error('No pieces');
       }
       if (/^https?:/.test(r.url || '') && r.url !== this.url) this.to = r.url; const all = Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]); if (all) this.size = all; const l = []; let got = 0; for await (const c of r.body) { l.push(c); got += c.length; if (got >= n) break; } return Buffer.concat(l).subarray(0, n);
     }

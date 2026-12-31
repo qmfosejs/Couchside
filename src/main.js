@@ -3,10 +3,14 @@ const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialo
 const http = require('http'), fs = require('fs'), path = require('path');
 globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts });
 // Where a link leads, without opening what is there. Links from Torrentio and Comet ask TorBox for the file every time they are used
-require('./core/inside').File.way = async (url, headers) => {
+const follow = async (url, headers) => {
   for (let i = 0; i < 6; i++) { const next = await new Promise((ok, no) => { const q = net.request({ url, redirect: 'manual', credentials: 'omit' }), t = setTimeout(() => { q.abort(); no(new Error('slow')); }, 12000), end = x => { clearTimeout(t); try { q.abort(); } catch { } ok(x); }; for (const [k, v] of Object.entries(headers || {})) q.setHeader(k, v); q.setHeader('range', 'bytes=0-0'); q.on('redirect', (_s, _m, to) => end(to)); q.on('response', () => end(null)); q.on('error', e => { clearTimeout(t); no(e); }); q.end(); }); if (!next) return url; url = new URL(next, url).href; if (!/^https?:/.test(url)) return null; headers = null; }
   return url;
 }; // follows Windows proxy and certificate settings
+// The same answer serves the player, the converter, the TV and the subtitles. A way that leads into a home network needs the same yes as a link does
+const ways = require('./core/ways')(async url => { const to = await follow(url); if (to && to !== url && home && !await home.may(to)) throw new Error('This copy leads to a device in a home network, so it was not played.'); return to; });
+const link = async url => { const to = await ways.lead(url); return !to || to === url || !origin ? url : `${origin}/way/${ways.here(url)}`; };
+require('./core/inside').File.way = Object.assign((url, headers) => headers ? follow(url, headers) : ways.lead(url), { forget: ways.forget });
 const vault = require('./core/vault'), { tell, plain } = require('./core/clean'); for (const k of ['error', 'warn', 'log']) { const say = console[k].bind(console); console[k] = (...a) => say(...a.map(plain)); } // nothing private in what Couchside prints either
 const createShared = require('./core/shared');
 const { Entry } = require('./core/entry'), { Owner } = require('./entry-owner');
@@ -47,6 +51,7 @@ function serve() {
     // Only this app's own pages, by this exact name. Another website that points its name here gets nothing
     if (!['GET', 'HEAD'].includes(req.method) || req.headers.host !== `127.0.0.1:${server.address().port}`) { res.writeHead(403).end(); return; }
     const at = req.url.split('?')[0]; if (at.startsWith('/saved/')) { if (downloads) downloads.serve(req, res, at); else res.writeHead(404).end(); return; }
+    if (at.startsWith('/way/')) { ways.serve(req, res, at.slice(5)); return; }
     let file; try { file = path.join(UI, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/[\\/]$/, '') || 'index.html'); } catch { res.writeHead(400).end(); return; }
     if (file === UI || file === UI + path.sep) file = path.join(UI, 'index.html');
     if (!file.startsWith(UI + path.sep)) { res.writeHead(403).end(); return; }
@@ -105,7 +110,7 @@ const fromPhone = {
   // Lets the phone watch things only this PC can open or convert
   async stream({ s, episode, caps }) {
     if (!s || !['direct', 'torrent'].includes(s.kind)) throw new Error('This one cannot be sent to a phone.'); const clean = { kind: s.kind, url: s.url, infoHash: s.infoHash, fileIdx: s.fileIdx ?? null, trackers: s.trackers || [], headers: s.headers || null };
-    const out = await player.prepare(clean, { episode, caps: { ...caps, cast: true }, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error(out.mode === 'needs-stremio' ? 'Stremio is missing on the PC, and this one needs it.' : 'This one cannot be sent to a phone.');
+    const out = await player.prepare(clean, { episode, caps: { ...caps, cast: true }, link, way: require('./core/inside').File.way, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error(out.mode === 'needs-stremio' ? 'Stremio is missing on the PC, and this one needs it.' : 'This one cannot be sent to a phone.');
     doors?.close(); doors = await new cast.Door().open('0.0.0.0', remote.address()); doors.headers = clean.headers || {}; return { mode: out.mode, url: doors.link(out.url) };
   },
 };
@@ -346,7 +351,7 @@ const buildApi = () => ({
       let s = p.list[n]; if (dead.has(s)) return null; const as = info.proved && n === i;
       if (!as && s.resolution > 1080 && (plain || !cast.sharp(caster.device))) s = alike(s, x => x.resolution > 0 && x.resolution <= 1080) || s; // this TV cannot show 4K
       if (!as && !plain && !info.byHand && !info.live && cast.rare(s)) { const q = s; s = alike(q, x => x.resolution === q.resolution && !cast.rare(x)) || q; } // as sharp, in a kind more TVs know
-      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { }, way: require('./core/inside').File.way }).catch(e => { if (!/needs-stremio/.test(e.message)) dead.add(s); throw e; }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { }, way: require('./core/inside').File.way, link }).catch(e => { if (!/needs-stremio/.test(e.message)) dead.add(s); throw e; }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
       diary.note('made ready', { version: n, kind: s.kind, res: s.resolution, how: out.mode, converting: !!out.converting, ms: Date.now() - t, wants: /videoCodecs=(?!h264|vp8)/.test(out.url || '') ? 'as it is' : 'plain' });
       if (!out.media || p.now?.media.url !== out.media.url) shared.api.tvSubsStop(); if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
       if (!info.live && !await caster.opens(out, s.headers).catch(() => false)) { dead.add(s); throw new Error('The picture of this copy did not open.'); }
@@ -484,7 +489,7 @@ app.whenReady().then(async () => {
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
     },
     saved: (ref, videoId) => savedCopy(ref, videoId),
-    async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
+    async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, link, way: require('./core/inside').File.way, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
     onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([spotify?.forget(id), partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;

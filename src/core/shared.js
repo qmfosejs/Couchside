@@ -5,7 +5,7 @@ const watched = require('./watched'), turns = require('./turns'), addons = requi
 const { YouTube, newest } = require('./youtube'), google = require('./google'), { COLORS } = require('./store'), smart = require('./smart'), skips = require('./skips'), gemini = require('./gemini'), filler = require('./filler'), episode = require('./episode'), { Marks } = require('./marks'), { Facts } = require('./facts'), sync = require('./sync'), link = require('./link');
 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
-const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), M = require('./music'), W = require('./twitch'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
+const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), sooner = require('./sooner'), M = require('./music'), W = require('./twitch'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
 const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false, reading = false, aheadDay = { day: '', n: 0 }; const plays = new Map(), writing = new Map();
 // ---- shaping data for the interface ----
@@ -315,7 +315,9 @@ const api = {
 
   // playback
   async play(item, video) {
-    const began = Date.now(), had = ahead.take(item, video), p = had || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); plays.set(token, { ...p, token }); d.playNote?.('---- play', { copies: p.list.length, askedAddons: p.asked, ms: Date.now() - began, readyBefore: !!had, slowest: (p.said || []).filter(x => x.ms).sort((a, b) => b.ms - a.ms).slice(0, 3).map(x => x.ms) });
+    const began = Date.now(), had = ahead.take(item, video), p = had || await findPlay(item, video), token = Math.random().toString(36).slice(2); plays.clear(); readersStop(); const known = p.live ? null : `${item?.ref}|${video?.id || ''}|${p.mode || ''}`, was = known && store.data.pcCopy?.[known], k = was ? p.list.findIndex(x => x.file === was) : -1;
+    if (k > 0 && !had && p.list[k].resolution === p.list[0].resolution && p.list[k].fit === p.list[0].fit && p.list[k].ep !== -1) p.list = [p.list[k], ...p.list.filter((_, n) => n !== k)]; // it is known to work, and just as sharp
+    plays.set(token, { ...p, token, known }); d.playNote?.('---- play', { copies: p.list.length, askedAddons: p.asked, ms: Date.now() - began, readyBefore: !!had, slowest: (p.said || []).filter(x => x.ms).sort((a, b) => b.ms - a.ms).slice(0, 3).map(x => x.ms) });
     return { token, count: p.list.length, sure: sureOf(p.list), asked: p.asked, why: p.list.length ? null : await reason(p), kid: !!profile().kid, mode: p.mode, original: p.original };
   },
   // After every version failed: only when an add-on said what is wrong
@@ -341,11 +343,19 @@ const api = {
     const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original, hdrScreen); x.subs = null; return { count: x.list.length, sure: sureOf(x.list) };
   },
   episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
-  async attempt(token, i, caps) {
-    const p = plays.get(token), s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; const t = noteTry(p, s, i);
-    const t0 = Date.now(), about = { copy: i, kind: s.kind, from: t?.from, res: s.resolution, gb: +((s.bytes || s.size || 0) / 1e9).toFixed(1), seeds: s.seeds }; let out; try { out = await d.prepare(s, { episode: p.episode, caps, hurry: i < 4 && !p.live && p.list.length > i + 1 && p.list[i + 1].ep !== -1 ? 15000 : 0 }); d.playNote?.('opened', { ...about, how: out.mode, converting: !!out.converting, ms: Date.now() - t0 }); } catch (e) { d.playNote?.('did not open', { ...about, why: e.message, ms: Date.now() - t0 }); if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
+  async attempt(token, i, caps, byHand = false) {
+    const p = plays.get(token); let s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; let t = noteTry(p, s, i);
+    const t0 = Date.now(), about = s => ({ copy: i, kind: s.kind, from: checkup.serviceOf(s.url) || (s.kind === 'torrent' ? 'the torrent' : null), res: s.resolution, gb: +((s.bytes || s.size || 0) / 1e9).toFixed(1), seeds: s.seeds }), hurry = i < 4 && !p.live && p.list.length > i + 1 && p.list[i + 1].ep !== -1 ? 15000 : 0;
+    // What was opened alongside an earlier copy is still good a little later
+    const got = p.got ||= new Map(), open = x => { const old = got.get(x); if (old && !byHand && Date.now() - old.at < 5 * 60e3) return old.job; const job = Promise.resolve(d.prepare(x, { episode: p.episode, caps, hurry })); got.set(x, { at: Date.now(), job }); job.catch(() => { if (got.get(x)?.job === job) got.delete(x); }); return job; };
+    const plain = x => x?.kind === 'direct' && !x.headers && !x.saved && !x.live, near = byHand || p.live || !plain(s) ? [] : p.list.slice(i + 1, i + 8).filter(x => plain(x) && x.ep !== -1 && x.resolution === s.resolution && x.hdr === s.hdr && x.fit === s.fit && !x.poor === !s.poor && !x.waiting && !x.burned === !s.burned && !(s.size > 0 && x.size > 0 && x.size < s.size * .4)).slice(0, 2);
+    let out; try {
+      const best = await sooner([s, ...near].map(x => async () => { const o = await open(x); return { o, ready: !o.converting && ['file', 'hls'].includes(o.mode) }; })); out = best.out.o;
+      if (best.n) { const x = near[best.n - 1]; d.playNote?.('another copy was ready first', { ...about(s), ms: Date.now() - t0 }); if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = 'another one was ready sooner'; } p.list.splice(p.list.indexOf(x), 1); p.list.splice(i, 0, x); s = x; t = noteTry(p, s, i); }
+      d.playNote?.('opened', { ...about(s), how: out.mode, converting: !!out.converting, ms: Date.now() - t0, ...(out.spent && { link: out.spent.link, look: out.spent.look }), inside: out.inside });
+    } catch (e) { d.playNote?.('did not open', { ...about(s), why: e.message, ms: Date.now() - t0 }); if (t) { t.state = 'failed'; t.took = Date.now() - t.at; t.why = s.kind === 'torrent' ? 'the torrent did not open' : 'it did not answer'; } throw e; }
     if (t) { t.converting = !!out.converting; if (/^needs-/.test(out.mode)) { t.state = 'failed'; t.why = out.mode === 'needs-pc' ? 'it needs your PC' : 'Stremio’s part was not running'; } }
-    const { media, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
+    const { media, spent, inside, ...rest } = out; p.now = media ? { i, media, file: null, inside: null, hash: null } : null;
     return { ...rest, from: t?.from, resolution: s.resolution, hdr: s.hdr === 'hdr' && hdrScreen, torrent: s.kind === 'torrent', burned: !!s.burned, fit: s.fit, nextFit: p.list[i + 1]?.ep === -1 ? -1 : p.list[i + 1]?.fit ?? -1 };
   },
   // ---- the big spot: five titles a day. page: what the page itself found, to fill up with ----
@@ -376,7 +386,7 @@ const api = {
   },
   // The rest of a torrent nobody shares is just as dead, so its other files are passed over
   streamDead(token, i) { const p = plays.get(token), s = p?.list[i]; if (s?.kind === 'torrent') (p.dead ||= new Set()).add(s.infoHash); },
-  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } d.playNote?.(state === 'stall' ? 'stopped to load' : state, { copy: i, ms: Date.now() - t.at, why: more?.why }); if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
+  attemptState(token, i, state, more) { const t = tries.find(x => x.token === token && x.i === i); if (!t) return; if (state === 'stall') t.stalls++; else { t.state = state; t.took = Date.now() - t.at; } const k = plays.get(token)?.known, f = t.s.file; if (k && f && state !== 'stall') { const all = store.data.pcCopy ||= {}; if (state === 'playing') { delete all[k]; all[k] = f; for (const x of Object.keys(all).slice(0, -300)) delete all[x]; store.soon(); } else if (all[k] === f) { delete all[k]; store.soon(); } } d.playNote?.(state === 'stall' ? 'stopped to load' : state, { copy: i, ms: Date.now() - t.at, why: more?.why }); if (more?.duration > 0) t.duration = more.duration; if (more?.why) t.why = more.why; },
   recentTries: () => tries.slice(0, 8).map(({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds }) => ({ id, at, title, addon, kind, from, resolution, state, took, why, stalls, seeds })),
   async checkInternet() { const r = await d.speed('https://speed.cloudflare.com/__down?bytes=8000000', null); return { ok: r.ok, mbps: r.mbps, ms: r.ms }; },
   checkAddons: () => store.data.addons.filter(a => a.enabled !== false).map(a => ({ url: a.url, name: a.manifest.name, host: checkup.host(a.url) })),

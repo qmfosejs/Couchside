@@ -189,7 +189,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     const fail = why => { if (mine !== run || closed) return; tell('failed', { why: typeof why === 'string' ? why.replace('the last one', 'it') : el.error ? 'the file would not open' : 'it stopped answering' }); if (playing) { resumeAt = el.currentTime || resumeAt; recheck(); } attempt(i + 1); };
     const unwatch = live ? () => { } : watchHealth(mine, i, i + 1 < Math.min(sure, 12), fail); cleanup = unwatch;
     let p;
-    try { p = await call('attempt', token, i, capabilities()); } catch { p = null; } burned = !!p?.burned;
+    try { p = await call('attempt', token, i, capabilities(), byHand); } catch { p = null; } burned = !!p?.burned;
     if (mine !== run || closed) return;
     if (!p) return attempt(i + 1, byHand && i + 1 >= count);
     if (p.mode === 'needs-pc') { needsPc = true; return attempt(i + 1); }
