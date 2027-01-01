@@ -1,6 +1,10 @@
 // First-time setup, one small step per screen, for people who are not used to computers.
 import { h, icon, call, addAddon } from './lib.js';
 
+// How Couchside chooses between copies of the same title
+export const AIMS = [['fast', 'Fastest', 'Starts soonest, in up to 1080p. Good for slower internet.'], ['balanced', 'Balanced', 'Up to 4K, in copies that look great and still start quickly.'], ['best', 'Highest quality', 'Blu-ray copies first, with the picture and sound of the disc. They can be 50 to 100 GB and take longer to start.']];
+export const aimSays = r => r?.ok ? `Your internet does about ${Math.round(r.mbps)} Mbps. Recommended: ${AIMS.find(x => x[0] === r.aim)[1]}.` : 'The test could not reach the internet. Balanced suits most homes.';
+
 // Taken from Stremio's own public list, so the address is always the current one
 export async function addKitsu() {
   if ((await call('addons')).addons.some(a => /anime ?kitsu/i.test(a.name))) return false; const a = (await call('addonDirectory')).find(x => /anime ?kitsu/i.test(x.name) && !x.setup); if (!a) throw new Error('Anime Kitsu is not in Stremio’s list right now. Try again later in Settings.');
@@ -10,7 +14,7 @@ export async function addKitsu() {
 export function walkthrough({ root, onBack, create, profile, done, bySelf, restore, stremio, youtube, canLeave, phone, guide, offer }) {
   let trail = [], timer = null, alive = true, chosen = null; // channels followed so far
   // Problem reports are a question for each PC, asked here once. Whoever skips setup finds it in Settings
-  let ask = false; if (!phone) call('reportsState').then(r => { ask = r.on === null && !r.own; }, () => { });
+  let ask = false, picked = false; if (!phone) call('reportsState').then(r => { ask = r.on === null && !r.own; }, () => { });
   const off = onBack(() => { if (trail.length > 1) back(); return true; });
   const stop = () => { alive = false; clearInterval(timer); off(); };
   const watch = (fn, ms = 2500) => { clearInterval(timer); let busy = false; timer = setInterval(async () => { if (busy) return; busy = true; try { await fn(); } catch { /* look again */ } busy = false; }, ms); };
@@ -18,7 +22,7 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, resto
   const back = () => { trail.pop(); show(trail.pop()); };
 
   function show(s) {
-    if (!alive) return; if (s === 'history' && !offer()) s = 'done'; if (s === 'done' && ask) s = 'reports'; clearInterval(timer); trail.push(s); const v = screens[s]();
+    if (!alive) return; if (s === 'history' && !offer()) s = 'done'; if (s === 'done' && !picked) s = 'quality'; if (s === 'done' && ask) s = 'reports'; clearInterval(timer); trail.push(s); const v = screens[s]();
     const err = h('p', { class: 'err', role: 'alert' });
     const press = (b, fn) => async e => { e?.preventDefault?.(); b.disabled = true; err.textContent = ''; try { await fn(); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } };
     const button = ({ label, act, quiet }, first) => { const b = h('button', { class: `btn ${quiet ? 'quiet' : first ? 'main' : ''}`, type: 'button', ...(first && !v.field && { 'data-first': '' }) }, label); b.onclick = press(b, act); return b; };
@@ -101,6 +105,12 @@ export function walkthrough({ root, onBack, create, profile, done, bySelf, resto
 
     history: () => ({ part: 3, title: 'Carry on videos from your phone?', text: 'Couchside can bring in your real YouTube history and where you stopped, so videos you started on your phone or TV wait for you here. It uses a small add-on for the free Firefox browser, and takes a few minutes.', skip: 'done',
       buttons: [{ label: 'Yes, show me how', act: () => guide() }, { label: 'Next', act: () => show('done') }] }),
+
+    // Anyone can press a level right away. When the test is done, the one that suits the connection moves to the front
+    quality: () => { const status = h('div', {}, waiting('Testing your connection. This takes about 5 seconds.')), pick = v => async () => { await call('updateProfile', profile().id, { aim: v }); picked = true; trail.pop(); show('done'); };
+      return { part: 4, title: 'How should movies look?', text: 'Most titles come in several copies. Choose what matters most to you, and change it any time in Settings.', status, list: AIMS.map(x => `${x[1]}: ${x[2]}`),
+        buttons: ['balanced', 'best', 'fast'].map(v => ({ label: AIMS.find(x => x[0] === v)[1], act: pick(v) })),
+        after: async () => { const r = await call('connectionTest').catch(() => null); if (!alive || !status.isConnected) return; status.replaceChildren(r?.ok ? good(aimSays(r)) : h('p', { class: 'note' }, aimSays(r))); if (!r?.ok) return; const box = root.querySelector('.picks'), all = [...box.querySelectorAll('.btn')], b = all.find(x => x.textContent === AIMS.find(y => y[0] === r.aim)[1]); for (const x of all) x.classList.toggle('main', x === b); box.prepend(b); b.focus(); } }; },
 
     reports: () => { const say = v => async () => { await call('reportsOn', v); ask = false; trail.pop(); show('done'); }; return { part: 4, title: 'Help fix problems?', text: 'When something in Couchside breaks, it can send a short note to the person who makes it, so it gets fixed without you having to say anything.',
       list: ['The note holds the error, Couchside’s version and your Windows version.', 'It never holds your name, what you watch, your links or your messages.', 'Only the maker can open it, and you can change your mind in Settings, under Help.'],

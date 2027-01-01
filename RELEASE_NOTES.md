@@ -1,3 +1,27 @@
+Couchside 1.65
+
+New
+- Settings, Watching
+  - HDR: when this screen shows it, always, or never
+  - What matters most: Fastest, Balanced or Highest quality. Highest quality goes for Blu-ray copies first, with the picture and sound of the disc. They can be 50 to 100 GB
+  - "Test my connection" measures your internet and recommends one of the three
+- First setup
+  - Tests your connection and recommends one of the three levels
+- Player
+  - The list of versions can show only HDR or only Blu-ray copies, or the largest first. Blu-ray copies are marked
+
+Improved
+- Player
+  - The HDR label also shows when only the sound has to be converted
+
+Fix
+- Player
+  - Couchside picked small copies because many people share them. Among equally sharp copies it now takes the one with the better picture for its length
+  - The copy that played last time no longer comes first when there is a clearly better one
+  - After changing the quality or the language, the next episode follows the new choice too
+  - Whole discs with menus, which do not stream, come last
+  - Copies that a computer enlarged to 4K come after really sharp ones
+
 Couchside 1.64
 
 Improved

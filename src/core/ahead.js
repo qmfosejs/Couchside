@@ -24,5 +24,5 @@ module.exports = function createAhead(d) {
   }
   // Hands over what was prepared, if it is for this very episode
   function take(item, video) { const j = cur; if (!j || j.key !== keyOf(item, video)) { stop(); if (cur) cur = null; return null; } const ok = j.play && Date.now() - j.at < FRESH; j.stop.abort(); cur = null; if (ok && j.state !== 'ready' && j.dead?.size) j.play.list = [...j.play.list].sort((a, b) => (a.ep === -1) - (b.ep === -1) || j.dead.has(a.infoHash) - j.dead.has(b.infoHash)); return ok ? j.play : null; }
-  return { load, take, stop, hold: on => { held = !!on; } };
+  return { load, take, stop, forget: () => { stop(); cur = null; }, hold: on => { held = !!on; } };
 };

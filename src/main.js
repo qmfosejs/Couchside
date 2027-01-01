@@ -374,9 +374,11 @@ const buildApi = () => ({
     };
     // The copy of this title that played on a TV the last time comes first
     const known = `${p.ref}|${p.episode ? p.episode.season + ':' + p.episode.episode : ''}`, good = !info.byHand && !info.live && !info.plain && info.sound === undefined ? p.list.findIndex(x => x.file && x.file === store.data.tvCopy?.[known] && !dead.has(x)) : -1;
-    if (good >= 0) try { use = await ready(good); diary.note('the one from the last time', { version: good }); } catch (e) { diary.note('not ready', { version: good, why: e.message }); }
+    const better = good >= 0 && good !== i && p.list[good].resolution === p.list[i].resolution && !require('./core/streams').alikeCopy(p.list[good], p.list[i]); // a clearly better one is tried first now
+    if (good >= 0 && !better) try { use = await ready(good); diary.note('the one from the last time', { version: good }); } catch (e) { diary.note('not ready', { version: good, why: e.message }); }
     // A version that only speaks a language nobody asked for is passed over while there are others
     for (let n = i; !use && n < p.list.length && n < i + 8; n++) { if (n > i && p.list[n].ep === -1) continue; let x = null; try { x = await ready(n); } catch (e) { diary.note('not ready', { version: n, why: e.message }); if (n === i && (info.byHand || info.live)) throw e; continue; } if (!x) continue; first ||= x; if (info.sound !== undefined || info.live || !sounds.stray(x.sound?.lang, want, p.original)) { use = x; break; } }
+    if (!use && better) use = await ready(good).catch(() => null);
     if (!use && first) { tried.clear(); use = await ready(first.n); } if (!use) throw new Error('This version cannot play on a TV.');
     const heard = use.sound?.lang || null, foreign = heard ? heard !== 'en' : p.original && p.original !== 'en' && (p.mode === 'original' || use.s.fit < 2), lang = use.s.burned && (use.n !== i || info.subs === undefined) ? null : info.subs !== undefined ? info.subs : foreign ? 'en' : null; // subtitles in the picture itself: no second set on top
     // The movie never waits long for them: what is not here by then follows later

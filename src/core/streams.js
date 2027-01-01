@@ -56,6 +56,9 @@ function describe(stream, addonName) {
     seeds: seeds ? Number(seeds[1]) : null,
     size: hints.videoSize || (size ? Number(size[1]) * (/^g/i.test(size[2]) ? 1e9 : 1e6) : 0),
     poor: /\b(cam|camrip|hdcam|telesync|hdts|telecine|hdtc|screener|dvdscr)\b/i.test(text) || /[\s.\[]TS[\s.\]]/.test(text) || /\b(3d|h-?sbs|half-?ou)\b/i.test(text),
+    bluray: /\b(?:bd[\s._-]?)?remux\b/i.test(text), // picture and sound exactly as on the disc
+    disc: !/\bremux\b/i.test(text) && (/\bbdmv\b|\.iso\b|\bbd(?:25|50|66|100)\b/i.test(text) || /\bcomplete[\s._-]+(?:uhd[\s._-]+)?blu-?ray\b/i.test(text)), // the whole disc with its menus, which does not stream
+    upscaled: /\b(?:ai[\s._-]?)?(?:upscaled?|upres)\b|\bai[\s._-]?enhanced\b/i.test(text), // drawn larger by a computer, not really sharper
     burned: /(?:^|[\s._\[(-])(hc|korsubs?|hard[\s._-]?(?:coded|subs?|subbed))(?=[\s._\])-]|$)/i.test(text), // subtitles are part of the picture
     waiting: /⏳|\buncached\b|\bnot cached\b|\[[\w -]{2,20}(?: download\]|\s*⬇)/i.test(text),
     ready: /⚡|\[\w{2,3}\+\]|(?<!un)\bcached\b/i.test(text),
@@ -65,8 +68,10 @@ function describe(stream, addonName) {
 // How the picture is packed, by what the add-on says. null: it does not say
 const codecOf = text => /\b(?:x265|h[ ._]?265|hevc)\b/i.test(text) ? 'hevc' : /\bav1\b/i.test(text) ? 'av1' : /\b(?:x264|h[ ._]?264|avc)\b/i.test(text) ? 'h264' : null;
 // pc: the kinds of picture this PC plays by itself. Anything else has to be converted while it plays, and in 4K that is more than many PCs can do
-function rank(streams, maxResolution = 0, mode = 'english', original = null, hdrScreen = false, pc = null) {
-  const seen = new Set(), list = [];
+// aim: 'fast' starts soonest, 'best' is the finest copy there is, however big. minutes: how long it runs, because a good picture is about size for its length
+const AIM = r => r >= 2160 ? 25 : r >= 1440 ? 16 : r >= 1080 ? 10 : r >= 720 ? 5 : 2.5; // megabits a second that look good
+function rank(streams, maxResolution = 0, mode = 'english', original = null, hdrScreen = false, pc = null, { aim = 'balanced', minutes = 0 } = {}) {
+  const best = aim === 'best', fast = aim === 'fast', limit = fast ? Math.min(maxResolution || 1080, 1080) : maxResolution, seen = new Set(), list = [];
   for (const s of streams) {
     if (s.kind === 'elsewhere' || s.kind === 'notice') continue;
     const id = s.url || (s.infoHash && `${s.infoHash}:${s.fileIdx}`) || s.ytId;
@@ -74,13 +79,16 @@ function rank(streams, maxResolution = 0, mode = 'english', original = null, hdr
     seen.add(id); list.push(s);
   }
   // Bad copies and dead torrents come last.
-  const tier = s => s.poor || s.waiting || s.hdr === 'dv' ? 2 : s.kind === 'torrent' && s.seeds !== null && s.seeds < 2 ? 1 : 0;
+  const tier = s => s.poor || s.waiting || s.disc || s.hdr === 'dv' ? 2 : s.kind === 'torrent' && s.seeds !== null && s.seeds < 2 ? 1 : 0;
   // A sharper picture only wins when enough people share it. The bigger the file, the more it takes
   const [steps, crowd] = [r => r >= 2160 ? 4 : r >= 1440 ? 3.5 : r >= 1080 ? 3 : r >= 720 ? 2 : 1, r => r >= 2160 ? 80 : r >= 1440 ? 50 : r >= 1080 ? 25 : r >= 720 ? 12 : 8];
   const light = s => s.hdr === 'hdr' ? hdrScreen ? .35 : 0 : hdrScreen ? 0 : .15; // HDR on a screen that shows it, plain colors on one that does not; never at the price of a sharper picture
   const big = s => s.resolution >= 1440, own = c => !pc || pc.includes(c), toil = s => s.codec ? !own(s.codec) : big(s) && !own('hevc'); // 4K that does not say how it is packed is nearly always HEVC
   const worth = s => steps(s.resolution) + light(s) - (toil(s) ? big(s) ? 1.5 : .3 : 0) + (s.kind === 'torrent' && s.seeds !== null ? Math.min(0, Math.max(-3, Math.log2((s.seeds + 1) / crowd(s.resolution)))) : 0);
-  const over = s => maxResolution && s.resolution > maxResolution ? 1 : 0;
+  // Among equally sharp copies: 0 is squeezed small, 1 looks as it should. Far beyond that it mostly takes longer to load, unless the best is asked for. A torrent needs people enough to carry the size
+  const rich = s => { const mb = (s.bytes || s.size || 0) * 8 / 1e6 / ((minutes || 110) * 60), part = mb / AIM(s.resolution); if (!mb || s.kind === 'youtube' || mb > 200 || s.kind === 'torrent' && (s.seeds ?? 0) < crowd(s.resolution) * (part > 1 ? 2 : 1)) return 0; if (fast) return part > .9 ? .3 : Math.min(1, part / .45); return best ? (s.bluray ? .6 : 0) + Math.min(1, mb / 150) * .4 : part > 1.8 ? .7 : Math.min(1, part); };
+  const score = s => Math.round((worth(s) - (s.upscaled ? 1.2 : 0) + rich(s) * .14) * 100);
+  const over = s => limit && s.resolution > limit ? 1 : 0;
   for (const s of list) s.heavy = big(s) && toil(s) && !over(s) && s.kind !== 'youtube'; // kept for a TV, which may well play it by itself
   for (const s of list) s.fit = s.speech ? fit(s.speech, mode, original) : 1;
   // Another episode is never better than this one, however sharp it is. See episode.js
@@ -96,11 +104,14 @@ function rank(streams, maxResolution = 0, mode = 'english', original = null, hdr
     || clean(a) - clean(b)
     || b.fit - a.fit
     || over(a) - over(b)
-    || (over(a) ? a.resolution - b.resolution : Math.abs(worth(b) - worth(a)) > 0.01 ? worth(b) - worth(a) : b.resolution - a.resolution)
+    || (over(a) ? a.resolution - b.resolution : score(b) - score(a) || b.resolution - a.resolution)
     || (b.kind === 'direct') - (a.kind === 'direct')
     || b.ready - a.ready
     || Math.min(b.seeds ?? 0, 200) - Math.min(a.seeds ?? 0, 200)
     || b.size - a.size);
 }
 
-module.exports = { hdrOf, describe, rank, resolutionOf };
+// About the same picture: a copy from last time never holds back a clearly better one
+const alikeCopy = (a, b) => { const x = a.bytes || a.size || 0, y = b.bytes || b.size || 0; return a.hdr === b.hdr && !a.bluray === !b.bluray && (!x || !y || x > y * .6 && x < y * 1.7); };
+
+module.exports = { alikeCopy, hdrOf, describe, rank, resolutionOf };

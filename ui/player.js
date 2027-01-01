@@ -199,7 +199,7 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     if (p.mode === 'needs-stremio') { needsStremio = true; return attempt(i + 1); }
     if (!live && !phone) call('insideAhead', token, resumeAt).catch(() => { });
     if (p.mode === 'youtube') { close(); return openYouTube({ id: p.id, title: label(), channel: '', thumb: item.background }); }
-    hdrTag.hidden = !p.hdr || p.mode === 'hls'; if (p.resolution) status.querySelector('.note').textContent = `Starting in ${quality(p.resolution)}${p.from && p.from !== 'the torrent' ? ` from ${p.from}` : ''}`;
+    hdrTag.hidden = !p.hdr; if (p.resolution) status.querySelector('.note').textContent = `Starting in ${quality(p.resolution)}${p.from && p.from !== 'the torrent' ? ` from ${p.from}` : ''}`;
 
     const limit = setTimeout(() => fail('it took too long to start'), p.torrent ? 100000 : 35000);
     let stalled = 0;
@@ -285,11 +285,15 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     const go = (i, from) => { shut(); resumeAt = from; if (remote) return castAttempt(i, { byHand: true }); attempt(i, true); };
     const pick = async v => { if (v.i === on) return shut(); await call('versionPick', token, v.i).catch(() => { }); go(v.i, list[on] && v.fit > list[on].fit && list[on].fit < 1 ? 0 : was || resumeAt); };
     const wrong = async () => { shut(); const r = await call('versionWrong', token, on).catch(() => null); if (!r) return; ({ count, sure } = r); resumeAt = 0; moved = null; recheck(); accept = false; toast('Noted. Couchside will not start that one for this episode again.'); remote ? castAttempt(0) : attempt(0); };
-    const about = v => [v.resolution ? quality(v.resolution) : 'Quality not given', v.size > 0 && (v.size >= 1e9 ? `${(v.size / 1e9).toFixed(1)} GB` : `${Math.round(v.size / 1e6)} MB`), v.hdr && 'HDR', v.seeds !== null && `${v.seeds} sharing`, v.from || v.addon].filter(Boolean).join(', ');
+    const about = v => [v.resolution ? quality(v.resolution) : 'Quality not given', v.size > 0 && (v.size >= 1e9 ? `${(v.size / 1e9).toFixed(1)} GB` : `${Math.round(v.size / 1e6)} MB`), v.hdr && 'HDR', v.bluray && 'Blu-ray', v.seeds !== null && `${v.seeds} sharing`, v.from || v.addon].filter(Boolean).join(', ');
     const sign = v => v.fit >= 3 ? h('em', { class: 'yes' }, v.fit === 4 ? 'Your choice' : 'This episode') : v.fit !== null && v.fit < 1 ? h('em', { class: 'no' }, v.fit < 0 ? 'Another episode' : 'Maybe another episode') : null;
+    const row = v => h('button', { class: 'v-row', 'aria-pressed': String(v.i === on), title: v.file || null, onclick: () => pick(v) }, h('b', {}, about(v)), sign(v), v.file && h('span', {}, v.file)), rows = h('div', {}, list.map(row));
+    // Only what is listed changes, never the order in which Couchside tries them
+    const show = k => { rows.replaceChildren(...(k === 'hdr' || k === 'bluray' ? list.filter(v => v[k]) : k === 'size' ? [...list].sort((a, b) => !!a.later - !!b.later || b.size - a.size) : list).map(row)); for (const b of box.querySelectorAll('.v-pick button')) b.setAttribute('aria-pressed', String(b.dataset.k === k)); box.scrollTop = 0; wake(); };
     const box = h('div', { class: 'subs versions', 'data-versions': '1' }, h('span', { class: 'sub-head' }, list.length === 1 ? '1 version' : `${list.length} versions`),
       on >= 0 && list[on]?.fit != null && h('button', { class: 'v-act', onclick: wrong }, 'This is the wrong episode'), on >= 0 && on + 1 < list.length && h('button', { class: 'v-act', onclick: () => go(on + 1, was || resumeAt) }, 'Try the next one'),
-      h('div', {}, list.map(v => h('button', { class: 'v-row', 'aria-pressed': String(v.i === on), title: v.file || null, onclick: () => pick(v) }, h('b', {}, about(v)), sign(v), v.file && h('span', {}, v.file)))));
+      list.length > 5 && h('div', { class: 'v-pick', role: 'group', 'aria-label': 'Which versions to show' }, [['', 'All'], list.some(v => v.hdr) && ['hdr', `HDR (${list.filter(v => v.hdr).length})`], list.some(v => v.bluray) && ['bluray', `Blu-ray (${list.filter(v => v.bluray).length})`], ['size', 'Largest first']].filter(Boolean).map(([k, l]) => h('button', { 'data-k': k, 'aria-pressed': String(!k), onclick: () => show(k) }, l))),
+      rows);
     root.append(box); wake(); (box.querySelector('.v-act') || box.querySelector('button'))?.focus();
   }
   // ---- episodes ----

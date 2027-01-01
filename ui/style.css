@@ -536,7 +536,7 @@ main .history-btn{right:calc(var(--edge) + 134px)}
 
 /* choosing a version by hand */
 .subs.versions{width:min(620px,calc(100vw - 2*var(--edge)));max-width:none;max-height:min(62vh,640px)}
-.versions .v-act{text-align:left;font-weight:650}.versions>div{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.versions .v-pick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}.versions .v-pick button{width:auto;flex:none;font-weight:600}.versions .v-act{text-align:left;font-weight:650}.versions>div{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 .v-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 14px;text-align:left;width:100%}.v-row b{font-weight:600}.v-row span{grid-column:1/-1;font-size:13px;line-height:1.35;color:var(--dim);overflow-wrap:anywhere}
 .v-row em{font-style:normal;font-size:13px;font-weight:650;align-self:center}.v-row .yes{color:var(--accent)}.v-row .no{color:var(--dim)}
 

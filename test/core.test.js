@@ -444,6 +444,17 @@ t('HDR: read from the name, wanted only where it can be seen, Dolby Vision alone
   a.equal(first(true, '2160p', '2160p HDR'), '1'); a.equal(first(false, '2160p HDR', '2160p'), '1'); a.equal(first(true, '1080p HDR', '2160p'), '1'); a.equal(first(false, '2160p HDR', '1080p'), '0'); a.equal(first(true, '2160p DV', '1080p'), '1'); a.equal(first(true, '2160p DV'), '0');
 });
 
+t('The better copy: size for its length, not how many share it; HDR and the very best on request', () => {
+  const a = require('node:assert/strict'), L = ['2160p x265 WEBRip 👤 95 💾 5.1 GB', '2160p WEB-DL x265 👤 20 💾 27 GB', '2160p WEB-DL HDR x265 👤 30 💾 28 GB', '2160p BluRay REMUX HDR x265 👤 9 💾 84 GB', '1080p x264 👤 300 💾 16 GB', '[TB download] 2160p HDR 💾 60 GB', 'AI Upscaled 2160p 👤 50 💾 30 GB', '2160p HDR10 x265 👤 400 💾 6 GB'];
+  const go = (hdr, more, l = L) => rank(l.map((n, i) => describe({ name: n, url: `https://x.com/${i}` }, 'A')), 0, 'english', null, hdr, null, { minutes: 158, ...more }).map(s => s.url.at(-1)).join('');
+  a.equal(go(false)[0], '1'); a.equal(go(true).slice(0, 3), '237'); a.equal(go(true, { aim: 'best' })[0], '3'); a.equal(go(false, { aim: 'best' })[0], '1'); a.equal(go(true).at(-1), '5', 'not there yet'); a.ok(go(false).indexOf('4') < go(false).indexOf('6'), 'a real 1080p before one blown up');
+  a.equal(go(false, { minutes: 24 }, ['1080p 👤 90 💾 300 MB', '1080p 👤 10 💾 1.4 GB'])[0], '1');
+  a.equal(go(true, { aim: 'best' }, ['2160p HDR COMPLETE UHD BLURAY 💾 92 GB', '2160p HDR WEB-DL 💾 70 GB', 'Film.2160p.UHD.BluRay.REMUX.HDR 💾 62 GB', '1080p BDRemux 💾 30 GB']), '2130', 'Blu-ray first, a whole disc last');
+  a.equal(go(true, { aim: 'fast' }, ['2160p HDR 💾 28 GB', '1080p x264 💾 16 GB', '1080p x264 💾 5.5 GB', '720p 💾 2 GB', '1080p x264 💾 900 MB'])[0], '2', 'fast: 1080p at a modest size');
+  const T = (n, k) => describe({ name: n, infoHash: k.repeat(40) }, 'X'); a.equal(rank([T('2160p 👤 90 💾 60 GB', 'a'), T('2160p 👤 400 💾 12 GB', 'b')], 0, 'english', null, false, null, { minutes: 120 })[0].seeds, 400, 'a torrent too big for its people waits');
+  for (const k of ['fast', 'balanced', 'best']) for (let n = 0; n < 9; n++) a.equal(go(true, { aim: k }, L), go(true, { aim: k }, L));
+});
+
 t('Gemini: models, the right parts of an article, answers with their sources', () => {
   const a = require('node:assert/strict'), G = require('../src/core/gemini'), M = n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] });
   a.deepEqual(G.pick(['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'].map(M)), ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash']);

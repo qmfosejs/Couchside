@@ -46,7 +46,7 @@ class Store {
     const p = this.profile(id);
     if (patch.name?.trim()) p.name = patch.name.trim().slice(0, 24);
     if (COLORS.includes(patch.color)) p.color = patch.color;
-    if ([0, 720, 1080, 2160].includes(patch.maxResolution)) p.maxResolution = patch.maxResolution;
+    if ([0, 720, 1080, 2160].includes(patch.maxResolution)) p.maxResolution = patch.maxResolution; if (['auto', 'always', 'never'].includes(patch.hdr)) p.hdr = patch.hdr; if (['fast', 'balanced', 'best'].includes(patch.aim)) p.aim = patch.aim;
     if (['auto', 'ask', 'off'].includes(patch.skip)) p.skip = patch.skip; if (typeof patch.noFiller === 'boolean') { p.noFiller = patch.noFiller; delete p.filler; } // the same for every anime again
     if (['large', 'medium', 'small'].includes(patch.hero)) p.hero = patch.hero;
     if (typeof patch.pip === 'boolean') p.pip = patch.pip;

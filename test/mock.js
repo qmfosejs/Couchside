@@ -159,7 +159,7 @@ function handle(q, r) {
   if (res === 'stream' && /^tt9000009/.test(id)) return send({ streams: [{ name: 'X 1080p', title: '[SubsPlease] Quiet Engines', url: 'https://media.mock.com/jpn.mp4' }, ...(/:1:1$/.test(id) ? [{ name: 'X 720p', title: 'Quiet Engines Dual Audio', url: 'https://media.mock.com/dual.mkv' }] : /:1:3$/.test(id) ? [{ name: 'X 720p', title: 'Quiet Engines 🇬🇧 / 🇯🇵', url: 'https://media.mock.com/hls/master.m3u8' }] : [])] });
   if (res === 'stream' && exports.streams) return send({ streams: typeof exports.streams === 'function' ? exports.streams(id) : exports.streams });
   if (res === 'stream' && exports.trouble && id === 'tt9000005') return send({ streams: exports.trouble });
-  if (res === 'stream') return send({ streams: id === 'tt9000005' ? [] : [{ name: 'A 720p', url: 'https://media.mock.com/720.mp4' }, { name: 'A 4K', title: '👤 0', infoHash: 'f'.repeat(40), fileIdx: 0 }, { name: 'A 2160p', url: 'https://media.mock.com/dead.mp4' }, { name: 'A 1080p', title: '👤 120', infoHash: 'a'.repeat(40), fileIdx: 1 }] });
+  if (res === 'stream') return send({ streams: id === 'tt9000005' ? [] : [{ name: 'A 720p', url: 'https://media.mock.com/720.mp4' }, { name: 'A 4K', title: '👤 0', infoHash: 'f'.repeat(40), fileIdx: 0 }, { name: 'A 2160p x264', url: 'https://media.mock.com/dead.mp4' }, { name: 'A 1080p', title: '👤 120', infoHash: 'a'.repeat(40), fileIdx: 1 }] });
   if (res === 'subtitles') (exports.subAsked ||= []).push(u.pathname);
   if (res === 'subtitles' && exports.noSubs) return send({ subtitles: [] });
   if (res === 'subtitles') return send({ subtitles: [{ id: 1, lang: 'spa', url: 'https://subs.mock.com/es' }, { id: 2, lang: 'eng', url: 'https://subs.mock.com/en' }] });
