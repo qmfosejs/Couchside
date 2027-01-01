@@ -1,3 +1,36 @@
+Couchside 1.63
+
+New
+- Xbox controller
+  - Press in the left stick to go straight to whatever is playing: the controls while you cast, the small window, or the music player at the bottom. Press it again in the small window or the music player to go back to where you were
+- Casting
+  - Leaving the controls while the TV plays now says so, with a button that brings them back. Before, a movie's own page could cover the only way back
+
+Improved
+- Player
+  - Shows and movies start sooner. The next best copies are opened alongside the first one, so a copy that stays silent, or that has to be converted first, no longer holds everything up. The sharpest still goes first
+  - Links from services such as TorBox are asked for the file once instead of again and again, and an address that stops working is replaced by a new one
+  - Couchside remembers which copy played on this PC and starts with it the next time, when it is just as sharp
+- Casting
+  - The TV starts sooner for the same reasons, and copies that play on your PC no longer fail to open for the TV
+- Keyboard on the screen
+  - Going past an edge comes out on the other side, in every direction: right of P is Q
+  - LB is Shift. X still deletes, Y adds a space and Menu is done, and the line under the keys now says so
+
+Fix
+- Settings, Look
+  - The Twitch and Music tabs can be turned off. The choice was not kept, so the tab stayed and the button got stuck
+- Xbox controller
+  - The buttons no longer start or skip music in Spotify while you use Couchside
+  - The highlight no longer goes missing until Couchside is closed: the next press brings it back
+  - If Couchside wrongly thinks it is behind another window, it notices by itself and listens to the controller again
+  - The notes of an update can be read with the controller, and their box is bigger
+  - A stick that is pushed only a little no longer moves the pointer of Controller Companion over Couchside
+- YouTube videos
+  - With the controller, B in the comments goes back to the video. One press could count twice, and the second one sent the video to the small window
+- Player and YouTube
+  - The mouse pointer goes away while you watch, also when something keeps nudging it a little
+
 Couchside 1.60
 
 New

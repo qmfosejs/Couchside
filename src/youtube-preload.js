@@ -2,7 +2,8 @@
 // Controller support and skipping while a YouTube video is on screen. Runs isolated from the page.
 const { ipcRenderer } = require('electron');
 // What Controller Companion and the like make of a press that Couchside already hears itself: left out. The pointer they move stays, because the page has things that only a pointer reaches
-{ let padAt = -1e4; const pads = () => { for (const p of navigator.getGamepads()) if (p && p.buttons.some(b => b.pressed)) { padAt = performance.now(); break; } return performance.now() - padAt < 150; }; setInterval(pads, 30);
+let padAt = -1e4; // when a button was last down
+{ const pads = () => { for (const p of navigator.getGamepads()) if (p && p.buttons.some(b => b.pressed)) { padAt = performance.now(); break; } return performance.now() - padAt < 150; }; setInterval(pads, 30);
   for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'keydown', 'keyup', 'keypress']) addEventListener(t, e => { if (e.isTrusted && pads()) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, true); }
 if (window === window.top) {
   const video = () => document.querySelector('video');
@@ -56,16 +57,19 @@ if (window === window.top) {
   ipcRenderer.on('act', (_e, i) => press(i));
   // The mouse pointer hides when it has not moved for a while, unless the video is paused
   let still = null; const css = document.createElement('style'); css.textContent = 'html.cs-still,html.cs-still *{cursor:none!important}'; const showMouse = () => document.documentElement?.classList.remove('cs-still');
-  const moved = e => { if (e && e.type === 'mousemove' && !e.movementX && !e.movementY) return; if (!css.isConnected) document.documentElement?.append(css); showMouse(); clearTimeout(still); still = setTimeout(() => { const v = video(); if (v && !v.paused) document.documentElement.classList.add('cs-still'); else moved(); }, 2500); };
+  // A trembling pointer, or one that drifts with a stick, does not count as moved: the same rule as ui/still.js
+  let from = null, last = null; const real = e => { const t = performance.now(), hidden = document.documentElement?.classList.contains('cs-still'), jump = !!last && Math.hypot(e.screenX - last[0], e.screenY - last[1]) >= 40; last = [e.screenX, e.screenY]; if (jump || !from || t - from.t > 500) { from = { x: e.screenX, y: e.screenY, t }; return jump; } if (Math.hypot(e.screenX - from.x, e.screenY - from.y) < (t - padAt < 6e5 ? 40 : hidden ? 16 : 4)) return false; from = { x: e.screenX, y: e.screenY, t }; return true; };
+  const moved = e => { if (e && e.type === 'mousemove' && !real(e)) return; if (!css.isConnected) document.documentElement?.append(css); showMouse(); clearTimeout(still); still = setTimeout(() => { const v = video(); if (v && !v.paused) document.documentElement.classList.add('cs-still'); else moved(); }, 2500); };
   for (const t of ['mousemove', 'mousedown', 'wheel']) addEventListener(t, moved, { capture: true, passive: true }); addEventListener('DOMContentLoaded', () => moved());
-  const held = new Set(); let first = true, active = true, away = false;
-  ipcRenderer.on('away', (_e, on) => { away = on; });
-  ipcRenderer.on('pad', (_e, on) => { active = on; });
+  const held = new Set(); let first = true, active = true, away = false, since = 0; // since: when the controller was handed over to this page. The press that did it is still down then, and is not meant for here too
+  const mine = () => active && !away, change = f => { const was = mine(); f(); if (!was && mine()) since = performance.now(); };
+  ipcRenderer.on('away', (_e, on) => change(() => { away = on; }));
+  ipcRenderer.on('pad', (_e, on) => change(() => { active = on; }));
   setInterval(() => {
     checkSkips();
     for (const p of navigator.getGamepads()) if (p) p.buttons.forEach((b, i) => {
       const k = p.index + ':' + i;
-      if (b.pressed && !held.has(k)) { held.add(k); if (!first && active && !away) { ipcRenderer.send('pad-used', i); press(i); } } else if (!b.pressed) held.delete(k);
+      if (b.pressed && !held.has(k)) { held.add(k); if (!first && mine() && performance.now() - since > 150) { ipcRenderer.send('pad-used', i); press(i); } } else if (!b.pressed) held.delete(k);
     });
     first = false;
   }, 40);

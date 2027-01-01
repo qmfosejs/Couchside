@@ -68,7 +68,8 @@ async function isPlaylist(url, headers) {
   } catch { return false; }
 }
 // caps: { video: [...codecs], audio: [...codecs], channels }
-async function prepare(s, { episode, caps, setHeaders, way = null, hurry = 0 }) {
+async function prepare(s, { episode, caps, setHeaders, way = null, link = null, hurry = 0 }) {
+  const began = Date.now(), spent = { link: 0, look: 0 }, hold = hurry && s.kind === 'direct' && !caps.cast ? hurry : 0, SILENT = 'This copy did not answer in time.';
   if (s.kind === 'youtube') return { mode: 'youtube', id: s.ytId };
   const up = await startQuietly(); // never opens the Stremio app itself
   if (s.kind === 'torrent' && !up) return { mode: 'needs-stremio' };
@@ -77,26 +78,30 @@ async function prepare(s, { episode, caps, setHeaders, way = null, hurry = 0 }) 
     return { mode: 'hls', url: s.url, converter: up };
   }
   let url = s.kind === 'torrent' ? await torrentUrl(s, episode) : s.url;
+  // Links that only point the way are followed once, here. Everything after this opens the file itself
+  if (link && s.kind === 'direct' && !s.headers && /^https?:/.test(url)) { const found = await Promise.race([Promise.resolve(link(url)).catch(e => /home network/.test(e?.message) ? Promise.reject(e) : url), ...hold ? [new Promise(ok => setTimeout(ok, hold, null))] : []]); if (!found) throw new Error(SILENT); url = found; spent.link = Date.now() - began; }
   if (s.headers) { if (up) url = proxied(url, s.headers); else setHeaders(url, s.headers); }
   if (/\.m3u8(\?|$)/i.test(url)) return { mode: 'hls', url, converter: up };
   const media = { url: s.kind === 'torrent' ? url : s.url, headers: s.headers || null }; // the file itself, for its subtitles
   if (!up) return { mode: 'file', url, converter: false, media };
 
-  const look = u => json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: u })}`, {}, 40000).catch(() => null); let late = false, probe = await (hurry && s.kind === 'direct' && !caps.cast ? Promise.race([look(url), new Promise(ok => setTimeout(() => { late = true; ok(null); }, hurry))]) : look(url));
-  if (!probe && late) throw new Error('This copy did not answer in time.'); // there are others, so nobody waits longer for a silent one
+  const look = u => json(`${SERVER}/hlsv2/probe?${new URLSearchParams({ mediaURL: u })}`, {}, 40000).catch(() => null); let late = false, probe = await (hold ? Promise.race([look(url), new Promise(ok => setTimeout(() => { late = true; ok(null); }, Math.max(1000, hold - (Date.now() - began))))]) : look(url));
+  if (!probe && !late && !caps.cast && s.kind === 'direct' && !s.headers && url !== s.url) { url = s.url; probe = await (hold ? Promise.race([look(url), new Promise(ok => setTimeout(() => { late = true; ok(null); }, Math.max(1000, hold - (Date.now() - began))))]) : look(url)); }
+  spent.look = Date.now() - began - spent.link; if (!probe && late) throw new Error(SILENT); // there are others, so nobody waits longer for a silent one
   if (!probe && caps.cast) { // a TV would only get an error. The file itself instead of the link that leads to it, once; and if that does not open either, this copy is of no use
-    const to = s.kind === 'direct' && !s.headers && way ? await way(s.url).catch(() => null) : null; if (to && to !== url) { url = to; probe = await look(url); } if (!probe) throw new Error('This copy did not open.');
+    if (link) way?.forget?.(s.url); const to = s.kind === 'direct' && !s.headers && way ? await way(s.url).catch(() => null) : null; if (to && to !== url) { url = to; probe = await look(url); } if (!probe) throw new Error('This copy did not open.');
   }
   // A TV plays fewer kinds of file than this PC, and cannot pick between languages inside one
   const forTv = !caps.cast || !/matroska/.test(probe?.format?.name || '') && probe?.streams?.filter(t => t.track === 'audio').length < 2;
+  const inside = (probe?.streams || []).filter(t => ['video', 'audio'].includes(t.track)).map(t => `${t.codec}${t.track === 'audio' ? ' ' + (t.channels || 2) : ''}`).slice(0, 6).join(', ');
   const ok = forTv && probe?.streams && /mp4|matroska|webm/.test(probe.format?.name || '') && probe.streams.every(t =>
     t.track === 'video' ? caps.video.includes(t.codec) : t.track === 'audio' ? caps.audio.includes(t.codec) && (t.channels || 2) <= caps.channels : true);
-  if (ok) return { mode: 'file', url, converter: true, media };
+  if (ok) return { mode: 'file', url, converter: true, media, spent, inside };
   const q = new URLSearchParams({ mediaURL: url });
   for (const c of caps.video) q.append('videoCodecs', c);
   for (const c of caps.audio) q.append('audioCodecs', c);
   q.set('maxAudioChannels', caps.channels);
-  return { mode: 'hls', converting: true, url: `${SERVER}/hlsv2/${crypto.randomUUID().replace(/-/g, '')}/master.m3u8?${q}`, converter: true, media };
+  return { mode: 'hls', converting: true, url: `${SERVER}/hlsv2/${crypto.randomUUID().replace(/-/g, '')}/master.m3u8?${q}`, converter: true, media, spent, inside };
 }
 
 function toVtt(text) {

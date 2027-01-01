@@ -3,10 +3,16 @@ const { app, BrowserWindow, WebContentsView, ipcMain, net, session, shell, dialo
 const http = require('http'), fs = require('fs'), path = require('path');
 globalThis.fetch = (url, opts) => net.fetch(url, { credentials: 'omit', ...opts });
 // Where a link leads, without opening what is there. Links from Torrentio and Comet ask TorBox for the file every time they are used
-require('./core/inside').File.way = async (url, headers) => {
+const follow = async (url, headers) => {
   for (let i = 0; i < 6; i++) { const next = await new Promise((ok, no) => { const q = net.request({ url, redirect: 'manual', credentials: 'omit' }), t = setTimeout(() => { q.abort(); no(new Error('slow')); }, 12000), end = x => { clearTimeout(t); try { q.abort(); } catch { } ok(x); }; for (const [k, v] of Object.entries(headers || {})) q.setHeader(k, v); q.setHeader('range', 'bytes=0-0'); q.on('redirect', (_s, _m, to) => end(to)); q.on('response', () => end(null)); q.on('error', e => { clearTimeout(t); no(e); }); q.end(); }); if (!next) return url; url = new URL(next, url).href; if (!/^https?:/.test(url)) return null; headers = null; }
   return url;
 }; // follows Windows proxy and certificate settings
+// Whether a file's own address still gives the file: its first byte, within a few seconds
+const alive = url => new Promise(ok => { const q = net.request({ url, credentials: 'omit' }), end = x => { clearTimeout(t); try { q.abort(); } catch { } ok(x); }, t = setTimeout(end, 4000, false); q.setHeader('range', 'bytes=0-0'); q.on('response', r => { if (r.statusCode !== 206 && r.statusCode !== 200) return end(false); r.on('data', () => end(true)); r.on('end', () => end(true)); r.on('error', () => end(false)); }); q.on('error', () => end(false)); q.end(); });
+// The same answer serves the player, the converter, the TV and the subtitles. A way that leads into a home network needs the same yes as a link does
+const ways = require('./core/ways')(async url => { const to = await follow(url); if (to && to !== url && home && !await home.may(to)) throw new Error('This copy leads to a device in a home network, so it was not played.'); return to; }, { alive });
+const link = async url => { const to = await ways.lead(url); return !to || to === url || !origin ? url : `${origin}/way/${ways.here(url)}`; };
+require('./core/inside').File.way = Object.assign((url, headers) => headers ? follow(url, headers) : ways.lead(url), { forget: ways.forget });
 const vault = require('./core/vault'), { tell, plain } = require('./core/clean'); for (const k of ['error', 'warn', 'log']) { const say = console[k].bind(console); console[k] = (...a) => say(...a.map(plain)); } // nothing private in what Couchside prints either
 const createShared = require('./core/shared');
 const { Entry } = require('./core/entry'), { Owner } = require('./entry-owner');
@@ -47,6 +53,7 @@ function serve() {
     // Only this app's own pages, by this exact name. Another website that points its name here gets nothing
     if (!['GET', 'HEAD'].includes(req.method) || req.headers.host !== `127.0.0.1:${server.address().port}`) { res.writeHead(403).end(); return; }
     const at = req.url.split('?')[0]; if (at.startsWith('/saved/')) { if (downloads) downloads.serve(req, res, at); else res.writeHead(404).end(); return; }
+    if (at.startsWith('/way/')) { ways.serve(req, res, at.slice(5)); return; }
     let file; try { file = path.join(UI, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/[\\/]$/, '') || 'index.html'); } catch { res.writeHead(400).end(); return; }
     if (file === UI || file === UI + path.sep) file = path.join(UI, 'index.html');
     if (!file.startsWith(UI + path.sep)) { res.writeHead(403).end(); return; }
@@ -105,7 +112,7 @@ const fromPhone = {
   // Lets the phone watch things only this PC can open or convert
   async stream({ s, episode, caps }) {
     if (!s || !['direct', 'torrent'].includes(s.kind)) throw new Error('This one cannot be sent to a phone.'); const clean = { kind: s.kind, url: s.url, infoHash: s.infoHash, fileIdx: s.fileIdx ?? null, trackers: s.trackers || [], headers: s.headers || null };
-    const out = await player.prepare(clean, { episode, caps: { ...caps, cast: true }, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error(out.mode === 'needs-stremio' ? 'Stremio is missing on the PC, and this one needs it.' : 'This one cannot be sent to a phone.');
+    const out = await player.prepare(clean, { episode, caps: { ...caps, cast: true }, link, way: require('./core/inside').File.way, setHeaders: () => { } }); if (!['file', 'hls'].includes(out.mode)) throw new Error(out.mode === 'needs-stremio' ? 'Stremio is missing on the PC, and this one needs it.' : 'This one cannot be sent to a phone.');
     doors?.close(); doors = await new cast.Door().open('0.0.0.0', remote.address()); doors.headers = clean.headers || {}; return { mode: out.mode, url: doors.link(out.url) };
   },
 };
@@ -163,6 +170,7 @@ async function pickFile(title, name, ext, most = 5e6) {
 // Subtitles for a TV, with every time moved by so many seconds
 // ---- picture in picture ----
 const { WHO } = require('./embed'); let spotify = null; // Spotify playlists, each profile with an account of its own
+const { MediaKeys } = require('./media-keys'); let mediaKeys = null; // play and next that a controller program sends along
 const { PadFull } = require('./pad-full'); let padFull = null; // full screen with the controller
 let choosing = false; // a file picker is open, which also takes focus
 function popOutIfAway() {
@@ -173,8 +181,15 @@ function popOutIfAway() {
   }, 200);
 }
 // A controller used in a game must not also steer Couchside in the background
+let padsWere = ''; const padsNow = () => `${win.isFocused() ? 'here' : 'away'} ${frontView() === ui ? 'menus' : frontView() === stage ? 'player' : 'youtube'}`;
+// Windows does not always say that Couchside is in front again, and a click on the top bar or a song that starts can keep the focus. Looked after here, so the controller and its highlight never stay lost
+function tend(pressed) {
+  if (!win || win.isDestroyed() || !mini) return; const now = padsNow(); if (now !== padsWere) { mini.log('pads were wrong', padsWere, 'now', now); updatePads(); }
+  if (!win.isFocused() || mini.controls?.webContents.isFocused()) return; const has = v => !!v && !v.webContents.isDestroyed() && v.webContents.isFocused(), f = frontView(); if ([ui, stage, yt?.view, tw?.view].some(has)) return;
+  if (pressed || !has(song?.view) && !win.webContents.isFocused()) { mini.log('focus was lost, back to', now.split(' ')[1]); f.webContents.focus(); }
+}
 function updatePads() {
-  const gone = !win.isFocused(), front = v => v && mini.view !== v && !(v === stage && stageHidden);
+  const gone = !win.isFocused(), front = v => v && mini.view !== v && !(v === stage && stageHidden); padsWere = padsNow();
   ui.webContents.send('event', 'away', gone || !!front(stage)); stage?.webContents.send('event', 'away', gone || !front(stage)); yt.view?.webContents.send('away', gone || !front(yt.view));
 }
 function layoutUi() { const b = frame.area(); ui.setBounds(b); if (stage && mini.view !== stage) stage.setBounds(b); }
@@ -343,7 +358,7 @@ const buildApi = () => ({
       let s = p.list[n]; if (dead.has(s)) return null; const as = info.proved && n === i;
       if (!as && s.resolution > 1080 && (plain || !cast.sharp(caster.device))) s = alike(s, x => x.resolution > 0 && x.resolution <= 1080) || s; // this TV cannot show 4K
       if (!as && !plain && !info.byHand && !info.live && cast.rare(s)) { const q = s; s = alike(q, x => x.resolution === q.resolution && !cast.rare(x)) || q; } // as sharp, in a kind more TVs know
-      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { }, way: require('./core/inside').File.way }).catch(e => { if (!/needs-stremio/.test(e.message)) dead.add(s); throw e; }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
+      n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { }, way: require('./core/inside').File.way, link }).catch(e => { if (!/needs-stremio/.test(e.message)) dead.add(s); throw e; }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
       diary.note('made ready', { version: n, kind: s.kind, res: s.resolution, how: out.mode, converting: !!out.converting, ms: Date.now() - t, wants: /videoCodecs=(?!h264|vp8)/.test(out.url || '') ? 'as it is' : 'plain' });
       if (!out.media || p.now?.media.url !== out.media.url) shared.api.tvSubsStop(); if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
       if (!info.live && !await caster.opens(out, s.headers).catch(() => false)) { dead.add(s); throw new Error('The picture of this copy did not open.'); }
@@ -373,7 +388,7 @@ const buildApi = () => ({
   castStop: () => handover ? null : (shared.api.tvSubsStop(), tvVideo) ? stopTvVideo() : caster.stop(),
   castShow() { if (!stage) { if (tvVideo) emit('yt-tv-show'); return; } stageHidden = false; stage.setVisible(true); layoutUi(); updatePads(); stage.webContents.focus(); },
   async browseWhilePlaying(where) {
-    if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); return true; }
+    if (stage && caster.session) { stageHidden = true; stage.setVisible(false); updatePads(); ui.webContents.focus(); if (where) emit('goto', where); emit('cast-away', caster.session.device?.name || 'the TV'); return true; }
     if (profile().pip === false || !await mini.open(true, true)) { if (where) emit('goto', where); return false; }
     ui.webContents.focus(); if (where) emit('goto', where); return true;
   },
@@ -424,7 +439,7 @@ const buildApi = () => ({
   popOut: () => mini.open(true), miniPad: on => mini.byPad(on === true), miniDo: (cmd, arg) => { if (mini.padOn && ['toggle', 'skip', 'expand', 'close'].includes(cmd)) mini.command(cmd, arg); },
   version: () => app.getVersion(),
   popOutIfAway: () => { if (!win.isFocused()) popOutIfAway(); },
-  padUsed: () => { mini.padAt = Date.now(); if (song.view?.webContents.isFocused() && !mini.music && frontView() === ui) ui.webContents.focus(); return padFull.used(); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
+  padUsed: () => { mini.padAt = Date.now(); mediaKeys.used(); tend(true); return padFull.used(); }, padAsk: () => { updatePads(); tend(true); }, toDesktop: () => win.minimize(), padFullNow: () => padFull.hold,
   fullscreen: on => on === false ? padFull.leave() : on === 'menu' ? win.isFullScreen() && frontView() === ui && win.setFullScreen(false) : win.setFullScreen(on ?? !win.isFullScreen()),
   quit: () => app.quit(),
 });
@@ -435,7 +450,7 @@ ipcMain.handle('api', async (e, method, args) => {
   catch (err) { if (bug(err)) problem({ where: 'request', error: err, action: method }); return { error: err.name === 'TimeoutError' ? 'That took too long to answer. Try again.' : /ERR_(INTERNET|NAME|NETWORK|CONNECTION)|fetch failed/.test(err.message) ? 'Could not connect. Check your internet connection and try again.' : tell(err.message) }; }
 });
 ipcMain.on('twitch-control', (e, what) => { if (!tw?.owns(e.sender)) return; if (what === 'back') tw.full ? tw.setFull(false) : emit('twitch-back'); if (what === 'chat') emit('twitch-chat'); if (what === 'full') tw.setFull(!tw.full); });
-let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) { mini.padAt = Date.now(); padFull.used(); } });
+let padA = 0; ipcMain.on('pad-used', (e, i) => { if (i === 0 && yt?.owns(e.sender)) padA = Date.now(); if (yt?.owns(e.sender) || tw?.view?.webContents === e.sender) { mini.padAt = Date.now(); mediaKeys.used(); padFull.used(); } });
 ipcMain.on('yt-volume', (e, d) => { if (yt?.owns(e.sender)) yt.nudge(d > 0 ? .1 : -.1); });
 ipcMain.on('yt-control', (e, what) => { if (!yt?.owns(e.sender)) return; if (what === 'back' && !mini.view) emit('yt-back'); if (what === 'panel') emit('yt-panel'); if (what === 'immersive') { const on = !yt.immersive; yt.setImmersive(on); on ? win.setFullScreen(true) : padFull.leave(); } });
 
@@ -471,7 +486,7 @@ app.whenReady().then(async () => {
       if (!r.ok) throw new Error(`YouTube answered with error ${r.status}. Try again in a minute.`); return r.text();
     },
     saved: (ref, videoId) => savedCopy(ref, videoId),
-    async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
+    async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, link, way: require('./core/inside').File.way, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
     onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([spotify?.forget(id), partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
   remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
@@ -515,11 +530,14 @@ app.whenReady().then(async () => {
   tw = new TwitchView(win, emit); yt.buttonsNow = () => require('./core/controls').read(profile()?.controls).pad.youtube; yt.evened = tw.evened = song.evened = () => profile()?.even !== false; yt.volume = { get: () => profile()?.music?.volume ?? null, set: n => { shared.api.musicHome(); profile().music.volume = n; store.soon(); song.volume = n; emit('one-volume', n); } }; tw.area = () => frame.area(); tw.onGone = song.onGone;
   yt.focusUi = () => ui.webContents.focus();
   yt.onClose = v => mini.forget(v); yt.isAway = () => mini.view === yt.view;
-  layoutUi(); win.on('resize', layoutUi);
+  layoutUi(); win.on('resize', layoutUi); setInterval(() => tend(false), 1000).unref?.();
   // Coming back to Couchside leaves the little video floating, over menus that can be used. Only its own button, a double-click on it, or opening a minimized Couchside makes it big again
   let small = false; const settle = () => { const was = small; small = false; if (!mini.view || mini.stay) return; if (was) return mini.close(); mini.stay = true; emit('mini', { on: true, youtube: mini.isYouTube, stay: true }); updatePads(); };
-  win.on('blur', () => { mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { small = true; mini.log('minimize'); popOutIfAway(); });
-  win.on('focus', () => { shared.autoSync(10e3); mini.log('focus'); updatePads(); settle(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
+  mediaKeys = new MediaKeys(require('electron').globalShortcut, () => win.isFocused(), what => { // a real media key: for what plays here
+    if (song.view) return emit('media-key', what); const v = [yt.view, stage].find(x => x && !(x === stage && stageHidden)); if (v && what === 'toggle') for (const type of ['keyDown', 'keyUp']) v.webContents.sendInputEvent({ type, keyCode: v === stage ? 'Space' : 'k' });
+  });
+  win.on('blur', () => { mediaKeys.free(); mini.log('blur'); updatePads(); popOutIfAway(); }); win.on('minimize', () => { small = true; mini.log('minimize'); popOutIfAway(); });
+  win.on('focus', () => { mediaKeys.front(); shared.autoSync(10e3); mini.log('focus'); updatePads(); settle(); setTimeout(() => { if (win.isFocused() && ![ui, stage, yt.view].some(v => v?.webContents.isFocused())) frontView().webContents.focus(); }, 60); });
   win.on('restore', () => { if (small && !mini.stay) mini.close(); small = false; });
   // The back and forward buttons of a mouse, wherever the pointer is
   const travel = step => { if (frontView() === ui) emit('travel', step); else if (step < 0) { if (Date.now() - (travel.at || 0) < 250) return; travel.at = Date.now(); if (ytFront()) emit('yt-back'); else stage?.webContents.send('event', 'remote-act', 'back'); } };
