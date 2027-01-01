@@ -22,6 +22,7 @@ const { YouTubeView, partition } = require('./youtube-view'), { protect } = requ
 
 if (process.env.COUCHSIDE_DATA) app.setPath('userData', process.env.COUCHSIDE_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
+const graphics = require('./graphics'); graphics.choose(app);
 require('./harden')();
 // Something unexpected is written down, and Couchside carries on instead of showing a Windows error box
 let song = null, tw = null, reports = null; const early = [], problem = x => reports ? reports.add(x) : early.length < 10 && early.push(x);
@@ -347,6 +348,7 @@ const buildApi = () => ({
   phonePairingStop: () => remote.closePairing(),
   phoneAnswer: yes => remote.answer(!!yes),
   phoneForget: id => remote.forget(id),
+  graphicsCard: () => graphics.about(app),
   castDevices: () => cast.scan(),
   castSearch: again => cast.search(again === true),
   castAddress: text => cast.byAddress(String(text)),
@@ -360,6 +362,8 @@ const buildApi = () => ({
       let s = p.list[n]; if (dead.has(s)) return null; const as = info.proved && n === i;
       if (!as && s.resolution > 1080 && (plain || !cast.sharp(caster.device))) s = alike(s, x => x.resolution > 0 && x.resolution <= 1080) || s; // this TV cannot show 4K
       if (!as && !plain && !info.byHand && !info.live && cast.rare(s)) { const q = s; s = alike(q, x => x.resolution === q.resolution && !cast.rare(x)) || q; } // as sharp, in a kind more TVs know
+      // Put back here only because this PC cannot play it by itself. A TV that shows 4K can
+      if (!as && !plain && !info.byHand && !info.live && s.resolution <= 1080 && cast.sharp(caster.device)) s = alike(s, x => x.heavy && !(x.kind === 'torrent' && x.seeds !== null && x.seeds < 20)) || s;
       n = p.list.indexOf(s); if (tried.has(n)) return null; tried.add(n); const t = Date.now(), out = await player.prepare(s, { episode: p.episode, caps: caster.caps(plain), setHeaders: () => { }, way: require('./core/inside').File.way, link }).catch(e => { if (!/needs-stremio/.test(e.message)) dead.add(s); throw e; }); if (!['file', 'hls'].includes(out.mode)) throw new Error('This version cannot play on a TV.');
       diary.note('made ready', { version: n, kind: s.kind, res: s.resolution, how: out.mode, converting: !!out.converting, ms: Date.now() - t, wants: /videoCodecs=(?!h264|vp8)/.test(out.url || '') ? 'as it is' : 'plain' });
       if (!out.media || p.now?.media.url !== out.media.url) shared.api.tvSubsStop(); if (!out.media) p.now = null; else if (p.now?.i !== n || p.now.media.url !== out.media.url) p.now = { i: n, media: out.media, file: null, inside: null, hash: null }; else p.now.media = out.media;
@@ -490,7 +494,7 @@ app.whenReady().then(async () => {
   let putBack = 0; try { const r = keep.check(app.getPath('userData'), store.data, app.getVersion()); if (r) { store.data = r.data; store.save(); putBack = r.kept.back; } } catch (e) { console.error('compare after the update', e.message); }
   const kept = n => path.join(app.getPath('userData'), n);
   startHome();
-  cast.diary.file = kept('casting.log'); const playing = { ...cast.diary, file: kept('playing.log') }; shared = createShared({ home, tvState: () => caster.session?.media?.playerState || null, playNote: (what, x) => { if (what.startsWith('----')) playing.start(); playing.note(what, x); }, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
+  cast.diary.file = kept('casting.log'); const playing = { ...cast.diary, file: kept('playing.log') }; shared = createShared({ home, graphics: () => graphics.about(app), tvState: () => caster.session?.media?.playerState || null, playNote: (what, x) => { if (what.startsWith('----')) playing.start(); playing.note(what, x); }, factsFile: kept('places.json'), marksFile: kept('marks.json'), printsDir: kept('prints'), addonPostersDir: kept('addon-posters'), ...(process.env.COUCHSIDE_DATA && { marksPause: 60 }), ears: new Ears(path.join(app.getPath('userData'), 'intros.json')),
     store, emit, here: 'pc', speed, playerUp: () => player.startQuietly(), torrentStats: player.torrentStats, torrentNow: player.torrentNow, warm: player.warm, country: app.getLocaleCountryCode() || 'US', ratingsKey: () => { for (const f of ['./keys.json', path.join(app.getPath('userData'), 'keys.json')]) try { return require(f).tmdb || null; } catch { /* the next place */ } return null; }, toVtt: player.toVtt,
     ...seals,
     async youtubePage(id, url) {

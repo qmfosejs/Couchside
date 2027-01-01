@@ -7,7 +7,7 @@ const { YouTube, newest } = require('./youtube'), google = require('./google'), 
 // d: { store, emit, encrypt(text), decrypt(text), youtubePage(profileId, url), prepare(stream, options), toVtt, country, onProfile(id), forgetProfile(id), clearLogin(), here }
 const checkup = require('./checkup'), health = require('./health'), weather = require('./weather'), parks = require('./parks'), marvel = require('./marvel'), featured = require('./featured'), createAhead = require('./ahead'), sooner = require('./sooner'), M = require('./music'), W = require('./twitch'), services = require('./services'), history = require('./history'), calendar = require('./calendar'), when = require('./when'), createKidApi = require('./kid-api');
 module.exports = function createShared(d) {
-const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false, reading = false, aheadDay = { day: '', n: 0 }; const plays = new Map(), writing = new Map();
+const { store, emit, ears = { get: () => ({ heard: [], songs: [], marks: {} }), set() { } } } = d; let index = new TitleIndex(), current = null, hdrScreen = false, pcPlays = null, reading = false, aheadDay = { day: '', n: 0 }; const plays = new Map(), writing = new Map();
 // ---- shaping data for the interface ----
 const refOf = e => `${group(e.type)}|${e.imdb || e.ids[0].id}`;
 const view = e => ({ ref: refOf(e), type: e.type, name: e.name, live: addons.isLive(e.type), year: e.year, imdb: e.imdb, ids: e.ids, sources: e.sources, poster: e.poster, ...(e.posters?.length && { posters: e.posters }), background: e.background, logo: e.logo, description: e.description, genres: e.genres, rating: e.rating });
@@ -83,6 +83,17 @@ const tries = []; let tryNo = 0; // the last versions played, kept only in memor
 function noteTry(p, s, i) { if (s.kind === 'youtube') return null; const t = { id: ++tryNo, token: p.token, i, at: Date.now(), title: p.title, addon: s.addon, kind: s.kind, from: s.kind === 'torrent' ? 'the torrent' : checkup.serviceOf(s.url) || checkup.host(s.url), resolution: s.resolution, size: s.size, seeds: s.seeds, state: 'starting', stalls: 0, took: 0, duration: 0, s }; tries.unshift(t); tries.length = Math.min(tries.length, 20); return t; }
 // Is it this PC, rather than the video? Two unrelated places are asked
 const online = () => Promise.any(['https://speed.cloudflare.com/__down?bytes=0', 'https://www.gstatic.com/generate_204'].map(u => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw new Error(); return true; }))).catch(() => false);
+// What this PC plays by itself, told by the page. The first time it is known, it goes into the log with the graphics card
+let told = '';
+function takePc(caps) {
+  const l = (Array.isArray(caps?.video) ? caps.video : []).filter(x => typeof x === 'string' && x.length < 12).slice(0, 20); if (!l.length) return; pcPlays = l;
+  if (told !== String(l)) { told = String(l); Promise.resolve(d.graphics?.()).catch(() => null).then(g => d.playNote?.('this PC', { plays: l.filter(x => x !== 'h265'), ...g })); }
+}
+// Add-ons go by a title's IMDb number. One that came without it is looked up by its name, and only taken when name, kind and year all fit and nothing else does
+async function numberFor(e) {
+  if (e.imdb || addons.isLive(e.type) || addons.isFile(e) || !e.name) return null;
+  const like = (await addons.searchTitles(store.data.addons, e.name, index).catch(() => [])).filter(x => x.imdb && x.type === e.type && normTitle(x.name) === normTitle(e.name)), y = parseInt(e.year), fit = y ? like.filter(x => Math.abs(parseInt(x.year) - y) <= 1) : like, ids = [...new Set(fit.map(x => x.imdb))]; return ids.length === 1 ? ids[0] : null;
+}
 async function findPlay(item, video, who = null) {
   const e = entry(item), targets = [];
   const add = (type, id) => { if (id && !targets.some(t => t.type === type && t.id === id)) targets.push({ type, id }); };
@@ -96,11 +107,13 @@ async function findPlay(item, video, who = null) {
   const me = who ? store.profile(who) : profile(); if (!me) throw new Error('This profile is gone.');
   // A copy saved on this PC plays without asking anyone
   const saved = !who && d.saved?.(refOf(e), video?.id || null); if (saved) return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked: 1, said: [], live: false, streams: [saved], original: saved.original || null, mode: modeFor(profile(), e, saved.anime || saved.original === 'ja' && item.metaType === 'anime'), list: [saved], target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
-  const [got, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]), own = video ? addons.ownStreams(meta, video.id) : [], { streams } = got, asked = got.asked + (own.length ? 1 : 0), said = own.length ? [...got.said, { name: meta.by.manifest.name, state: 'answered' }] : got.said;
+  let [got, meta] = await Promise.all([addons.fetchStreams(store.data.addons, targets), addons.fetchMeta(store.data.addons, e).catch(() => null)]);
+  if (!got.asked && !addons.ownStreams(meta, video?.id).length) { const n = await numberFor(e); if (n && (!video || video.season > 0)) { targets.push(video ? { type: 'series', id: `${n}:${video.season}:${video.episode}` } : { type: e.type, id: n }); got = await addons.fetchStreams(store.data.addons, targets); } }
+  const own = video ? addons.ownStreams(meta, video.id) : [], { streams } = got, asked = got.asked + (own.length ? 1 : 0), said = own.length ? [...got.said, { name: meta.by.manifest.name, state: 'answered' }] : got.said;
   if (!addons.isLive(e.type)) marks.learn(markKey(e), streams);
   const want = video?.season > 0 ? { show: e.name, season: video.season, episode: video.episode, videos: episodesOf(meta), anime: item.metaType === 'anime' || e.type === 'anime' || filler.isAnime(meta) || (e.ids || []).some(i => /^(kitsu|mal|anilist|anidb):/.test(i.id)) } : null; if (want) episode.mark(streams, want, me.versions?.[refOf(e)]); streams.push(...own); // the very file that was picked, so nothing to guess
   const mode = modeFor(me, e, isAnime(meta, item, e)), original = language.original(meta, item.metaType === 'anime' ? 'anime' : e.type);
-  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), ref: refOf(e), want, streams, original, mode, list: rank(streams, me.maxResolution, mode, original, hdrScreen), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
+  return { title: e.name + (video ? `, season ${video.season} episode ${video.episode}` : ''), asked, said, live: addons.isLive(e.type), ref: refOf(e), want, streams, original, mode, list: rank(streams, me.maxResolution, mode, original, hdrScreen, pcPlays), target: targets.find(t => /^tt/.test(t.id)) || targets[0], episode: video ? { season: video.season, episode: video.episode } : null };
 }
 const reason = async p => checkup.why({ online: p.streams.some(s => s.kind === 'elsewhere' || s.kind === 'notice') || p.said?.some(x => x.state === 'answered' || x.state > 0) || await online(), connected: !!readKey(), able: addons.active(store.data.addons).filter(x => (x.manifest.resources || []).some(r => (r.name || r) === 'stream') && !/^(WatchHub|Local Files|Public Domain)/i.test(x.manifest.name)).map(x => x.manifest.name), asked: p.asked, said: p.said, live: p.live, notices: p.streams.filter(s => s.kind === 'notice'), elsewhere: [...new Set(p.streams.filter(s => s.kind === 'elsewhere').map(s => s.addon))].filter(Boolean) });
 const markKey = e => e.imdb || refOf(e);
@@ -330,7 +343,7 @@ const api = {
   versionWrong(token, i) {
     const p = plays.get(token), s = p?.list[i]; if (!s || !p.episode) return null; const at = `${p.episode.season}:${p.episode.episode}`, k = episode.keyOf(s), pack = episode.packOf(s);
     if (p.ref && k) { const m = versionsOf(p.ref); m.bad[at] = [...new Set([...m.bad[at] || [], k])].slice(-40); if (m.good[at] === k) delete m.good[at]; if (pack) { if (m.pack === pack) m.pack = null; m.packs = [...new Set([...m.packs, `${p.episode.season}:${pack}`])].slice(-40); } store.save(); episode.mark(p.streams, p.want, m); }
-    s.ep = -1; const me = profile(); p.list = rank(p.streams, me.maxResolution, p.mode, p.original, hdrScreen); p.warmed = null; p.dead = null; return { count: p.list.length, sure: sureOf(p.list) };
+    s.ep = -1; const me = profile(); p.list = rank(p.streams, me.maxResolution, p.mode, p.original, hdrScreen, pcPlays); p.warmed = null; p.dead = null; return { count: p.list.length, sure: sureOf(p.list) };
   },
   // The next episode, loaded while this one still plays. Held back whenever this one needs the connection
   preloadNext: ({ item, video }) => ahead.load(item, video), preloadHold: on => ahead.hold(on), preloadStop: () => ahead.stop(),
@@ -340,10 +353,10 @@ const api = {
   chooseLanguage(token, ref, mode) {
     if (!['english', 'original'].includes(mode)) return 0; const p = profile(), all = p.langs ||= {}; delete all[ref]; all[ref] = mode;
     for (const k of Object.keys(all).slice(0, -500)) delete all[k]; store.save(); if (!token) ahead.stop(); // chosen on the title's own page: what was got ready was for the other choice
-    const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original, hdrScreen); x.subs = null; return { count: x.list.length, sure: sureOf(x.list) };
+    const x = plays.get(token); if (!x) return 0; x.mode = mode; x.list = rank(x.streams, p.maxResolution, mode, x.original, hdrScreen, pcPlays); x.subs = null; return { count: x.list.length, sure: sureOf(x.list) };
   },
   episodeProgress: ref => Object.fromEntries(Object.values(profile().progress).filter(r => r.kind === 'mark' && r.ref === ref && r.videoId).map(r => [r.videoId, { time: r.time, duration: r.duration }])),
-  async attempt(token, i, caps, byHand = false) {
+  async attempt(token, i, caps, byHand = false) { takePc(caps);
     const p = plays.get(token); let s = p?.list[i]; if (!s) return null; if (i === 0) p.dead = null; if (s.kind === 'torrent' && p.dead?.has(s.infoHash)) return null; let t = noteTry(p, s, i);
     const t0 = Date.now(), about = s => ({ copy: i, kind: s.kind, from: checkup.serviceOf(s.url) || (s.kind === 'torrent' ? 'the torrent' : null), res: s.resolution, gb: +((s.bytes || s.size || 0) / 1e9).toFixed(1), seeds: s.seeds }), hurry = i < 4 && !p.live && p.list.length > i + 1 && p.list[i + 1].ep !== -1 ? 15000 : 0;
     // What was opened alongside an earlier copy is still good a little later
@@ -741,6 +754,7 @@ const api = {
   youtubeChapters: id => youtube(profile().id).chapters(String(id)),
   async youtubeRelated(id) { const p = profile(); return welcome(p, await youtube(p.id).related(id)); },
   screenHdr(on) { hdrScreen = !!on; },
+  pcCan(caps) { takePc(caps); },
   earGet: ref => ears.get(ref), earHeard: (ref, x) => { ears.heard?.(ref, x).catch(() => { }); }, earSet: (ref, d) => { ears.set(ref, d || {}); },
   async episodeSkips(q) { const mode = profile().skip || 'auto'; return { mode, list: mode === 'off' ? [] : await skips.episodeSkips(q) }; },
 

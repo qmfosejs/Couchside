@@ -1,3 +1,17 @@
+Couchside 1.64
+
+Improved
+- Player
+  - On a laptop with two graphics cards, Couchside asks Windows for the strong one when it is plugged in. It can take two starts after unplugging or plugging in
+  - When this PC cannot play most 4K movies by itself, a 1080p copy that it can play goes first, instead of converting 4K while you watch. A TV that shows 4K still gets the 4K one
+  - Titles that came without their IMDb number are looked up by name and year, so your add-ons can find them
+- Settings, Connections
+  - Shows which graphics card is in use and whether it helps with 4K. When it does not help, it says what to check
+- Search
+  - Well-known titles come before ones without a picture or rating. Searching "maul" puts Star Wars: Maul - Shadow Lord in the first row
+- National park
+  - Much lighter: about a fifth of the drawing it took before. The clouds drift a little slower
+
 Couchside 1.63.2
 
 Fix

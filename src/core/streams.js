@@ -52,7 +52,7 @@ function describe(stream, addonName) {
     trackers: [].concat(stream.sources || stream.announce || []),
     headers: hints.proxyHeaders?.request || null,
     subtitles: stream.subtitles || [], file: typeof hints.filename === 'string' ? hints.filename.slice(0, 300) : null, hash: /^[a-f0-9]{16}$/i.test(hints.videoHash || '') ? hints.videoHash.toLowerCase() : null, bytes: Number(hints.videoSize) || 0,
-    about: [stream.title, stream.description].filter(x => typeof x === 'string').join('\n').slice(0, 800), resolution: resolutionOf(text), hdr: hdrOf(text), atmos: /\batmos\b/i.test(text), speech: languageHints(text),
+    about: [stream.title, stream.description].filter(x => typeof x === 'string').join('\n').slice(0, 800), resolution: resolutionOf(text), hdr: hdrOf(text), codec: codecOf(text), atmos: /\batmos\b/i.test(text), speech: languageHints(text),
     seeds: seeds ? Number(seeds[1]) : null,
     size: hints.videoSize || (size ? Number(size[1]) * (/^g/i.test(size[2]) ? 1e9 : 1e6) : 0),
     poor: /\b(cam|camrip|hdcam|telesync|hdts|telecine|hdtc|screener|dvdscr)\b/i.test(text) || /[\s.\[]TS[\s.\]]/.test(text) || /\b(3d|h-?sbs|half-?ou)\b/i.test(text),
@@ -62,7 +62,10 @@ function describe(stream, addonName) {
   };
 }
 
-function rank(streams, maxResolution = 0, mode = 'english', original = null, hdrScreen = false) {
+// How the picture is packed, by what the add-on says. null: it does not say
+const codecOf = text => /\b(?:x265|h[ ._]?265|hevc)\b/i.test(text) ? 'hevc' : /\bav1\b/i.test(text) ? 'av1' : /\b(?:x264|h[ ._]?264|avc)\b/i.test(text) ? 'h264' : null;
+// pc: the kinds of picture this PC plays by itself. Anything else has to be converted while it plays, and in 4K that is more than many PCs can do
+function rank(streams, maxResolution = 0, mode = 'english', original = null, hdrScreen = false, pc = null) {
   const seen = new Set(), list = [];
   for (const s of streams) {
     if (s.kind === 'elsewhere' || s.kind === 'notice') continue;
@@ -75,8 +78,10 @@ function rank(streams, maxResolution = 0, mode = 'english', original = null, hdr
   // A sharper picture only wins when enough people share it. The bigger the file, the more it takes
   const [steps, crowd] = [r => r >= 2160 ? 4 : r >= 1440 ? 3.5 : r >= 1080 ? 3 : r >= 720 ? 2 : 1, r => r >= 2160 ? 80 : r >= 1440 ? 50 : r >= 1080 ? 25 : r >= 720 ? 12 : 8];
   const light = s => s.hdr === 'hdr' ? hdrScreen ? .35 : 0 : hdrScreen ? 0 : .15; // HDR on a screen that shows it, plain colors on one that does not; never at the price of a sharper picture
-  const worth = s => steps(s.resolution) + light(s) + (s.kind === 'torrent' && s.seeds !== null ? Math.min(0, Math.max(-3, Math.log2((s.seeds + 1) / crowd(s.resolution)))) : 0);
+  const big = s => s.resolution >= 1440, own = c => !pc || pc.includes(c), toil = s => s.codec ? !own(s.codec) : big(s) && !own('hevc'); // 4K that does not say how it is packed is nearly always HEVC
+  const worth = s => steps(s.resolution) + light(s) - (toil(s) ? big(s) ? 1.5 : .3 : 0) + (s.kind === 'torrent' && s.seeds !== null ? Math.min(0, Math.max(-3, Math.log2((s.seeds + 1) / crowd(s.resolution)))) : 0);
   const over = s => maxResolution && s.resolution > maxResolution ? 1 : 0;
+  for (const s of list) s.heavy = big(s) && toil(s) && !over(s) && s.kind !== 'youtube'; // kept for a TV, which may well play it by itself
   for (const s of list) s.fit = s.speech ? fit(s.speech, mode, original) : 1;
   // Another episode is never better than this one, however sharp it is. See episode.js
   const off = s => s.ep === -1 ? 2 : s.ep === 0 ? 1 : 0, proof = s => s.ep === 4 ? 4 : s.strict ? s.ep ?? 1 : 0;

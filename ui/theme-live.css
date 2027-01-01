@@ -1,7 +1,7 @@
 @font-face{font-family:Encode Sans Expanded;font-weight:700;src:url(vendor/encode-sans-expanded-latin-700-normal.woff2)}@font-face{font-family:Encode Sans Expanded;font-weight:800;src:url(vendor/encode-sans-expanded-latin-800-normal.woff2)}
 /* Live weather: a park poster of where you live fills the window, and the page takes its paper and ink from it. */
 .live{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:var(--bg)}.live>div,.live canvas{position:absolute;inset:0}.live canvas{width:100%;height:100%;opacity:1;transition:opacity 2.400s linear}.live canvas.coming{opacity:0}
-.live-clouds{width:200%;right:auto!important;animation:clouds 260s steps(1360) infinite}@keyframes clouds{to{transform:translateX(-50%)}}.live-fade{display:none}
+.live-clouds{width:200%;right:auto!important;will-change:transform;animation:clouds 520s steps(1360) infinite}@keyframes clouds{to{transform:translateX(-50%)}}.live-fade{display:none}
 .live:after{content:"";position:absolute;inset:0;background:var(--bg);opacity:0;transition:opacity .25s}body:has(main>.page) .live:after{opacity:.84}/* the scene stays clear however far the page is scrolled */
 [data-theme=live] body{background:var(--bg)}[data-theme=live]{--display:'Encode Sans Expanded','Segoe UI',sans-serif;color-scheme:dark}[data-theme=live][data-light=day]{color-scheme:light}
 [data-theme=live] body *{transition-property:color,background-color,border-color,opacity,transform,box-shadow,filter}
@@ -35,7 +35,7 @@
 @media (max-width:1000px){.park-name{top:212px}[data-theme=live] main.named .couch{padding-top:250px}.park-name b{font-size:clamp(20px,calc(86vw/var(--n)/.92),44px)}}
 /* what grows there */
 .plants .tub svg{filter:drop-shadow(0 4px 4px #0003)}.plants .grown{transform-box:fill-box;transform-origin:50% 30%}.plants .pour .grown{opacity:0;transform:scale(.2)}.plants .pour.go .grown{opacity:1;transform:none;transition:transform .6s cubic-bezier(.3,1.500,.5,1) var(--d),opacity .3s var(--d)}
-.flit{animation:flit var(--t,8s) ease-in-out var(--n,0s) infinite}@keyframes flit{0%,100%{transform:translate(0,0) rotate(-8deg)}20%{transform:translate(9px,-7px) rotate(10deg)}45%{transform:translate(17px,5px) rotate(-6deg)}70%{transform:translate(4px,11px) rotate(12deg)}}.flap{animation:flap .34s steps(4,jump-none) infinite alternate}@keyframes flap{to{transform:scaleX(.42)}}.halo{animation:halo 2.600s ease-in-out infinite}@keyframes halo{50%{opacity:.35}}
+.flit{animation:flit var(--t,8s) ease-in-out var(--n,0s) infinite}@keyframes flit{0%,100%{transform:translate(0,0) rotate(-8deg)}20%{transform:translate(9px,-7px) rotate(10deg)}45%{transform:translate(17px,5px) rotate(-6deg)}70%{transform:translate(4px,11px) rotate(12deg)}}.flap{animation:flap 4s step-end infinite}@keyframes flap{0%,8%,16%,24%,32%,100%{transform:none}2%,6%,10%,14%,18%,22%,26%,30%{transform:scaleX(.7)}4%,12%,20%,28%{transform:scaleX(.42)}}.halo{animation:halo 2.600s ease-in-out infinite}@keyframes halo{50%{opacity:.35}}
 .by-night{display:none}[data-light=night] .by-night{display:inline}[data-light=night] .by-day{display:none}.plants .legend .bit{width:24px;height:24px}@media (prefers-reduced-motion:reduce){.flit,.flap,.halo{animation:none}}
 [data-theme=live] .on-tulip .bit-text{fill:#fff}
 /* posters are little printed cards, so their captions never sit on the scenery itself */

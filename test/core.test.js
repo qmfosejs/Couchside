@@ -309,6 +309,18 @@ t('streams: a copy the service has to download first comes after all that are re
   const S = n => describe({ name: n, url: 'https://x.y/' + n.length }, 'X'), l = rank([S('[TB download] 2160p'), S('[TB⬇️] Comet 1080p x'), S('[TB+] 720p'), S('[TB⚡] Comet 480p')]); a.deepEqual(l.map(s => !!s.waiting), [false, false, true, true]); a.equal(l[0].resolution, 720);
 });
 
+t('streams: what this PC would have to convert in 4K gives way to what it plays by itself', () => {
+  const S = (n, x = {}) => describe({ name: n, url: 'https://x.y/' + n.length + n.slice(-3), ...x }, 'X'), all = () => [S('2160p x265 a'), S('2160p web bb'), S('1080p x264 ccc'), S('1080p hevc dddd'), S('720p x264 eeeee')], names = l => l.map(s => `${s.resolution} ${s.codec}`);
+  a.deepEqual(names(rank(all(), 0, 'english', null, false, ['h264', 'hevc'])).slice(0, 2), ['2160 hevc', '2160 null']); a.deepEqual(names(rank(all(), 0)).slice(0, 2), ['2160 hevc', '2160 null'], 'not known yet: as before');
+  const weak = rank(all(), 0, 'english', null, false, ['h264', 'vp9']); a.deepEqual(names(weak).slice(0, 2), ['1080 h264', '1080 hevc']); a.deepEqual(weak.filter(s => s.heavy).length, 2, 'both 4K ones are kept in mind for a TV');
+  a.equal(names(rank([...all(), S('2160p x264 ffffff')], 0, 'english', null, false, ['h264']))[0], '2160 h264', '4K that it does play stays first'); a.equal(rank(all(), 1080, 'english', null, false, ['h264']).filter(s => s.heavy).length, 0, 'above the limit somebody set: not for a TV either');
+});
+t('search: the well known title comes before what nobody knows', async () => {
+  const { order } = await import('../ui/search-order.js'), T = (name, poster, rating) => ({ ref: name + (poster || '') + Math.random(), name, poster, rating }), story = { label: 'Matches in the story or cast', items: [T('Star Wars: Maul - Shadow Lord', 'p', 8.1), T('The Clone Wars', 'p', 8.4)] };
+  const rows = order('maul', [T('Maul'), T('Maul'), T('Mauler', 'p', 3.1), T('Mauli', 'p', 5.5), T('Maul Dogs', 'p')], story); a.equal(rows[0].items[0].name, 'Star Wars: Maul - Shadow Lord'); a.equal(rows[0].items.length, 6); a.deepEqual(rows[1].items.map(i => i.name), ['The Clone Wars']);
+  a.equal(order('dune', [T('Dune Drifter', 'p', 3), T('Dune', 'p', 8)], null)[0].items[0].name, 'Dune'); a.equal(order('it', [T('Italian Job', 'p', 7), T('It', 'p', 7.3)], null)[0].items[0].name, 'It');
+});
+
 t('files in somebody’s TorBox: the link that comes with them plays, and they stay out of a search', async () => {
   const A2 = require('../src/core/addons'), { TitleIndex } = require('../src/core/merge'), smart = require('../src/core/smart'), was = globalThis.fetch, file = { id: 'torbox:torrents-1', type: 'other', name: 'Star.Wars.Maul.S01.2160p.WEB-DL' };
   const ad = { url: 'https://tio.x/torbox=secret/manifest.json', enabled: true, manifest: { name: 'Torrentio TB', resources: [{ name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt'] }, { name: 'meta', types: ['other'], idPrefixes: ['torbox'] }], types: ['movie', 'series', 'other'], catalogs: [{ id: 'torrentio-torbox-torrents', name: 'TorBox', type: 'other', extra: [{ name: 'skip' }] }, { id: 'find', name: 'Find', type: 'series', extra: [{ name: 'search' }] }] } };

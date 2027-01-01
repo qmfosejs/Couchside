@@ -1,6 +1,7 @@
 import { calendarPage, remindButton, loadReminders, isListed, whenLine } from './calendar.js';
 import * as gem from './ask.js';
 import { entrySections } from './entry.js';
+import { capabilities } from './player.js';
 import * as dls from './downloads.js';
 import * as seen from './watched.js';
 import { kidPages, kidShell, kidSection, timeUp, withParent, askCode, hideFromKids, KID_TABS } from './kids.js';
@@ -462,7 +463,8 @@ function connectionsPage() {
   async function run() {
     const no = ++mine, live = () => no === mine && lines.isConnected; again.disabled = true; verdict.replaceChildren(h('div', { class: 'line' }, h('div', { class: 'spin small' }), h('p', { class: 'note' }, 'Testing each step. This takes about 15 seconds.')));
     const tried = await call('recentTries'), t = tried.find(x => x.id === chosen) || tried.find(x => x.state !== 'playing' || x.stalls) || tried[0] || null; if (!live()) return; chosen = t?.id || null;
-    const net = line('Your internet', 'How fast this ' + (phone ? 'phone' : 'PC') + ' can download'), file = t && line(t.kind === 'torrent' ? 'The torrent' : t.from || 'The service', t.kind === 'torrent' ? `People sharing ${t.title}` : `Sends the video for ${t.title}`), part = !phone && line('Stremio’s background part', 'Opens torrents and converts videos on this PC'); lines.replaceChildren(...[net, file, part].filter(Boolean).map(x => x.el));
+    const net = line('Your internet', 'How fast this ' + (phone ? 'phone' : 'PC') + ' can download'), file = t && line(t.kind === 'torrent' ? 'The torrent' : t.from || 'The service', t.kind === 'torrent' ? `People sharing ${t.title}` : `Sends the video for ${t.title}`), part = !phone && line('Stremio’s background part', 'Opens torrents and converts videos on this PC'); const card = !phone && line('Graphics card', 'Draws Couchside and helps with 4K'); lines.replaceChildren(...[net, file, part, card].filter(Boolean).map(x => x.el));
+    if (card) { const own = capabilities().video.includes('hevc'); call('graphicsCard').catch(() => null).then(g => card.set(own ? 'good' : 'warn', `${g?.card ? `${g.card}. ` : ''}${own ? 'Plays 4K movies by itself' : /^not/.test(g?.video || '') ? 'Not helping with video. Update its driver, then check Graphics in Windows’ display settings' : 'Most 4K movies have to be converted, so 1080p goes first'}`)); }
     const list = await call('checkAddons'), adds = list.map(a => { const l = line(a.name, `Add-on at ${a.host}`); lines.append(l.el); return call('checkAddon', a.url).then(r => l.set(r?.ok ? r.ms > 5000 ? 'warn' : 'good' : 'bad', r?.ok ? `Answered in ${secs(r.ms)}` : r?.status ? `Error ${r.status}` : 'Not answering'), () => l.set('bad', 'Not answering')); });
     const up = part ? call('checkPlayer').catch(() => false).then(x => { part.set(x ? 'good' : 'bad', x ? 'Running' : 'Not running'); return x; }) : null, n = await call('checkInternet').catch(() => ({ ok: false })); if (!live()) return; net.set(n.ok ? n.mbps < 9 ? 'warn' : 'good' : 'bad', n.ok ? mbps(n.mbps) : 'Not reachable');
     let r = {}; if (t) { r = await call('checkTry', t.id).catch(() => null) || {}; if (!live()) return; if (r.from) file.el.querySelector('b').textContent = r.from;
@@ -891,7 +893,7 @@ async function watchYouTube(v, start) {
   load(v, start);
 }
 // Escape with nothing left to close leaves full screen
-const hdrScreen = matchMedia('(dynamic-range:high)'); if (!phone) { const tell = () => call('screenHdr', hdrScreen.matches).catch(() => { }); hdrScreen.addEventListener('change', tell); tell(); }
+const hdrScreen = matchMedia('(dynamic-range:high)'); if (!phone) { const tell = () => call('screenHdr', hdrScreen.matches).catch(() => { }); hdrScreen.addEventListener('change', tell);  tell(); const can = () => call('pcCan', capabilities()).catch(() => { }); can(); setTimeout(can, 8000); }
 let isFull = false; addEventListener('keydown', e => { if (e.key === 'Escape' && isFull && !document.querySelector('.modal,.sheet,.dock,.osk,.player,.ytbar,.menu.how,.room-find.open')) { e.stopImmediatePropagation(); call('fullscreen', 'menu').catch(() => { }); } }, true);
 listeners['pad-full'] = on => document.body.classList.toggle('pad-full', on); if (!phone) call('padFullNow').then(listeners['pad-full']).catch(() => { });
 listeners.fullscreen = on => { isFull = on; tunes?.screenIs(on); if (!on && document.querySelector('.ytbar')) call('youtubeImmersive', false); };
