@@ -1,3 +1,13 @@
+Couchside 1.63.1
+
+Fix
+- Player
+  - Couchside no longer opens copies that TorBox would have to download first, unless you pick one. Each try started a download there, and a few of those filled it up until it stopped answering. When nothing is ready yet, it says so
+  - Files that lie in your TorBox play when you open them. Before, it said that you have no add-on that plays videos
+  - When your add-ons do not know a title, it says that instead of asking for Comet
+- Search
+  - The file names of what lies in your TorBox no longer show up between the shows and movies
+
 Couchside 1.63
 
 Improved

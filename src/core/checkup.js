@@ -37,7 +37,7 @@ function judge({ t, net, file, torrent, player }) {
 // Nothing would play: says which link in the chain is missing, and which step of the setup puts it right
 // said: [{ name, state }] what each add-on did. notices: what add-ons reported themselves. fix: the step to open
 const list = l => [...new Set(l)].slice(0, 3).join(' and ');
-function why({ online = true, connected, asked, said = [], notices = [], elsewhere = [], live = false }) {
+function why({ online = true, connected, able = [], asked, said = [], notices = [], elsewhere = [], live = false }) {
   if (!online) return { head: 'You are not online', text: 'Couchside cannot reach the internet. Check your Wi-Fi, then try again.', fix: null };
   for (const n of notices) {
     const all = `${n.notice.name} ${n.notice.text}`, who = serviceOf(all) || (/\bTB\b/.test(all) ? 'TorBox' : /\bRD\b/.test(all) ? 'Real-Debrid' : null), it = who || 'Your streaming service', fix = !who || who === 'TorBox' ? 'torboxKey' : null, by = n.addon;
@@ -47,6 +47,7 @@ function why({ online = true, connected, asked, said = [], notices = [], elsewhe
     if (/key|token|auth|invalid|incorrect|denied|forbidden|expired|log ?in|40[13]/i.test(all)) return { head: `${it} did not accept your key`, text: `${by} is installed, but the key in it is wrong or too old. Copy your key again and set ${by} up once more.`, fix };
   }
   if (notices.length) return { head: `${notices[0].addon} reported a problem`, text: `It says: “${notices[0].notice.text}”`, fix: null };
+  if (!asked && able.length) return { head: 'Your add-ons do not know this one', text: `${list(able)} can only play titles they recognize, and this one came without the number they go by. Search for it by name and open it from there.`, fix: null };
   if (!asked) return connected ? { head: 'You have no add-on that plays videos', text: 'Stremio is connected, but the add-ons in it only list titles. You need one that plays them, such as Comet with TorBox.', fix: 'torbox' } : { head: 'Stremio is not connected', text: 'Couchside gets shows and movies from the add-ons in your Stremio account. Connect it first.', fix: 'stremio' };
   const bad = said.filter(x => x.state !== 'answered'); if (bad.length && bad.length === said.length) { const names = list(bad.map(x => x.name)); return bad.every(x => x.state === 401 || x.state === 403) ? { head: `${names} turned you away`, text: 'The add-on no longer accepts its settings. Set it up again.', fix: 'comet' } : { head: `${names} ${new Set(bad.map(x => x.name)).size > 1 ? 'are' : 'is'} not answering`, text: 'Your internet works, so the problem is on the add-on’s side. Try again in a few minutes.', fix: null }; }
   if (live) return { head: 'Nothing to play right now', text: 'This channel is not on the air right now, or your add-ons lost it.', fix: null };

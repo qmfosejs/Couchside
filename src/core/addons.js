@@ -44,6 +44,8 @@ function extras(cat) {
   return (cat.extraSupported || []).map(name => ({ name, isRequired: (cat.extraRequired || []).includes(name) }));
 }
 
+// The files lying in somebody's TorBox, Real-Debrid and the like, which an add-on lists as if each were a title. They play, but under their file names they only get in the way of a search
+const FILES = /^(?:torbox|realdebrid|premiumize|alldebrid|debridlink|easydebrid|offcloud|putio|highway|pikpak):/, isFile = e => !e.imdb && !!e.ids?.length && e.ids.every(i => FILES.test(i.id));
 const active = addons => addons.filter(a => a.enabled !== false && a.manifest);
 const asSource = a => ({ url: a.url, name: a.manifest.name });
 
@@ -138,7 +140,7 @@ async function searchTitles(addons, query, index, grace = 3000) {
   const { normTitle } = require('./merge'), q = normTitle(query);
   const tight = t => t.replace(/ /g, ''), qt = tight(q); // “vision quest” finds VisionQuest
   const score = e => { const n = normTitle(e.name), nt = tight(n); return n === q || nt === qt ? 0 : nt.startsWith(qt) ? 1 : nt.includes(qt) && qt.length > 4 ? 2 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3; };
-  return dedupe(out.map(e => index.get(e.key) || e)).map((e, i) => [score(e), i, e]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]).slice(0, 120);
+  return dedupe(out.map(e => index.get(e.key) || e)).filter(e => !isFile(e)).map((e, i) => [score(e), i, e]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]).slice(0, 120);
 }
 
 async function fetchMeta(addons, entry) {
@@ -149,12 +151,18 @@ async function fetchMeta(addons, entry) {
     if (!supports(a, 'meta', type, id)) continue;
     try {
       const { meta } = await getJson(resourceUrl(a, 'meta', type, id), { ttl: 30 * 60e3 });
-      if (!meta) continue;
-      if (type === 'movie' || meta.videos?.length) return { ...meta, type };
-      best ||= { ...meta, type };
+      if (!meta) continue; const mine = m => Object.defineProperty(m, 'by', { value: a }); // whose answer it is. Not to be listed: an add-on's address can hold a key
+      if (type === 'movie' || meta.videos?.length) return mine({ ...meta, type });
+      best ||= mine({ ...meta, type });
     } catch { /* try the next add-on */ }
   }
   return best;
+}
+
+// Some add-ons send the link along with the episode, and answer no question about it later. That is how Torrentio lists the files in somebody's TorBox
+function ownStreams(meta, id) {
+  const v = meta?.by && (meta.videos || []).find(v => v.id === id), l = v && Array.isArray(v.streams) ? v.streams.slice(0, 50) : [], name = meta?.by?.manifest.name;
+  return l.map(s => describe({ ...s, name: s.name || name, title: s.title || s.description || v.title || v.name }, name)).filter(s => s && (s.kind !== 'direct' || mayPoint(meta.by.url, s.url)));
 }
 
 // Once a copy worth starting is in hand, slow add-ons only get a few more seconds
@@ -193,4 +201,4 @@ async function accountAddons(authKey) {
   return list;
 }
 
-module.exports = { CINEMETA, getJson, resourceUrl, supports, catalogRows, fetchRow, searchTitles, fetchMeta, fetchStreams, fetchSubtitles, loadManifest, normaliseUrl, onAnswer, login, accountAddons, accountEmail, isLive, sports, liveGroups, liveCatalogs, active };
+module.exports = { CINEMETA, getJson, resourceUrl, supports, catalogRows, fetchRow, searchTitles, fetchMeta, ownStreams, isFile, fetchStreams, fetchSubtitles, loadManifest, normaliseUrl, onAnswer, login, accountAddons, accountEmail, isLive, sports, liveGroups, liveCatalogs, active };

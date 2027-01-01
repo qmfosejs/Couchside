@@ -305,6 +305,22 @@ t('streams: a slow add-on does not hold up a good copy; outros guessed from neig
   } finally { globalThis.fetch = was; }
 });
 
+t('streams: a copy the service has to download first comes after all that are ready', () => {
+  const S = n => describe({ name: n, url: 'https://x.y/' + n.length }, 'X'), l = rank([S('[TB download] 2160p'), S('[TB⬇️] Comet 1080p x'), S('[TB+] 720p'), S('[TB⚡] Comet 480p')]); a.deepEqual(l.map(s => !!s.waiting), [false, false, true, true]); a.equal(l[0].resolution, 720);
+});
+
+t('files in somebody’s TorBox: the link that comes with them plays, and they stay out of a search', async () => {
+  const A2 = require('../src/core/addons'), { TitleIndex } = require('../src/core/merge'), smart = require('../src/core/smart'), was = globalThis.fetch, file = { id: 'torbox:torrents-1', type: 'other', name: 'Star.Wars.Maul.S01.2160p.WEB-DL' };
+  const ad = { url: 'https://tio.x/torbox=secret/manifest.json', enabled: true, manifest: { name: 'Torrentio TB', resources: [{ name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt'] }, { name: 'meta', types: ['other'], idPrefixes: ['torbox'] }], types: ['movie', 'series', 'other'], catalogs: [{ id: 'torrentio-torbox-torrents', name: 'TorBox', type: 'other', extra: [{ name: 'skip' }] }, { id: 'find', name: 'Find', type: 'series', extra: [{ name: 'search' }] }] } };
+  const real = { id: 'tt39000000', type: 'series', name: 'Star Wars: Maul', releaseInfo: '2026' }, url = 'https://tio.x/go/1';
+  globalThis.fetch = async u => ({ ok: true, json: async () => u.includes('/meta/') ? { meta: { ...file, videos: [{ id: 'torbox:torrents-1:7', title: 'Maul.S01E01.2160p.mkv', season: 1, episode: 1, streams: [{ url }, { url: 'http://192.168.1.5/x' }] }, { id: 'torbox:torrents-1:8', title: 'two' }] } } : { metas: /skip/.test(u) ? [] : [file, real] } });
+  try {
+    const index = new TitleIndex(), e = index.add(file, { name: 'Torrentio TB' }), m = await A2.fetchMeta([ad], e), l = A2.ownStreams(m, 'torbox:torrents-1:7');
+    a.equal(l.length, 1, 'never one that leads into a home network'); a.equal(l[0].url, url); a.equal(l[0].kind, 'direct'); a.equal(l[0].resolution, 2160); a.deepEqual(A2.ownStreams(m, 'torbox:torrents-1:8'), []); a.deepEqual(A2.ownStreams(null, 'x'), []); a.ok(!JSON.stringify(m).includes('secret'));
+    a.deepEqual((await A2.searchTitles([ad], 'star wars', index)).map(x => x.name), ['Star Wars: Maul']); a.deepEqual((await smart.smartSearch([ad], 'maul', index, async () => null)).items.map(x => x.name), ['Star Wars: Maul']);
+    a.ok(!A2.isFile(index.add({ id: 'kitsu:1', type: 'anime', name: 'A' }))); } finally { globalThis.fetch = was; }
+});
+
 t('streams: a well shared copy beats a sharper one that hardly anybody has', () => {
   const T = (n, k) => describe({ name: n, infoHash: k.repeat(40) }, 'X'), best = (...l) => { const x = rank(l.map((n, i) => T(n, 'abcdef'[i])))[0]; return `${x.resolution}/${x.seeds}`; };
   a.equal(best('4k 👤 32', '1080p 👤 182', '1080p 👤 11'), '1080/182'); a.equal(best('4k 👤 300', '1080p 👤 900'), '2160/300'); a.equal(best('1080p 👤 3', '720p 👤 40'), '720/40'); a.equal(best('1080p 👤 30', '720p 👤 400'), '1080/30');

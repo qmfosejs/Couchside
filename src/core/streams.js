@@ -57,7 +57,7 @@ function describe(stream, addonName) {
     size: hints.videoSize || (size ? Number(size[1]) * (/^g/i.test(size[2]) ? 1e9 : 1e6) : 0),
     poor: /\b(cam|camrip|hdcam|telesync|hdts|telecine|hdtc|screener|dvdscr)\b/i.test(text) || /[\s.\[]TS[\s.\]]/.test(text) || /\b(3d|h-?sbs|half-?ou)\b/i.test(text),
     burned: /(?:^|[\s._\[(-])(hc|korsubs?|hard[\s._-]?(?:coded|subs?|subbed))(?=[\s._\])-]|$)/i.test(text), // subtitles are part of the picture
-    waiting: /⏳|\buncached\b|\[\w{2,3} download\]/i.test(text),
+    waiting: /⏳|\buncached\b|\bnot cached\b|\[[\w -]{2,20}(?: download\]|\s*⬇)/i.test(text),
     ready: /⚡|\[\w{2,3}\+\]|(?<!un)\bcached\b/i.test(text),
   };
 }
@@ -82,7 +82,9 @@ function rank(streams, maxResolution = 0, mode = 'english', original = null, hdr
   const off = s => s.ep === -1 ? 2 : s.ep === 0 ? 1 : 0, proof = s => s.ep === 4 ? 4 : s.strict ? s.ep ?? 1 : 0;
   const clean = s => !s.fit ? 2 : s.burned ? 1 : 0; // subtitles in the picture: after every clean copy in the right language
   return list.sort((a, b) =>
-    off(a) - off(b)
+    (off(a) === 2) - (off(b) === 2)
+    || !!a.waiting - !!b.waiting // TorBox would have to download it first: after everything that plays right away
+    || off(a) - off(b)
     || (tier(a) === 2) - (tier(b) === 2)
     || proof(b) - proof(a)
     || tier(a) - tier(b)
