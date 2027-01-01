@@ -3,7 +3,7 @@
 // Stremio's own local service does the torrent and format-conversion work when it is running.
 const { spawn } = require('child_process');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const SERVER = 'http://127.0.0.1:11470';
+const SERVER = 'http://127.0.0.1:11470', { clipOf } = require('./checkup');
 
 const json = async (url, opts = {}, timeout = 20000) => {
   const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeout) });
@@ -80,6 +80,9 @@ async function prepare(s, { episode, caps, setHeaders, way = null, link = null, 
   let url = s.kind === 'torrent' ? await torrentUrl(s, episode) : s.url;
   // Links that only point the way are followed once, here. Everything after this opens the file itself
   if (link && s.kind === 'direct' && !s.headers && /^https?:/.test(url)) { const found = await Promise.race([Promise.resolve(link(url)).catch(e => /home network/.test(e?.message) ? Promise.reject(e) : url), ...hold ? [new Promise(ok => setTimeout(ok, hold, null))] : []]); if (!found) throw new Error(SILENT); url = found; spent.link = Date.now() - began; }
+  // Instead of the movie, an add-on can send a short clip with a few words on it. That is never played as if it were the movie
+  const notice = kind => { way?.forget?.(s.url); return Object.assign(new Error('Only a notice came instead of the video.'), { clip: kind }); };
+  if (way && link && s.kind === 'direct' && !s.headers) { const to = await Promise.race([Promise.resolve(way(s.url)).catch(() => null), new Promise(ok => setTimeout(ok, 1000, null))]), kind = to && clipOf(to); if (kind) throw notice(kind); }
   if (s.headers) { if (up) url = proxied(url, s.headers); else setHeaders(url, s.headers); }
   if (/\.m3u8(\?|$)/i.test(url)) return { mode: 'hls', url, converter: up };
   const media = { url: s.kind === 'torrent' ? url : s.url, headers: s.headers || null }; // the file itself, for its subtitles
@@ -91,6 +94,8 @@ async function prepare(s, { episode, caps, setHeaders, way = null, link = null, 
   if (!probe && caps.cast) { // a TV would only get an error. The file itself instead of the link that leads to it, once; and if that does not open either, this copy is of no use
     if (link) way?.forget?.(s.url); const to = s.kind === 'direct' && !s.headers && way ? await way(s.url).catch(() => null) : null; if (to && to !== url) { url = to; probe = await look(url); } if (!probe) throw new Error('This copy did not open.');
   }
+  // Without a name that gives it away: a file of hundreds of megabytes that turns out to last a minute
+  if (s.kind === 'direct' && !s.live && (s.bytes || s.size) > 150e6 && probe?.format?.duration > 0 && probe.format.duration < 150) throw notice('fetching');
   // A TV plays fewer kinds of file than this PC, and cannot pick between languages inside one
   const forTv = !caps.cast || !/matroska/.test(probe?.format?.name || '') && probe?.streams?.filter(t => t.track === 'audio').length < 2;
   const inside = (probe?.streams || []).filter(t => ['video', 'audio'].includes(t.track)).map(t => `${t.codec}${t.track === 'audio' ? ' ' + (t.channels || 2) : ''}`).slice(0, 6).join(', ');

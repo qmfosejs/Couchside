@@ -4,7 +4,7 @@ const SERVICES = [[/torbox|tb-cdn/i, 'TorBox'], [/real-?debrid|rdb\.so/i, 'Real-
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const serviceOf = (...urls) => { for (const u of urls) for (const [re, name] of SERVICES) if (u && re.test(u)) return name; return null; };
 // Add-ons answer with a short clip that says what is wrong instead of the real file. Its name tells which
-const CLIPS = [[/download_failed|failed_opening|failed_unexpected/i, 'failed'], [/downloading/i, 'fetching'], [/failed_access|blocked_access|invalid_token|unauthorized/i, 'account'], [/limits?_exceeded|quota/i, 'limit'], [/infringement/i, 'removed'], [/failed_rar/i, 'format']];
+const CLIPS = [[/download_failed|failed_opening|failed_unexpected|failed_too_big|failed_unavailable/i, 'failed'], [/downloading/i, 'fetching'], [/failed_access|blocked_access|invalid_token|unauthorized/i, 'account'], [/limits?_exceeded|quota/i, 'limit'], [/infringement/i, 'removed'], [/failed_rar/i, 'format']];
 const clipOf = u => { let p = ''; try { p = new URL(u).pathname; } catch { } if (!/\/(videos|static|assets)\//i.test(p)) return null; return CLIPS.find(([re]) => re.test(p))?.[1] || null; };
 // Megabits a second this version needs
 const needs = t => t.size && t.duration > 60 ? t.size * 8 / t.duration / 1e6 : t.resolution >= 2160 ? 25 : t.resolution >= 1080 ? 9 : t.resolution >= 720 ? 5 : 3;

@@ -4,7 +4,7 @@ Unicode true
 !include WinMessages.nsh
 Var Update
 Var Note
-Name "Couchside 1.63.1"
+Name "Couchside 1.63.2"
 OutFile "dist\Couchside-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Couchside"
 RequestExecutionLevel user
@@ -78,7 +78,7 @@ Section
   CreateShortcut "$DESKTOP\Couchside.lnk" "$INSTDIR\Couchside.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
   CreateShortcut "$SMPROGRAMS\Couchside.lnk" "$INSTDIR\Couchside.exe" "" "$INSTDIR\couchside-icon-2.ico" 0
   WriteRegStr HKCU "${KEY}" "DisplayName" "Couchside"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.63.1"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.63.2"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Couchside.exe"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)' ; ask Windows to draw its icons again
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall Couchside.exe"'
