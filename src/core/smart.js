@@ -1,6 +1,6 @@
 'use strict';
 // Plain-language search and taste-based recommendations. Everything runs on this PC.
-const { resourceUrl, getJson, active, isLive } = require('./addons');
+const { resourceUrl, getJson, active, isLive, isFile } = require('./addons');
 const { normTitle } = require('./merge');
 
 const GENRES = {
@@ -89,7 +89,7 @@ async function pool(addons, index, { genres = [], years = [], type = null, pages
       }
     }
   }));
-  return [...new Set([...found].map(e => index.get(e.key) || e))];
+  return [...new Set([...found].map(e => index.get(e.key) || e))].filter(e => !isFile(e));
 }
 
 const has = (e, g) => e.genres.some(x => normTitle(x) === normTitle(g));

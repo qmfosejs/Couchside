@@ -270,7 +270,10 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   }
   // ---- versions ----
   // What is left carries the name of another episode, so it does not start by itself
-  const tellOther = () => say('No sure match for this episode', 'The copies that are left look like a different episode, going by their file names. You can still look through them and pick one.', h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'), h('button', { class: 'btn', onclick: begin }, 'Search again'), backBtn());
+  const tellOther = async () => { const mine = run, l = await call('versions', token).catch(() => []), x = l[sure]; if (mine !== run || closed) return; x?.later ? tellLater(x.from) : tellStrange(); };
+  // Opening one of these starts a download at the service, so that is left to the person
+  const tellLater = from => say('No copy is ready to play yet', `${from || 'Your streaming service'} would have to download this one first, which can take minutes or hours. Pick one from the list to start that, and come back later. One is enough: too many at once, and it stops answering.`, h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'), h('button', { class: 'btn', onclick: begin }, 'Search again'), backBtn());
+  const tellStrange = () => say('No sure match for this episode', 'The copies that are left look like a different episode, going by their file names. You can still look through them and pick one.', h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'), h('button', { class: 'btn', onclick: begin }, 'Search again'), backBtn());
   async function showVersions() {
     const open = root.querySelector('.subs'); if (open) { open.remove(); if (open.dataset.versions) return; } closeEpisodes();
     const list = await call('versions', token).catch(() => []), was = pos(); if (closed || root.querySelector('.subs')) return; const on = at, shut = () => box.remove();
