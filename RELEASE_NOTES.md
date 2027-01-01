@@ -1,3 +1,10 @@
+Couchside 1.63.2
+
+Fix
+- Player
+  - A notice from an add-on, such as "Torrent is being downloaded to debrid", no longer plays as if it were the movie. Couchside goes on to the next copy, and after two of them it stops and says that TorBox is still downloading
+  - When TorBox reached its limit, or does not accept your key or plan, it says so
+
 Couchside 1.63.1
 
 Fix

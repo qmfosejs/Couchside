@@ -36,3 +36,10 @@ test('when nothing new comes for a dead address, the link itself is used', async
   let t = 0, down = false; const w = createWays(async () => { if (down) throw new Error('429'); return 'https://cdn.example/1'; }, { now: () => t, proof: 100, alive: async () => false }), url = 'https://a.example/x'; await w.lead(url); down = true; t += 150;
   let to; await w.serve({}, { writeHead: (_s, h) => { to = h?.location; return { end() { } }; } }, w.here(url)); a.equal(to, url);
 });
+
+test('a clip with a few words on it is not the movie: known by its name, or by lasting a minute', async t => {
+  const real = globalThis.fetch; t.after(() => { globalThis.fetch = real; }); let duration = 20; globalThis.fetch = async u => ({ ok: true, headers: new Headers({ 'content-type': 'video/mp4' }), json: async () => String(u).includes('probe') ? { format: { name: 'mp4', duration }, streams: [{ track: 'video', codec: 'h264' }, { track: 'audio', codec: 'aac', channels: 2 }] } : {} });
+  let to = 'https://tio.example/videos/downloading_v3.mp4'; const gone = [], way = Object.assign(async () => to, { forget: u => gone.push(u) }), go = (o = {}) => player.prepare({ kind: 'direct', url: 'https://tio.example/go/x.mp4', size: 5e9, ...o }, { caps: { video: ['h264'], audio: ['aac'], channels: 2 }, way, link: async u => u, setHeaders() { } });
+  await a.rejects(go(), e => e.clip === 'fetching'); a.equal(gone.length, 1, 'asked anew the next time'); to = 'https://tio.example/videos/limits_exceeded_v2.mp4'; await a.rejects(go(), e => e.clip === 'limit');
+  to = 'https://cdn.example/real.mkv'; await a.rejects(go(), e => e.clip === 'fetching', 'five gigabytes that last 20 seconds'); duration = 7200; a.equal((await go()).mode, 'file'); duration = 60; a.equal((await go({ size: 20e6 })).mode, 'file', 'a real short film');
+});

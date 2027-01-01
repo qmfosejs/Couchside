@@ -192,6 +192,9 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
     try { p = await call('attempt', token, i, capabilities(), byHand); } catch { p = null; } burned = !!p?.burned;
     if (mine !== run || closed) return;
     if (!p) return attempt(i + 1, byHand && i + 1 >= count);
+    if (p.mode === 'notice') { // the service has nothing to play yet. Going on and on would start a download for every copy
+      if (p.says === 'limit' || p.says === 'account' || byHand || p.says === 'fetching' && (p.count > 1 || i + 1 >= Math.min(sure, count))) { run++; at = -1; cleanup?.(); return tellNotice(p, byHand); } return attempt(i + 1);
+    }
     if (p.mode === 'needs-pc') { needsPc = true; return attempt(i + 1); }
     if (p.mode === 'needs-stremio') { needsStremio = true; return attempt(i + 1); }
     if (!live && !phone) call('insideAhead', token, resumeAt).catch(() => { });
@@ -273,6 +276,8 @@ export function openPlayer({ item, video, episodes = [], start = 0, onClose, ope
   const tellOther = async () => { const mine = run, l = await call('versions', token).catch(() => []), x = l[sure]; if (mine !== run || closed) return; x?.later ? tellLater(x.from) : tellStrange(); };
   // Opening one of these starts a download at the service, so that is left to the person
   const tellLater = from => say('No copy is ready to play yet', `${from || 'Your streaming service'} would have to download this one first, which can take minutes or hours. Pick one from the list to start that, and come back later. One is enough: too many at once, and it stops answering.`, h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'), h('button', { class: 'btn', onclick: begin }, 'Search again'), backBtn());
+  const tellNotice = (p, byHand) => { const who = p.from || 'Your streaming service', more = h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'); if (p.says === 'limit') return say(`${who} asks you to slow down`, 'A limit is reached there, often because too much is being downloaded at once. Remove what is stuck on its website, wait a few minutes, then try again.', h('button', { class: 'btn main', 'data-first': '', onclick: begin }, 'Try again'), backBtn());
+    if (p.says === 'account') return say(`${who} turned down your key or plan`, 'Check on its website that your plan is active, and set the add-on up again with your key.', h('button', { class: 'btn main', 'data-first': '', onclick: begin }, 'Try again'), backBtn()); if (p.says === 'fetching') return say(`${who} is downloading this one first`, byHand ? 'It was not there yet. That can take minutes or hours. Come back later and press Play, or pick another version.' : 'The copies that Couchside tried were not there yet. That can take minutes or hours. Come back later and press Play, or pick another version yourself.', more, backBtn()); return say('This copy could not be fetched', `${who} gave up on it. Pick another version.`, more, backBtn()); };
   const tellStrange = () => say('No sure match for this episode', 'The copies that are left look like a different episode, going by their file names. You can still look through them and pick one.', h('button', { class: 'btn main', 'data-first': '', onclick: () => showVersions() }, 'See the versions'), h('button', { class: 'btn', onclick: begin }, 'Search again'), backBtn());
   async function showVersions() {
     const open = root.querySelector('.subs'); if (open) { open.remove(); if (open.dataset.versions) return; } closeEpisodes();
