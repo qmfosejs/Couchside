@@ -1,3 +1,11 @@
+Couchside 1.66.1
+
+Fix
+- Music, from Spotify
+  - Liked Songs and playlists show at once from what is saved on your PC. Spotify is asked behind it, and only new songs are read, also when some of your songs are no longer on Spotify
+  - Long lists no longer lag with a controller, and the highlight around a song is no longer cut off
+  - New songs come in on top without moving the highlight
+
 Couchside 1.66
 
 New

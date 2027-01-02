@@ -7,7 +7,12 @@ const layer = () => { let best = null, z = -1; for (const el of document.querySe
 const usable = el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null || (el.getClientRects().length && getComputedStyle(el).position === 'fixed');
 // The small buttons on a card are not stops on the way: each has its own button on the controller, and its own key
 const extra = el => { const c = el.closest('.clipcard'); return !!c && el !== c.querySelector('button') && el !== document.activeElement; };
-const targets = root => [...root.querySelectorAll('button,input,textarea,select,a[href]')].filter(usable).filter(el => !extra(el));
+// Of a list of thousands of songs only the rows on the screen and next to it count. Measuring all of them on every press takes too long
+const ALL = 'button,input,textarea,select,a[href]', every = root => {
+  const ol = root.querySelector?.('.sp-songs ol'); if (!ol || ol.children.length < 60) return [...root.querySelectorAll(ALL)]; const me = document.activeElement?.closest?.('.sp-songs li'), near = [...ol.children].filter(r => { const b = r.getBoundingClientRect(); return b.bottom > -200 && b.top < innerHeight + 200; });
+  for (let a = me?.previousElementSibling, b = me?.nextElementSibling, k = 0; me && k < 3; k++, a = a?.previousElementSibling, b = b?.nextElementSibling) for (const x of [a, b]) if (x && !near.includes(x)) near.push(x);
+  return [...[...root.querySelectorAll(ALL)].filter(x => !ol.contains(x)), ...near.flatMap(r => [...r.querySelectorAll(ALL)])];
+}, targets = root => every(root).filter(usable).filter(el => !extra(el));
 
 // What scrolls in the part that is in front: the page, or the box inside a window that holds its text
 const scrolls = el => el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY);
@@ -21,18 +26,18 @@ const clear = el => { const [x, y] = mid(el.getBoundingClientRect()), top = docu
 function lostSight(root = layer()) { const box = scroller(root), el = document.activeElement; return el && el !== box && box.contains(el) && scrolls(box) && !shown(el, box.getBoundingClientRect()) ? box : null; }
 function catchUp(root = layer()) {
   const box = lostSight(root); if (!box) return false; const v = box.getBoundingClientRect(), was = mid(document.activeElement.getBoundingClientRect())[0], middle = (Math.max(0, v.top) + Math.min(innerHeight, v.bottom)) / 2;
-  const far = el => { const [x, y] = mid(el.getBoundingClientRect()); return Math.abs(y - middle) + Math.abs(x - was) * .25; }, l = targets(box).filter(el => shown(el, v)).sort((a, b) => far(a) - far(b)).slice(0, 12), el = l.find(clear); if (!el) return false;
+  const far = el => { const [x, y] = mid(el.getBoundingClientRect()); return Math.abs(y - middle) + Math.abs(x - was) * .25; }, l = every(box).filter(el => shown(el, v)).filter(el => usable(el) && !extra(el)).sort((a, b) => far(a) - far(b)).slice(0, 12), el = l.find(clear); if (!el) return false;
   el.focus({ preventScroll: true }); return true;
 }
 let settle = null; const scrolled = () => { clearTimeout(settle); settle = setTimeout(() => { if (document.body.classList.contains('pad') && !suspended) catchUp(); }, 140); };
 
-export function move(dir) {
+export function move(dir, again = false) {
   const root = layer(); if (!root.matches?.('.modal') && catchUp(root)) return; const from = document.activeElement, deck = root.matches?.('.shell,.sheet,.room') ? document.querySelector('.deck') : null; // the music player is within reach of every page
   if (!root.contains(from) && !deck?.contains(from) || from === document.body) return focusFirst(root);
   const a = from.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
   let best = null, score = Infinity;
   // The player bar lies over the page: from the page it comes after the last row, never in the middle of a list that is still scrolling. From the bar, up leads to what can be seen above it
-  const onBar = !!deck?.contains(from), top = deck ? deck.getBoundingClientRect().top : 0, page = onBar && horiz ? [] : targets(root).filter(el => !onBar || el.getBoundingClientRect().bottom <= top + 30), bar = deck && (onBar || dir === 'down') ? targets(deck) : [];
+  const onBar = !!deck?.contains(from), top = deck ? deck.getBoundingClientRect().top : 0, page = onBar && horiz ? [] : every(root).filter(el => !onBar || el.getBoundingClientRect().bottom <= top + 30), bar = deck && (onBar || dir === 'down') ? targets(deck) : [];
   for (const el of [...page, ...bar]) {
     if (el === from || from.contains(el) || best && !onBar && deck?.contains(el) && !deck.contains(best)) continue;
     const b = el.getBoundingClientRect();
@@ -44,13 +49,13 @@ export function move(dir) {
     const side = overlap > 0 ? 0 : -overlap;
     // Vertically, the nearest row wins; sideways distance only decides within it.
     const s = horiz ? gap + side : gap * 6 + side + Math.abs((b.left + b.right) - (a.left + a.right)) / 40;
-    if (s < score) { score = s; best = el; }
+    if (s < score && (bar.includes(el) || b.width > 0 && usable(el) && !extra(el))) { score = s; best = el; } // whether it can be used is only asked of the ones that are nearest: a list can have thousands
   }
   // A long text in a window is read first: up and down scroll it, and the next button comes when its end is reached
   if (!horiz && root.matches?.('.modal')) { const box = scroller(root), left = sign > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop, r = best?.getBoundingClientRect(), v = box.getBoundingClientRect(); if (scrolls(box) && left > 2 && (!best || getComputedStyle(best).position === 'sticky' || r.top < v.top || r.bottom > v.bottom)) { box.scrollBy({ top: sign * Math.min(left, 150) }); return; } }
   if (!best) return;
   best.focus({ preventScroll: true });
-  if (!deck?.contains(best)) best.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: horiz ? 'nearest' : 'center', inline: 'nearest' });
+  if (!deck?.contains(best)) best.scrollIntoView({ behavior: again || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth', block: horiz ? 'nearest' : 'center', inline: 'nearest' });
 }
 
 const handlers = [];
@@ -58,7 +63,7 @@ const handlers = [];
 export function onAction(fn) { handlers.push(fn); return () => { const i = handlers.indexOf(fn); if (i >= 0) handlers.splice(i, 1); }; }
 export function act(name, again) {
   for (let i = handlers.length - 1; i >= 0; i--) if (handlers[i](name, again)) return;
-  if (['up', 'down', 'left', 'right'].includes(name)) move(name);
+  if (['up', 'down', 'left', 'right'].includes(name)) move(name, again);
   else if (name === 'accept') { const el = document.activeElement; if (el?.matches('input:not([type=range]),textarea')) keyboard(el); else el?.click(); }
 }
 

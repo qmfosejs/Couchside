@@ -178,7 +178,11 @@ desk: table,
         home.liked.length ? wall('Songs you liked', home.liked.slice(0, 18), { play: from(home.liked) }) : ''), hang, mine, h('section', { class: 'crates' }, h('h2', {}, 'Explore other crates'), h('div', { class: 'crate-row' }, home.crates.map((c, j) => crate(c.name, j, () => open(c))))));
       draw(); };
     const list = async (name, get, none, o, own) => { const t = page.look = Symbol(); el.classList.add('listing'); out.scrollTop = 0; out.replaceChildren(h('div', { class: 'shop-head' }, h('button', { class: 'btn', onclick: () => { page.look = null; field.value = ''; shop(); field.focus(); } }, icon('back'), 'Back to the shop'), h('h2', {}, name)), h('p', { class: 'shop-note' }, 'Looking through the records…')); let l; try { l = await get(); } catch (e) { l = null; if (page.look === t && alive()) out.lastChild.textContent = e.message; } if (!l || page.look !== t || !alive()) return; out.lastChild.replaceWith(own ? own(l) : l.length ? shelves(l, o?.(l)) : h('p', { class: 'shop-note' }, none)); draw(); };
-    const sheet = l => list(l.name, () => call('spotifySongs', l.id), '', null, s => spotify.songList(l, s, { play: playList, add, playing: () => now?.track }));
+    const sheet = async l => {
+      const make = s => spotify.songList(l, s, { play: playList, add, playing: () => now?.track }), quick = await call('spotifySongs', l.id, true).catch(() => null); if (!quick?.length) return list(l.name, () => call('spotifySongs', l.id), '', null, make);
+      await list(l.name, async () => quick, '', null, make); const t = page.look, el = out.querySelector('.sp-songs'), key = a => a.map(s => s.track).join(), fresh = await call('spotifySongs', l.id).catch(() => null);
+      if (!fresh?.length || page.look !== t || !el?.isConnected || key(fresh) === key(quick)) return; el.renew(fresh); // new songs take their place on top, and the highlight stays on its song
+    };
     const look = (q, g) => { q = q.trim(); if (q && g) return list(`“${q}”`, async () => (await call('ask', q, 'music')).songs, 'Nothing was found for that. Try saying it another way.'); if (q) list(`“${q}”`, () => call('musicSearch', q), `No songs matched “${q}”. Try the artist’s name by itself.`); }, open = c => list(c.name, () => call('musicCrate', c.id), 'This crate is empty right now. Try again in a minute.');
     await shop().catch(e => { out.replaceChildren(h('p', { class: 'shop-note' }, e.message)); });
   }

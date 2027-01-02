@@ -2,7 +2,7 @@
 // What Couchside keeps about Spotify, in a file of its own next to the saved data. Backups, syncing with the phone and the copy made before an update never look at this file,
 // so a sign-in cannot end up in any of them. The sign-in itself is locked to this PC by Windows; without that lock it is not written down at all.
 const fs = require('fs'), path = require('path'), S = require('./core/spotify');
-const FRESH = 10 * 60e3, AGAIN = 14 * 864e5, MOST = 60;
+const FRESH = 2 * 60e3, AGAIN = 14 * 864e5, MOST = 60;
 module.exports = function createSpotify({ dir, encrypt, decrypt, person, search, openBrowser, copy = () => { }, hasApp = () => false, front = () => { }, fetch: get = fetch, now = Date.now, port }) {
   const file = path.join(dir, 'spotify.json'); let data = null, soon = null; const live = new Map(), looking = new Map(), reading = new Map();
   const load = () => { if (data) return data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet, or damaged: people connect again */ } if (!data || typeof data !== 'object' || !data.who || typeof data.who !== 'object') data = { v: 1, who: {} }; return data; };
@@ -16,13 +16,13 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
   const view = l => ({ id: l.id, name: l.name, by: l.by, count: l.count, art: l.art, ...(l.arts?.length > 1 && { arts: l.arts }), ...(l.closed && { closed: l.closed }) });
   const songOf = (t, f) => ({ track: t.id, title: t.title, artist: t.artists.join(', '), duration: t.duration, album: t.album, art: t.art, ...(f && (f.id ? { id: f.id } : { missing: true })) });
   async function lists(id, fresh) {
-    const w = of(id); if (!fresh && w.all && now() - w.at < FRESH) return w.all; if (reading.has(id)) return reading.get(id);
+    const w = of(id); if (reading.has(id)) return reading.get(id); if (!fresh && w.all && now() - w.at < FRESH) return w.all;
     const p = watch(id, async () => { const a = need(id), l = w.liked ? [await a.liked()] : []; return [...l, ...await a.playlists()]; }).then(all => { if (!load().who[id]) return all; const was = new Map((w.all || []).map(l => [l.id, l])); w.all = all.map(l => ({ ...l, ...(was.get(l.id)?.closed && was.get(l.id).snap === l.snap && { closed: was.get(l.id).closed }) })); w.at = now(); w.chosen = (w.chosen || []).filter(x => all.some(l => l.id === x)); for (const k of Object.keys(w.songs || {})) if (!w.chosen.includes(k)) delete w.songs[k]; save(); return w.all; }).finally(() => reading.delete(id)); reading.set(id, p); return p;
   }
   // The songs of one list. Read again only when Spotify says the list changed
   async function tracks(id, list) {
     const w = of(id), l = (await lists(id).catch(e => { if (w.songs?.[list]) return w.all || []; throw e; })).find(x => x.id === list); if (!l || !(w.chosen || []).includes(list)) throw new Error('This playlist is not on your shelf.'); const k = (w.songs ||= {})[list]; if (k && k.snap === l.snap && l.snap) return k.tracks;
-    try { const t = await watch(id, () => list === S.LIKED ? need(id).likedTracks(k?.tracks) : need(id).tracks(list)); if ((w.chosen || []).includes(list)) { w.songs[list] = { snap: l.snap, tracks: t }; delete l.closed; save(); } return t; } catch (e) { if (k) return k.tracks; if (e.code === 'closed') { l.closed = e.message; save(); } throw e; }
+    try { const t = await watch(id, () => list === S.LIKED ? need(id).likedTracks(k?.tracks, Number(/^\d+/.exec(k?.snap || '')?.[0]) || k?.tracks?.length) : need(id).tracks(list)); if ((w.chosen || []).includes(list)) { w.songs[list] = { snap: l.snap, tracks: t }; delete l.closed; save(); } return t; } catch (e) { if (k) return k.tracks; if (e.code === 'closed') { l.closed = e.message; save(); } throw e; }
   }
   // The video of a song, remembered once found. What was not found is looked for again after two weeks
   function find(id, t) {
@@ -41,10 +41,11 @@ module.exports = function createSpotify({ dir, encrypt, decrypt, person, search,
     async spotifyLists(fresh) { const id = me(), l = await lists(id, !!fresh), c = new Set(of(id).chosen || []); return l.map(x => ({ ...view(x), on: c.has(x.id) })); },
     async spotifyChoose(ids) { const id = me(), w = of(id), all = await lists(id); w.chosen = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter(x => all.some(l => l.id === x)).slice(0, MOST); for (const k of Object.keys(w.songs || {})) if (!w.chosen.includes(k)) delete w.songs[k]; save(); return w.chosen.length; },
     // What is on the shelf. Without internet the last one is shown, with the reason
-    async spotifyShelf() { const id = me(), w = of(id), s = api.spotifyState(); if (!s.connected) return { ...s, lists: [] }; let problem = null; try { await lists(id); } catch (e) { problem = e.message; } const by = new Map((w.all || []).map(l => [l.id, l])), t = api.spotifyState(); return { ...t, problem, lists: t.connected ? (w.chosen || []).map(x => by.get(x)).filter(Boolean).map(view) : [] }; },
-    async spotifySongs(list) { const id = me(), t = await tracks(id, String(list)), f = of(id).found || {}; return t.map(x => songOf(x, f[x.id])); },
+    // quick: what is known already, without asking Spotify first
+    async spotifyShelf(quick) { const id = me(), w = of(id), s = api.spotifyState(); if (!s.connected) return { ...s, lists: [] }; let problem = null; if (!quick || !w.all) try { await lists(id); } catch (e) { problem = e.message; } const by = new Map((w.all || []).map(l => [l.id, l])), t = api.spotifyState(); return { ...t, problem, lists: t.connected ? (w.chosen || []).map(x => by.get(x)).filter(Boolean).map(view) : [] }; },
+    async spotifySongs(list, quick) { const id = me(), k = quick && (of(id).chosen || []).includes(String(list)) && of(id).songs?.[String(list)]; if (quick && !k) return null; const t = k ? k.tracks : await tracks(id, String(list)), f = of(id).found || {}; return t.map(x => songOf(x, f[x.id])); },
     // → the song as the Music page plays it, or null when YouTube does not have it
-    async spotifyFind(list, track) { const id = me(), t = (await tracks(id, String(list))).find(x => x.id === track); if (!t) throw new Error('This song is no longer in the playlist.'); const f = await find(id, t); return f.id ? { id: f.id, title: t.title.slice(0, 140), artist: t.artists[0], duration: f.duration || t.duration, thumb: `https://i.ytimg.com/vi/${f.id}/hqdefault.jpg`, channel: f.channel, channelId: f.channelId, track: t.id, list: String(list) } : null; },
+    async spotifyFind(list, track) { const id = me(), same = x => x.id === track, t = (of(id).chosen || []).includes(String(list)) && of(id).songs?.[String(list)]?.tracks.find(same) || (await tracks(id, String(list))).find(same); if (!t) throw new Error('This song is no longer in the playlist.'); const f = await find(id, t); return f.id ? { id: f.id, title: t.title.slice(0, 140), artist: t.artists[0], duration: f.duration || t.duration, thumb: `https://i.ytimg.com/vi/${f.id}/hqdefault.jpg`, channel: f.channel, channelId: f.channelId, track: t.id, list: String(list) } : null; },
     // A video that does not play anywhere: not used again for this song. → another one, or null
     async spotifyOther(list, track, video) { const f = (of(me()).found ||= {}); f[track] = { at: 0, no: [...new Set([...f[track]?.no || [], String(video)])].slice(-6) }; return api.spotifyFind(list, track); },
     spotifyDashboard: () => openBrowser('https://developer.spotify.com/dashboard'), spotifyCopy: () => { copy(S.REDIRECT); return true; },
