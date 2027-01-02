@@ -14,8 +14,20 @@ const scrolls = el => el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.tes
 function scroller(root = layer()) { if (root.matches('.shell')) return document.querySelector('main'); const side = root.querySelector?.('.side-body'); if (side) return side; return scrolls(root) ? root : [...root.querySelectorAll('*')].find(scrolls) || root; }
 export function focusFirst(root = layer()) { (root.querySelector('[data-first]') || targets(root)[0])?.focus({ preventScroll: true }); }
 
+// ---- the highlight goes along with what is being looked at ----
+// The right stick or a wheel moves the page, not the highlight. Once it is out of sight, it comes to what is in the middle of the screen, so nothing ever jumps back up
+const mid = b => [(b.left + b.right) / 2, (b.top + b.bottom) / 2], shown = (el, v) => { const b = el.getBoundingClientRect(), [x, y] = mid(b); return b.width > 0 && y > v.top && y < v.bottom && x > Math.max(0, v.left) && x < Math.min(innerWidth, v.right); };
+const clear = el => { const [x, y] = mid(el.getBoundingClientRect()), top = document.elementFromPoint(x, y); return !!top && (el.contains(top) || top.contains(el) || !!el.closest('.clipcard')?.contains(top)); }; // not behind the bar on top or the music player
+function lostSight(root = layer()) { const box = scroller(root), el = document.activeElement; return el && el !== box && box.contains(el) && scrolls(box) && !shown(el, box.getBoundingClientRect()) ? box : null; }
+function catchUp(root = layer()) {
+  const box = lostSight(root); if (!box) return false; const v = box.getBoundingClientRect(), was = mid(document.activeElement.getBoundingClientRect())[0], middle = (Math.max(0, v.top) + Math.min(innerHeight, v.bottom)) / 2;
+  const far = el => { const [x, y] = mid(el.getBoundingClientRect()); return Math.abs(y - middle) + Math.abs(x - was) * .25; }, l = targets(box).filter(el => shown(el, v)).sort((a, b) => far(a) - far(b)).slice(0, 12), el = l.find(clear); if (!el) return false;
+  el.focus({ preventScroll: true }); return true;
+}
+let settle = null; const scrolled = () => { clearTimeout(settle); settle = setTimeout(() => { if (document.body.classList.contains('pad') && !suspended) catchUp(); }, 140); };
+
 export function move(dir) {
-  const root = layer(), from = document.activeElement, deck = root.matches?.('.shell,.sheet,.room') ? document.querySelector('.deck') : null; // the music player is within reach of every page
+  const root = layer(); if (!root.matches?.('.modal') && catchUp(root)) return; const from = document.activeElement, deck = root.matches?.('.shell,.sheet,.room') ? document.querySelector('.deck') : null; // the music player is within reach of every page
   if (!root.contains(from) && !deck?.contains(from) || from === document.body) return focusFirst(root);
   const a = from.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
   let best = null, score = Infinity;
@@ -86,7 +98,7 @@ function poll() {
     p.buttons.forEach((b, i) => { if (b.pressed && MAP[i]) down.add(MAP[i]); });
     const [x = 0, y = 0, , ry = 0] = p.axes;
     if (Math.abs(x) > 0.55 && Math.abs(x) > Math.abs(y)) down.add(x > 0 ? 'right' : 'left'); else if (Math.abs(y) > 0.55) down.add(y > 0 ? 'down' : 'up');
-    if (Math.abs(ry) > 0.2 && !suspended) scroller()?.scrollBy(0, ry * 22);
+    if (Math.abs(ry) > 0.2 && !suspended) { scroller()?.scrollBy(0, ry * 22); scrolled(); }
   }
   for (const a of down) {
     const t = held.get(a);

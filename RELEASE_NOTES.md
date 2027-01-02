@@ -1,3 +1,9 @@
+Couchside 1.65.4
+
+Fix
+- Everywhere, with a controller
+  - After scrolling with the right stick, the highlight comes along to what is on the screen. In YouTube comments and on every other page, the next press no longer jumps back up to where you started
+
 Couchside 1.65.3
 
 Improved
