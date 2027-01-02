@@ -1,3 +1,10 @@
+Couchside 1.66
+
+New
+- Everywhere, with a controller
+  - The row that says what the buttons do is now on every screen: pages, Settings, movies, YouTube videos, comments, casting, music and the small window. It only lists what works there, also for buttons you changed in Settings
+  - It hides after 5 seconds when you stop, and comes back when you touch a button or a stick
+
 Couchside 1.65.4
 
 Fix

@@ -61,15 +61,27 @@ if (window === window.top) {
   let from = null, last = null; const real = e => { const t = performance.now(), hidden = document.documentElement?.classList.contains('cs-still'), jump = !!last && Math.hypot(e.screenX - last[0], e.screenY - last[1]) >= 40; last = [e.screenX, e.screenY]; if (jump || !from || t - from.t > 500) { from = { x: e.screenX, y: e.screenY, t }; return jump; } if (Math.hypot(e.screenX - from.x, e.screenY - from.y) < (t - padAt < 6e5 ? 40 : hidden ? 16 : 4)) return false; from = { x: e.screenX, y: e.screenY, t }; return true; };
   const moved = e => { if (e && e.type === 'mousemove' && !real(e)) return; if (!css.isConnected) document.documentElement?.append(css); showMouse(); clearTimeout(still); still = setTimeout(() => { const v = video(); if (v && !v.paused) document.documentElement.classList.add('cs-still'); else moved(); }, 2500); };
   for (const t of ['mousemove', 'mousedown', 'wheel']) addEventListener(t, moved, { capture: true, passive: true }); addEventListener('DOMContentLoaded', () => moved());
+  // ---- what the buttons do, over the video. It rests when nobody moves ----
+  const WORDS = { back10: 'Back 10 sec', ahead10: 'Ahead 10 sec', back60: 'Back 1 min', ahead60: 'Ahead 1 min', panel: 'Comments', full: 'Full screen', mute: 'Sound off or on' }, NAMES = { lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', x: 'X', y: 'Y', view: 'View', menu: 'Menu', r3: 'Press right stick' }; let row = null, rowTimer;
+  const hideRow = () => { clearTimeout(rowTimer); if (row) row.style.opacity = '0'; };
+  const showRow = () => {
+    const l = []; for (const [b, n] of Object.entries(NAMES)) { const t = buttons[b] === 'panel' && buttons.kid ? null : WORDS[buttons[b]]; if (t) l.push([n, t]); } const two = (a, b, x, y, t) => { const i = l.findIndex(r => r[0] === a && r[1] === x), j = l.findIndex(r => r[0] === b && r[1] === y); if (i >= 0 && j >= 0) { l[i] = [`${a} ${b}`, t]; l.splice(j, 1); } };
+    two('LB', 'RB', WORDS.back10, WORDS.ahead10, '10 seconds'); two('LT', 'RT', WORDS.back60, WORDS.ahead60, '1 minute'); l.unshift(['A', offer ? 'Skip' : 'Pause or play']); l.push(['▲ ▼', 'Volume'], ['B', 'Back']);
+    if (!row) { row = document.createElement('div'); row.id = 'cs-row'; row.setAttribute('aria-hidden', 'true'); row.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:20px;z-index:2147483646;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;width:max-content;max-width:94vw;box-sizing:border-box;padding:9px 18px;border-radius:24px;background:#0e0b14f2;color:#f6f1fa;font:600 15px "Segoe UI",sans-serif;box-shadow:0 8px 26px #0009;pointer-events:none;opacity:0;transition:opacity .25s'; }
+    row.replaceChildren(...l.map(([k, t]) => { const s = document.createElement('span'), b = document.createElement('b'); s.style.cssText = 'display:flex;align-items:center;gap:7px;white-space:nowrap'; b.style.cssText = `min-width:25px;height:25px;box-sizing:border-box;padding:0 7px;border-radius:13px;display:grid;place-items:center;background:#3a3247;font-size:13px;color:${{ A: '#7ed45a', X: '#64aef5', B: '#ff7b6e', Y: '#f5c84c' }[k] || '#f6f1fa'}`; b.textContent = k; s.append(b, t); return s; }));
+    const home = document.fullscreenElement || document.documentElement; if (!home) return; if (row.parentNode !== home) { home.append(row); row.getBoundingClientRect(); } row.style.opacity = '1'; clearTimeout(rowTimer); rowTimer = setTimeout(hideRow, 5000);
+  };
+  const stick = new Map(), moving = p => { let on = false; for (let i = 0; i < 4; i++) { const k = p.index + ':' + i, v = p.axes[i] || 0, was = stick.get(k) ?? v; if (Math.abs(v) > .3 && Math.abs(v - was) > .08) on = true; stick.set(k, v); } return on; };
   const held = new Set(); let first = true, active = true, away = false, since = 0; // since: when the controller was handed over to this page. The press that did it is still down then, and is not meant for here too
   const mine = () => active && !away, change = f => { const was = mine(); f(); if (!was && mine()) since = performance.now(); };
   ipcRenderer.on('away', (_e, on) => change(() => { away = on; }));
-  ipcRenderer.on('pad', (_e, on) => change(() => { active = on; }));
+  ipcRenderer.on('pad', (_e, on) => { change(() => { active = on; }); if (!on) hideRow(); else if (performance.now() - padAt < 2000 || [...navigator.getGamepads()].some(p => p?.buttons.some(b => b.pressed))) showRow(); });
   setInterval(() => {
     checkSkips();
+    for (const p of navigator.getGamepads()) if (p && moving(p) && !first && mine()) showRow();
     for (const p of navigator.getGamepads()) if (p) p.buttons.forEach((b, i) => {
       const k = p.index + ':' + i;
-      if (b.pressed && !held.has(k)) { held.add(k); if (!first && mine() && performance.now() - since > 150) { ipcRenderer.send('pad-used', i); press(i); } } else if (!b.pressed) held.delete(k);
+      if (b.pressed && !held.has(k)) { held.add(k); if (!first && mine() && performance.now() - since > 150) { ipcRenderer.send('pad-used', i); press(i); if (i !== 1 && active) showRow(); } } else if (!b.pressed) held.delete(k);
     });
     first = false;
   }, 40);

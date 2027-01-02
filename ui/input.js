@@ -89,6 +89,8 @@ addEventListener('mousemove', e => { if (really(e, { hidden: document.body.class
 const MAP = { 8: 'view', 10: 'l3', 11: 'r3', 0: 'accept', 1: 'back', 2: 'x', 3: 'search', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 let usedAt = -1e4, askedAt = -1e4; /* a press while Couchside is said to be behind another window: is that still so? */ const held = new Map(); let wanted = false, away = false, suspended = false, since = -1e4; // since: when the controller came back to this page. The press that brought it back is still down then, and is not meant for here too
 const given = () => { const was = suspended; suspended = wanted || away; if (was && !suspended) since = performance.now(); };
+// For the row that says what the buttons do: when the controller was touched last, and whether it works somewhere else now
+export const padTouched = () => Math.max(padAt, stickAt), padElsewhere = () => suspended;
 export const suspendPad = on => { wanted = on; given(); };
 export const setAway = on => { away = on; given(); };
 function poll() {

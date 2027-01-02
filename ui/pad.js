@@ -26,12 +26,6 @@ export function padPicture(chosen) {
   box.relabel = c => { mine = c; draw(at); }; return box;
 }
 // ---- one card at a time: the main button is the only stop, and the rest have buttons of their own ----
-const card = () => document.activeElement?.closest?.('.clipcard,.rated'), find = c => c && { x: c.querySelector('.save-list'), rt: c.querySelector('.rate-up'), lt: c.querySelector('.rate-down'), view: c.querySelector('.follow'), r3: c.querySelector('.corner') };
-export function cardAction(a, again) { const b = find(card())?.[a]; if (!b) return false; if (!again) { b.click(); setTimeout(hints, 350); } return true; }
-let bar = null; const real = () => [...navigator.getGamepads()].some(Boolean);
-export function hints() {
-  const f = document.body.classList.contains('pad') && real() && !document.querySelector('.modal,.osk,body:not(.docked) .player,.ytbar') ? find(card()) : null; if (!f) { bar?.remove(); bar = null; return; } const on = b => b?.classList.contains('on');
-  const l = [['A', 'Play'], f.x && ['X', on(f.x) ? 'Take off My list' : 'My list'], f.rt && ['RT', on(f.rt) ? 'Liked' : 'Like'], f.lt && ['LT', on(f.lt) ? 'Disliked' : card().hideIt ? 'Dislike. Hold: whole channel' : 'Dislike'], f.view && ['View', f.view.textContent === 'All episodes' ? 'All episodes' : /^Following/.test(f.view.textContent) ? 'Unfollow' : 'Follow'], f.r3 && ['Right stick', 'Remove']].filter(Boolean);
-  bar ||= document.body.appendChild(h('div', { class: 'pad-hints', 'aria-hidden': 'true' })); const key = l.join(); if (bar.dataset.k === key) return; bar.dataset.k = key; bar.replaceChildren(...l.map(([k, t]) => h('span', {}, h('b', { class: k.length === 1 ? `k${k}` : '' }, k), t)));
-}
-document.addEventListener('focusin', hints); addEventListener('mousemove', () => bar && setTimeout(hints, 30));
+export const card = () => document.activeElement?.closest?.('.clipcard,.rated');
+export const find = c => c && { x: c.querySelector('.save-list'), rt: c.querySelector('.rate-up'), lt: c.querySelector('.rate-down'), view: c.querySelector('.follow'), r3: c.querySelector('.corner') };
+export function cardAction(a, again) { const b = find(card())?.[a]; if (!b) return false; if (!again) { b.click(); } return true; }

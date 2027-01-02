@@ -14,6 +14,7 @@ import { order, plain } from './search-order.js';
 import { weatherBox } from './weather-box.js'; import { tvList } from './tvs.js';
 import { hello, noGreeting } from './hello.js';
 import { padPicture, cardAction } from './pad.js';
+import './hints.js';
 import { learn } from './keys.js';
 import { controlsSections } from './controls-page.js';
 import { away as liveAway, tryLive, placeChanged } from './live.js';
