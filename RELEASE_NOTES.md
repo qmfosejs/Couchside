@@ -1,3 +1,10 @@
+Couchside 1.65.3
+
+Improved
+- TorBox and other services
+  - Pressing play opens one copy instead of up to three, so far fewer copies pile up in your TorBox. Another one is opened only when the first does not answer within 6 seconds, fails or takes very long
+  - What is in your TorBox already is used again: the next episode out of the same season, or the same movie for someone else at home, unless another copy is clearly better
+
 Couchside 1.65.2
 
 Fix

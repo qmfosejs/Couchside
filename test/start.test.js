@@ -1,5 +1,5 @@
 'use strict';
-// How fast a copy starts: links are followed once, and the next copies are opened alongside
+// How fast a copy starts: links are followed once, and the next copy is opened only when it is needed
 const test = require('node:test'), a = require('node:assert/strict'), createWays = require('../src/core/ways'), sooner = require('../src/core/sooner'), player = require('../src/core/player'), sleep = ms => new Promise(ok => setTimeout(ok, ms));
 test('a link is followed once, however many ask at the same time, and again when the answer is old', async () => {
   let asked = 0, t = 1000, down = false; const w = createWays(async u => { asked++; await sleep(5); if (down) throw new Error('429'); return `https://cdn.example/${asked}`; }, { fresh: 100, old: 1000, now: () => t });
@@ -10,13 +10,13 @@ test('the link on this PC leads to the file, and a made-up one leads nowhere', a
   const w = createWays(async () => 'https://cdn.example/f.mkv'), k = w.here('https://a.example/x'), ask = async key => { let out; const r = { writeHead(s, h) { out = { s, to: h?.location }; return this; }, end() { } }; await w.serve({}, r, key); return out; };
   a.match(k, /^[0-9a-f]{32}$/); a.equal(w.here('https://a.example/x'), k); a.deepEqual(await ask(k), { s: 302, to: 'https://cdn.example/f.mkv' }); a.equal((await ask('0'.repeat(32))).s, 404);
 });
-const copy = (ms, ready, fail) => async () => { await sleep(ms); if (fail) throw new Error(fail); return { ready }; }, fast = { grace: 60, wait: 120 };
-test('the first copy stays the first choice when it plays as it is, also when another one is a little sooner', async () => { a.equal((await sooner([copy(40, true), copy(5, true)], fast)).n, 0); a.equal((await sooner([copy(5, true)], fast)).n, 0); });
-test('another copy goes first when the first is silent, has to be converted, or does not open', async () => {
-  a.equal((await sooner([copy(900, true), copy(5, true)], fast)).n, 1); a.equal((await sooner([copy(5, false), copy(30, true)], fast)).n, 1); a.equal((await sooner([copy(5, true, 'gone'), copy(10, true, 'gone'), copy(20, true)], fast)).n, 2);
-});
-test('nothing better: the first one is converted, or says why it does not open', async () => {
-  a.equal((await sooner([copy(5, false), copy(10, false)], fast)).n, 0); a.equal((await sooner([copy(5, false), copy(2000, true)], fast)).n, 0); a.equal((await sooner([copy(5, true, 'x'), copy(10, false)], fast)).n, 1); await a.rejects(sooner([copy(5, true, 'the first'), copy(10, true, 'other')], fast), /the first/);
+const copy = (ms, fail, log, answers = 1) => async heard => { log?.push(1); if (answers) setTimeout(heard, answers); await sleep(ms); if (fail) throw new Error(fail); return { ms }; }, fast = { quiet: 60, slow: 200, grace: 20 };
+test('one copy is opened, and no other, when it answers', async () => { const log = []; a.equal((await sooner([copy(90, null, log), copy(5, null, log), copy(5, null, log)], fast)).n, 0); await sleep(250); a.equal(log.length, 1); });
+test('one more copy is asked when the first says nothing, fails, or takes very long', async () => {
+  let log = [], why = []; const also = (n, w) => why.push(w); a.equal((await sooner([copy(900, null, log, 0), copy(5, null, log), copy(5, null, log)], { ...fast, also })).n, 1); a.equal(log.length, 2); a.deepEqual(why, ['silent']);
+  log = []; why = []; a.equal((await sooner([copy(5, 'gone', log), copy(5, 'gone', log), copy(5, null, log)], { ...fast, also })).n, 2); a.equal(log.length, 3); a.deepEqual(why, ['failed', 'failed']);
+  why = []; a.equal((await sooner([copy(900, null), copy(5, null)], { ...fast, also })).n, 1); a.deepEqual(why, ['slow']); a.equal((await sooner([copy(75, null, null, 0), copy(10, null)], fast)).n, 0, 'the first one answers just after all');
+  await a.rejects(sooner([copy(5, 'the first'), copy(10, 'other')], fast), /the first/); a.equal((await sooner([copy(5)], fast)).n, 0);
 });
 test('the converter gets the way that was already asked, and the link itself when that one does not open', async t => {
   const real = globalThis.fetch, looked = []; t.after(() => { globalThis.fetch = real; }); const probe = { format: { name: 'matroska,webm' }, streams: [{ track: 'video', codec: 'hevc' }, { track: 'audio', codec: 'truehd', channels: 8 }] }; let broken = false;

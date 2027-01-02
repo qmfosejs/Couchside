@@ -68,7 +68,7 @@ async function isPlaylist(url, headers) {
   } catch { return false; }
 }
 // caps: { video: [...codecs], audio: [...codecs], channels }
-async function prepare(s, { episode, caps, setHeaders, way = null, link = null, hurry = 0 }) {
+async function prepare(s, { episode, caps, setHeaders, way = null, link = null, hurry = 0, heard = () => { } }) {
   const began = Date.now(), spent = { link: 0, look: 0 }, hold = hurry && s.kind === 'direct' && !caps.cast ? hurry : 0, SILENT = 'This copy did not answer in time.';
   if (s.kind === 'youtube') return { mode: 'youtube', id: s.ytId };
   const up = await startQuietly(); // never opens the Stremio app itself
@@ -79,7 +79,7 @@ async function prepare(s, { episode, caps, setHeaders, way = null, link = null, 
   }
   let url = s.kind === 'torrent' ? await torrentUrl(s, episode) : s.url;
   // Links that only point the way are followed once, here. Everything after this opens the file itself
-  if (link && s.kind === 'direct' && !s.headers && /^https?:/.test(url)) { const found = await Promise.race([Promise.resolve(link(url)).catch(e => /home network/.test(e?.message) ? Promise.reject(e) : url), ...hold ? [new Promise(ok => setTimeout(ok, hold, null))] : []]); if (!found) throw new Error(SILENT); url = found; spent.link = Date.now() - began; }
+  if (link && s.kind === 'direct' && !s.headers && /^https?:/.test(url)) { const found = await Promise.race([Promise.resolve(link(url)).catch(e => /home network/.test(e?.message) ? Promise.reject(e) : url), ...hold ? [new Promise(ok => setTimeout(ok, hold, null))] : []]); if (!found) throw new Error(SILENT); url = found; spent.link = Date.now() - began; heard(); }
   // Instead of the movie, an add-on can send a short clip with a few words on it. That is never played as if it were the movie
   const notice = kind => { way?.forget?.(s.url); return Object.assign(new Error('Only a notice came instead of the video.'), { clip: kind }); };
   if (way && link && s.kind === 'direct' && !s.headers) { const to = await Promise.race([Promise.resolve(way(s.url)).catch(() => null), new Promise(ok => setTimeout(ok, 1000, null))]), kind = to && clipOf(to); if (kind) throw notice(kind); }
