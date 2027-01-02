@@ -32,6 +32,7 @@ import { h, icon, call, toast, art, clock, stills, addAddon, asks } from './lib.
 import { onAction, focusFirst, suspendPad, setAway, act } from './input.js';
 import { watchSmall, leaveSmall } from './small.js';
 import { phoneSection, browserSection, pairAsk } from './phones.js';
+import { keepSpot } from './spot.js';
 import { remoteBtn, openRemote, playOnPc, connectPanel } from './remote-page.js';
 import { createSidebar, sideEdge } from './sidebar.js';
 import { createMusic } from './music.js'; import * as spotify from './spotify.js'; import { createTwitch } from './twitch.js'; import * as reports from './reports.js'; reports.watch();
@@ -1001,7 +1002,7 @@ async function goBackForm() {
   } }, `Go back to ${u.version}`), close = modal(h('h2', {}, `Go back to version ${u.version}?`), h('p', {}, u.old ? 'Your profiles, add-ons and sign-ins will be as they were on the day you updated. What you add or watch after that comes back when you update again.' : 'Your profiles, add-ons and sign-ins stay as they are.'), note, meter, err, h('div', { class: 'actions' }, now, h('button', { class: 'btn', 'data-first': '', onclick: () => close() }, 'Stay on this version')));
 }
 async function settingsPage() {
-  const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap));
+  const wrap = h('div', { class: 'panel' }); main.append(h('div', { class: 'page' }, h('h1', {}, 'Settings'), wrap)); keepSpot(wrap);
   let state = await call('addons'), ai = await call('reviewState', ''), aiOn = ai.ready, version = await call('version'); const discordOn = !phone && await call('discordReady').catch(() => false);
   const mine = h('div'), directory = addonBrowser(r => { state.addons = r; drawMine(); });
   const drawMine = () => mine.replaceChildren(...state.addons.map(a => h('div', { class: 'addon' }, a.logo ? h('img', { src: a.logo, alt: '', onerror: e => e.target.replaceWith(h('div', { class: 'ph' })) }) : h('div', { class: 'ph' }), h('div', {}, h('b', {}, a.name), h('small', {}, a.description), a.gives && h('small', { class: 'gives' }, a.gives), a.home && h('small', { class: 'gives' }, 'On your home network')),

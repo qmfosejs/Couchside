@@ -1,3 +1,9 @@
+Couchside 1.65.2
+
+Fix
+- Settings
+  - After you press something with a controller or the keyboard, the highlight stays on it instead of jumping back up to Home
+
 Couchside 1.65.1
 
 Fix
