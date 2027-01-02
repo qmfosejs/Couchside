@@ -444,6 +444,11 @@ t('HDR: read from the name, wanted only where it can be seen, Dolby Vision alone
   a.equal(first(true, '2160p', '2160p HDR'), '1'); a.equal(first(false, '2160p HDR', '2160p'), '1'); a.equal(first(true, '1080p HDR', '2160p'), '1'); a.equal(first(false, '2160p HDR', '1080p'), '0'); a.equal(first(true, '2160p DV', '1080p'), '1'); a.equal(first(true, '2160p DV'), '0');
 });
 
+t('Firefox and phones: when the place is taken after a restart, Couchside keeps trying', async () => {
+  const a = require('node:assert/strict'), net = require('net'), { Remote } = require('../src/remote'), said = [], block = net.createServer(); await new Promise(ok => block.listen(0, ok)); const r = new Remote({ store: { data: {}, save() { }, soon() { } }, emit() { }, note: w => said.push(w) }); r.port = block.address().port; r.announce = () => { };
+  const keep = setInterval(() => { }, 50), on = r.keepOn(40); await new Promise(ok => setTimeout(ok, 150)); a.equal(r.server, null); await new Promise(ok => block.close(ok)); a.equal(await on, true); a.ok(r.server.listening); r.stop(); clearInterval(keep); a.deepEqual(said, ['could not listen', 'listening']);
+});
+
 t('The better copy: size for its length, not how many share it; HDR and the very best on request', () => {
   const a = require('node:assert/strict'), L = ['2160p x265 WEBRip 👤 95 💾 5.1 GB', '2160p WEB-DL x265 👤 20 💾 27 GB', '2160p WEB-DL HDR x265 👤 30 💾 28 GB', '2160p BluRay REMUX HDR x265 👤 9 💾 84 GB', '1080p x264 👤 300 💾 16 GB', '[TB download] 2160p HDR 💾 60 GB', 'AI Upscaled 2160p 👤 50 💾 30 GB', '2160p HDR10 x265 👤 400 💾 6 GB'];
   const go = (hdr, more, l = L) => rank(l.map((n, i) => describe({ name: n, url: `https://x.com/${i}` }, 'A')), 0, 'english', null, hdr, null, { minutes: 158, ...more }).map(s => s.url.at(-1)).join('');

@@ -14,6 +14,8 @@ class Remote {
     this.ready = new Promise((ok, no) => { s.once('listening', ok); s.once('error', e => { this.server = null; no(e.code === 'EADDRINUSE' ? new Error('Another program is using the connection phones need. Restart your PC and try again.') : e); }); s.listen(this.port || PORT); }); this.ready.then(() => this.announce(), () => { });
     return this.ready;
   }
+  // For phones and the Firefox add-on that are connected already. The place may still be taken for a moment after a restart, so it keeps trying
+  async keepOn(wait = 15e3) { for (let n = 1; ; n++) { try { await this.start(); this.note?.('listening', { tries: n }); return true; } catch (e) { if (n === 1) this.note?.('could not listen', { why: e.code || e.message }); } await new Promise(ok => setTimeout(ok, wait).unref?.()); } }
   stop() { this.server?.close(); this.server?.closeAllConnections?.(); this.server = null; this.mdns?.destroy(); this.mdns = null; }
   address() { const good = Object.entries(os.networkInterfaces()).filter(([n]) => !/vethernet|virtual|vmware|docker|loopback|wsl|tailscale|zerotier/i.test(n)).flatMap(([, l]) => l).filter(i => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map(i => i.address); return good.find(a => /^192\.168\.|^10\./.test(a)) || good[0] || null; }
   announce() {
@@ -43,7 +45,7 @@ class Remote {
       if (q.url === '/pair2') { if (!p?.mine || p.code || typeof m.nonce !== 'string') return done(403, { error: 'closed' }); p.key = await link.secret(p.mine.priv, p.phonePub, p.mine.pub, p.phonePub); p.code = await link.digits(p.mine.pub, p.phonePub, p.nonce, m.nonce); p.state = 'ask'; this.emit('pair-ask', { name: p.name, code: p.code, kind: p.kind }); return done(200, { pub: p.mine.pub, nonce: p.nonce }); }
       if (q.url === '/pair3') { if (!p?.key) return done(403, { error: 'closed' }); const w = await link.unlock(p.key, 'pair', m.box); if (w !== 'ready?') return done(403, {}); const out = { state: p.state, id: p.id, pc: this.store.data.pcId, name: os.hostname() }; if (p.state === 'yes') { this.pair = null; this.emit('pair-done', { name: p.name }); } return done(200, { box: await link.lock(p.key, 'pair', out) }); }
       if (q.url === '/x') {
-        const f = this.phones.find(x => x.id === m.id), key = f && (this.unseal(f.key) || this.live.get(f.id)); if (!key) return done(401, { error: 'unknown' }); const no = Number(m.n); let msg; try { msg = await link.unlock(key, `phone ${f.id} ${no}`, m.box); } catch { return done(401, { error: 'unknown' }); }
+        const f = this.phones.find(x => x.id === m.id), key = f && (this.unseal(f.key) || this.live.get(f.id)); if (!key) { this.note?.('turned away', { known: !!f }); return done(401, { error: 'unknown' }); } const no = Number(m.n); let msg; try { msg = await link.unlock(key, `phone ${f.id} ${no}`, m.box); } catch { return done(401, { error: 'unknown' }); }
         const seen = this.seen.get(f.id) || this.seen.set(f.id, new Set()).get(f.id); if (!(no > (f.last || 0) - 30e3) || seen.has(no) || (!seen.size && no <= (f.last || 0))) return done(409, { error: 'old', last: f.last }); seen.add(no); if (seen.size > 2000) seen.delete(seen.values().next().value);
         f.last = Math.max(f.last || 0, no); if (Date.now() - (f.seen || 0) > 60e3) { f.seen = Date.now(); this.store.soon(); }
         let out; try { out = { value: await this.handle(msg, f) ?? null }; } catch (e) { out = { error: e.message }; } return done(200, { box: await link.lock(key, `pc ${f.id} ${no}`, out) });

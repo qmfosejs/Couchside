@@ -83,10 +83,12 @@ async function speed(url, headers) {
     const rd = res.body.getReader(); first = Date.now(); for (;;) { const { value, done } = await rd.read(); if (done) break; got += value.length; if (Date.now() - first > 5000) break; } const secs = Math.max(0.02, (Date.now() - first) / 1000); return { ok: true, status: res.status, ms, url: res.url, mbps: got * 8 / secs / 1e6 };
   } catch { return { ok: !!got, status: res?.status || 0, ms: Date.now() - at, url: res?.url || url, mbps: first ? got * 8 / Math.max(1, (Date.now() - first) / 1000) / 1e6 : 0 }; } finally { clearTimeout(limit); stop.abort(); }
 }
+// How many videos came in and when, never which ones or whose
+const historyLog = { ...cast.diary, file: null };
 // The Firefox add-on may ask who there is and hand over YouTube history. Nothing else
 function fromBrowser(m) {
   if (m?.do === 'profiles') return store.data.profiles.filter(p => !p.kid).map(p => ({ id: p.id, name: p.name }));
-  if (m?.do === 'youtube') { if (!store.profile(m.profile)) throw new Error('That profile is no longer in Couchside. Choose the account again.'); const n = shared.takeHistory(m.profile, m.list); if (n && shared.current === m.profile) emit('yt-account', n); return n; }
+  if (m?.do === 'youtube') { if (!store.profile(m.profile)) throw new Error('That profile is no longer in Couchside. Choose the account again.'); const n = shared.takeHistory(m.profile, m.list); historyLog.note('history came in', { profile: store.data.profiles.findIndex(p => p.id === m.profile) + 1, videos: Array.isArray(m.list) ? m.list.length : 0, changed: n }); if (n && shared.current === m.profile) emit('yt-account', n); return n; }
   throw new Error('This add-on cannot do that.');
 }
 const fromPhone = {
@@ -341,7 +343,7 @@ const buildApi = () => ({
   phones: () => remote.list(),
   phonePairing: () => remote.openPairing(),
   browsers: () => remote.list('browser'), browserPairing: () => remote.openPairing('browser'), browserForget: id => { remote.forget(id); return remote.list('browser'); },
-  firefoxState: () => ({ installed: !!firefox.where(), signed: firefox.signed(), connected: remote.list('browser').length > 0, history: !!store.profile(shared.current)?.ytSeen, start: !!store.data.startFirefox }),
+  firefoxState: () => ({ installed: !!firefox.where(), signed: firefox.signed(), connected: remote.list('browser').length > 0, history: !!store.profile(shared.current)?.ytSeen, came: store.profile(shared.current)?.ytAt || null, listening: !!remote.server?.listening, start: !!store.data.startFirefox }),
   firefoxStart: on => { store.data.startFirefox = !!on; store.save(); return !!on; },
   firefoxOpen: what => firefox.open(String(what)),
   firefoxFile: () => { const f = firefox.copyTo(app.getPath('downloads')); shell.showItemInFolder(f); return path.basename(f); },
@@ -507,7 +509,8 @@ app.whenReady().then(async () => {
     async prepare(s, o) { streamHeaders = null; if (s.kind === 'direct' && !s.saved && !await home.may(s.url)) throw new Error('This copy leads to a device in a home network, so it was not played.'); if (s.saved && s.help) { const out = await player.prepare(s, { ...o, setHeaders: () => { } }); return out.converter === false ? { mode: 'needs-stremio' } : out; } if (s.saved) return { mode: 'file', url: s.url, converter: false, media: { url: s.url, headers: null } }; const out = await player.prepare(s, { ...o, link, way: require('./core/inside').File.way, setHeaders: (u, h, all) => { headerRules.set(new URL(u).origin, h); if (all) streamHeaders = h; } }); if (s.kind === 'torrent') win.focus(); return out; },
     onProfile(id) { stopTvVideo(); song?.close(); emit('music-gone'); if (tw?.view) { tw.close(); emit('twitch-gone'); } parties?.profileChanged(id); setTimeout(() => post?.start(), 0); if (store.profile(id)?.kid) partition(id).cookies.set({ url: 'https://www.youtube.com', domain: '.youtube.com', name: 'PREF', value: 'f2=8000000', path: '/', secure: true, sameSite: 'no_restriction', expirationDate: Date.now() / 1000 + 3e7 }).catch(() => { }); yt.close(); emit('yt-gone'); closeStage(); protect(partition(id)); }, twitchClient: process.env.COUCHSIDE_TWITCH || require('../package.json').twitch || null, clearTwitch: id => twitchPart(id).clearStorageData(), forgetProfile: id => Promise.all([spotify?.forget(id), partition(id).clearStorageData(), twitchPart(id).clearStorageData()]), clearLogin: () => session.fromPartition('persist:stremio-login').clearStorageData(),
   });
-  remote = new Remote({ store, emit, seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
+  historyLog.file = kept('history.log'); historyLog.note('---- Couchside started', { connected: (store.data.phones || []).filter(p => p.kind === 'browser').length });
+  remote = new Remote({ store, emit, note: (what, x) => historyLog.note(what, x), seal: k => shared.seal(k), unseal: k => shared.unseal(k), handle: (m, f) => { if (f.kind !== 'browser' && shared.kids.isKid(shared.current)) throw new Error('A kid profile is open on the PC.'); if (f.kind === 'browser') return fromBrowser(m); if (!Object.hasOwn(fromPhone, m?.do)) throw new Error('This PC needs a newer Couchside for that.'); return fromPhone[m.do](m); } }); if (process.env.COUCHSIDE_DATA) remote.port = Number(process.env.COUCHSIDE_REMOTE) || 0;
   const test = process.env.COUCHSIDE_DATA && process.env.COUCHSIDE_PARTY; parties = createParties({ store, emit, ware: () => shared.api.addonPlaying(), have: () => shared.api.addonHave(), profile: () => store.profile(shared.current), now: nowForParty, control: controlForParty, overVideo: t => yt?.view?.webContents.send('say', t), copy: t => clipboard.writeText(t), ...(!test || process.env.COUCHSIDE_MEET ? { relay: meeting() } : {}), ...(test && { local: () => process.env.COUCHSIDE_MEET ? null : '127.0.0.1', router: { ms: 200, port: 1, group: '127.0.0.1' }, port: () => Number(test) }) });
   post = createPost({ store, wares: () => shared.api.addonWares(), meet: process.env.COUCHSIDE_DATA && !process.env.COUCHSIDE_MEET ? null : meeting(), emit: (n, x) => n !== 'post-new' ? emit(n, x) : nowForParty().catch(() => null).then(v => { const quiet = !!v && !v.paused && !v.ended; emit(n, { ...x, quiet }); if (quiet && x.kind !== 'ask') yt?.view?.webContents.send('say', x.title ? `${x.name} sent you ${x.title}` : x.kind === 'party' ? `${x.name} invited you to a watch party` : `${x.name}: ${x.text}`); }), profile: () => store.profile(shared.current), seal: k => shared.seal(k), unseal: k => shared.unseal(k) });
   discord = createDiscord({ profile: () => store.profile(shared.current), now: nowForParty });
@@ -567,7 +570,7 @@ app.whenReady().then(async () => {
   win.on('page-title-updated', e => e.preventDefault());
   win.loadURL(origin + '/titlebar.html').catch(() => { });
   await ui.webContents.loadURL(origin + '/'); win.show(); ui.webContents.focus(); if (openedWith) parties.opened(openedWith);
-  if (remote.phones.length) remote.start().catch(() => { });
+  if (remote.phones.length) remote.keepOn();
   if (store.data.startFirefox) firefox.quietly();
   if (!process.env.COUCHSIDE_DATA) { setTimeout(watchUpdates, 20e3); setInterval(watchUpdates, 5 * 60e3); setTimeout(watchEntry, 30e3); setInterval(watchEntry, 5 * 60e3); }
   shared.autoSync(0); setInterval(() => shared.autoSync(60e3), 10 * 60e3);

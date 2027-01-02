@@ -1,3 +1,12 @@
+Couchside 1.65.1
+
+Fix
+- YouTube
+  - When Couchside could not hear Firefox right after starting, your YouTube history stayed away until the next start. Now it keeps trying
+  - If Firefox is no longer connected, the bell tells you
+- Settings, YouTube
+  - Shows when new history last came in for your profile, and what to do when something is missing
+
 Couchside 1.65
 
 New
